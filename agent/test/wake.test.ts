@@ -15,7 +15,7 @@ describe("waking an employee that is not open", () => {
   const { setUpMac, officeSessions } = useMacHarness();
   const processes = useLiveProcesses();
 
-  /** A plain session that had a prompt and whose process then ended, so it went home. */
+  /** A plain session Claude Code never named, named from its first prompt, whose process then ended, so it went home. */
   async function wentHome(
     mac: Mac,
     folder: string,
@@ -28,6 +28,7 @@ describe("waking an employee that is not open", () => {
       pid: running.pid,
       procStart: running.procStart,
       bridgeSessionId: "bridge-old",
+      name: "",
     });
     const send = (event: Record<string, unknown>) =>
       runHook(mac.fake.home, { session_id: sessionId, cwd: folder, ...event });
@@ -157,7 +158,7 @@ describe("waking an employee that is not open", () => {
     expect(mac.terminal.opened).toEqual([]);
   });
 
-  it("opens a window resuming the conversation in its start folder, and the employee comes back kept as woken, waiting at the Mac in an untrusted folder, then with the same Remote Control link once Claude Code registers", async () => {
+  it("opens a window resuming the conversation in its start folder, and the employee comes back kept as woken, waiting at the Mac in an untrusted folder, then with the same Remote Control link and Claude Code's session name once Claude Code registers", async () => {
     // Given a session that went home from a folder Claude Code has not trusted, with its transcript on disk
     const mac = await setUpMac("machine-air", "Air");
     const folder = mac.fake.makeFolder("it's app");
@@ -179,7 +180,7 @@ describe("waking an employee that is not open", () => {
     expect(text).toContain(`--resume ${sessionId} --remote-control`);
     expect(text).not.toContain('"$msg"');
 
-    // And the desk is back, kept as woken, waiting at the Mac, with its old name
+    // And the desk is back, kept as woken, waiting at the Mac, with its stored name
     const [waiting] = await officeSessions();
     expect(waiting).toMatchObject({
       sessionId,
@@ -190,24 +191,26 @@ describe("waking an employee that is not open", () => {
     });
     expect(waiting).not.toHaveProperty("endedAt");
 
-    // When Claude Code starts in the window with the same Remote Control link
+    // When Claude Code starts in the window with the same Remote Control link and names the session
     const running = await processes.live();
     mac.terminal.startSession(sessionId, {
       cwd: folder,
       pid: running.pid,
       procStart: running.procStart,
       bridgeSessionId: "bridge-old",
+      name: "Login bug session",
     });
     await mac.agent.reconcile();
     await mac.agent.flush();
 
-    // Then it is a normal woken desk with the link it had before, waiting for the owner's prompt
+    // Then it is a normal woken desk with the link it had before and Claude Code's name, waiting for the owner's prompt
     const [normal] = await officeSessions();
     expect(normal).toMatchObject({
       sessionId,
       kept: "woken",
       state: "waitingForYou",
       bridgeSessionId: "bridge-old",
+      deskName: "Login bug session",
     });
     expect(normal).not.toHaveProperty("waitingAtMac");
     expect(normal).not.toHaveProperty("starting");
@@ -442,7 +445,7 @@ describe("waking an employee that is not open", () => {
   });
 
   it("wakes a kept employee that is not running, clearing the not-running mark while it waits for Claude Code", async () => {
-    // Given a hired employee whose window closed
+    // Given a hired employee that Claude Code named, whose window closed
     const mac = await setUpMac("machine-air", "Air");
     const { folder, sessionId } = await hireOnto(mac, "Plan the launch");
     mac.fake.trust(folder, true);
@@ -451,6 +454,7 @@ describe("waking an employee that is not open", () => {
       cwd: folder,
       pid: running.pid,
       procStart: running.procStart,
+      name: "Launch plan session",
     });
     await mac.agent.reconcile();
     await running.kill();
@@ -463,13 +467,13 @@ describe("waking an employee that is not open", () => {
     const order = await wake(mac, sessionId);
     await mac.agent.flush();
 
-    // Then a window opened and the desk waits for Claude Code instead of reading not running
+    // Then a window opened and the desk waits for Claude Code under its stored name instead of reading not running
     expect(order).toMatchObject({ status: "done" });
     const [desk] = await officeSessions();
     expect(desk).toMatchObject({
       sessionId,
       kept: "woken",
-      deskName: "Plan the launch",
+      deskName: "Launch plan session",
     });
     expect(desk).toMatchObject({ starting: true });
     expect(desk).not.toHaveProperty("waitingAtMac");
@@ -520,7 +524,7 @@ describe("waking an employee that is not open", () => {
     // Then the script is removed
     expect(existsSync(mac.terminal.opened[0])).toBe(false);
   });
-  it("keeps a woken employee's original name when the agent restarted before the wake and the owner then types a new prompt", async () => {
+  it("shows a woken employee's stored name until its window registers after an agent restart, then Claude Code's session name, not the owner's new prompt", async () => {
     // Given a went-home employee named from its first message, with that message in its transcript, and an agent restart
     const first = await setUpMac("machine-air", "Air");
     const folder = first.fake.makeFolder("app");
@@ -531,13 +535,23 @@ describe("waking an employee that is not open", () => {
     await first.agent.stop();
     const mac = await setUpMac("machine-air", "Air", { fake: first.fake });
 
-    // When it is woken, its window registers and the owner types something else
+    // When it is woken
     await wake(mac, sessionId);
+    await mac.agent.flush();
+
+    // Then the desk shows its stored name while Claude Code has not registered
+    expect((await officeSessions())[0]).toMatchObject({
+      sessionId,
+      deskName: "Fix the login bug",
+    });
+
+    // When its window registers with a session name and the owner types something else
     const running = await processes.live();
     mac.terminal.startSession(sessionId, {
       cwd: folder,
       pid: running.pid,
       procStart: running.procStart,
+      name: "Login bug session",
     });
     await mac.agent.reconcile();
     await runHook(mac.fake.home, {
@@ -548,15 +562,15 @@ describe("waking an employee that is not open", () => {
     });
     await mac.agent.flush();
 
-    // Then the desk keeps its original name
+    // Then the desk shows Claude Code's session name
     expect((await officeSessions())[0]).toMatchObject({
       sessionId,
-      deskName: "Fix the login bug",
+      deskName: "Login bug session",
     });
   });
 
-  it("keeps a not-running hired employee's name across an agent restart when it is resumed and prompted again", async () => {
-    // Given a hired employee that ran, was prompted, and whose window closed, then an agent restart
+  it("keeps a not-running hired employee's first-message name across an agent restart, then shows Claude Code's session name, not the new prompt, when it is resumed and prompted again", async () => {
+    // Given a hired employee Claude Code never named that ran, was prompted, and whose window closed, then an agent restart
     const first = await setUpMac("machine-air", "Air");
     const { folder, sessionId } = await hireOnto(first, "Plan the launch");
     first.fake.addTranscript(sessionId, [
@@ -567,6 +581,7 @@ describe("waking an employee that is not open", () => {
       cwd: folder,
       pid: running.pid,
       procStart: running.procStart,
+      name: "",
     });
     await first.agent.reconcile();
     await running.kill();
@@ -574,15 +589,19 @@ describe("waking an employee that is not open", () => {
     await first.agent.flush();
     await first.agent.stop();
     const mac = await setUpMac("machine-air", "Air", { fake: first.fake });
-    expect((await officeSessions())[0]).toMatchObject({ notRunning: true });
+    expect((await officeSessions())[0]).toMatchObject({
+      notRunning: true,
+      deskName: "Plan the launch",
+    });
 
-    // When it is resumed elsewhere and the owner types a new prompt
+    // When it is resumed elsewhere under a session name and the owner types a new prompt
     const again = await processes.live();
     mac.fake.addSession({
       sessionId,
       cwd: folder,
       pid: again.pid,
       procStart: again.procStart,
+      name: "Launch plan session",
     });
     await runHook(mac.fake.home, {
       session_id: sessionId,
@@ -599,10 +618,10 @@ describe("waking an employee that is not open", () => {
     await mac.agent.reconcile();
     await mac.agent.flush();
 
-    // Then the desk keeps the name from its first message
+    // Then the desk shows Claude Code's session name
     expect((await officeSessions())[0]).toMatchObject({
       sessionId,
-      deskName: "Plan the launch",
+      deskName: "Launch plan session",
     });
   });
 });

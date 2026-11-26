@@ -29,7 +29,7 @@ describe("hiring an employee from the office", () => {
     return { ...mac, folder };
   }
 
-  it("names a hired employee from its first message and keeps that message as its request", async () => {
+  it("names a hired employee from its first message until Claude Code names it, asks Haiku for no name, and keeps that message as its request", async () => {
     // Given an online keyed Mac and a fake Anthropic
     const anthropic = await startFakeAnthropic(() => ({
       status: 200,
@@ -49,13 +49,10 @@ describe("hiring an employee from the office", () => {
     await mac.agent.pollCommands();
     await mac.agent.flush();
 
-    // Then Haiku was asked once with the message and the desk shows its name and the request
-    expect(anthropic.requests).toHaveLength(1);
-    expect(JSON.stringify(anthropic.requests[0].body.messages)).toContain(
-      "Fix the login bug",
-    );
+    // Then Haiku was not asked, and the desk shows the message's first line and the request
+    expect(anthropic.requests).toHaveLength(0);
     const [desk] = await officeSessions();
-    expect(desk.deskName).toBe("Fix login bug");
+    expect(desk.deskName).toBe("Fix the login bug and $HOME -- stay calm");
     expect(desk.request).toBe(MESSAGE);
   });
 

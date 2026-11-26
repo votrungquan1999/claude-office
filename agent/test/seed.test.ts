@@ -26,6 +26,7 @@ describe("an agent that starts while sessions are already running", () => {
 
   it("shows the running interactive sessions with name, folder and Remote Control id from their transcripts, and sends stored sessions the registry no longer lists home", async () => {
     // Given sessions already running when the agent starts: two interactive ones, one non-interactive, one whose process is gone
+    // Claude Code has not named run-a yet, so its desk is named from its transcript
     const [a, b, c] = [
       await processes.live(),
       await processes.live(),
@@ -56,7 +57,7 @@ describe("an agent that starts while sessions are already running", () => {
         fake.addSession({
           sessionId: "run-a",
           cwd: "/work/a",
-          name: "registry-name-a",
+          name: "",
           pid: a.pid,
           procStart: a.procStart,
           status: "busy",
@@ -128,7 +129,7 @@ describe("an agent that starts while sessions are already running", () => {
       startedAt: new Date(STARTED_AT).toISOString(),
       hadPrompt: true,
     });
-    // And the one without a transcript falls back to its registry folder and name
+    // And the one without a transcript takes its registry folder and name
     expect(seededB).toMatchObject({
       cwd: "/work/b",
       deskName: "registry-name-b",

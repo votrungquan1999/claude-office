@@ -134,7 +134,7 @@ describe("the hook's field allowlist", () => {
     });
   });
 
-  it("cuts a pasted block out of the prompt before the 2,000-character cut, so typed words survive, and forwards the paste's head separately", () => {
+  it("cuts a pasted block out of the prompt before the 2,000-character cut, so typed words survive", () => {
     // Given a 2000-character paste in the real tag shape, then typed words
     const paste = `\n\n<pasted_content id="d296">${"P".repeat(2000)}</pasted_content id="d296">`;
     const payload = {
@@ -147,11 +147,10 @@ describe("the hook's field allowlist", () => {
     const reduced = reduceEvent(payload, 1000, {});
     const parsed = hookEventSchema.parse(reduced);
 
-    // Then the prompt keeps the typed words and none of the paste, and the head is the first 1,000 paste characters
+    // Then the prompt keeps the typed words and none of the paste
     expect(parsed.prompt).toContain("fix the login redirect");
     expect(parsed.prompt).not.toContain("PPPP");
     expect(parsed.prompt).toContain("<pasted_content/>");
-    expect(parsed.paste_head).toBe("P".repeat(1000));
   });
 
   it("drops a long leading browser instruction block from the prompt before the cuts, so the typed words reach the agent", () => {
@@ -178,7 +177,7 @@ describe("the hook's field allowlist", () => {
     }
   });
 
-  it("keeps a paste with an inner paste tag of another id as one paste and takes the head from the first non-blank one", () => {
+  it("keeps a paste with an inner paste tag of another id as one paste", () => {
     // Given a blank paste, then a paste holding an inner tag, then typed words
     const prompt = `<pasted_content id="d1"> </pasted_content id="d1"><pasted_content id="d2">head <pasted_content id="in">x</pasted_content id="in"> tail</pasted_content id="d2"> fix it`;
 
@@ -189,10 +188,7 @@ describe("the hook's field allowlist", () => {
       {},
     );
 
-    // Then only the typed words remain beside placeholders, and the head is the second paste's start
+    // Then only the typed words remain beside placeholders
     expect(reduced.prompt).toBe("<pasted_content/><pasted_content/> fix it");
-    expect(reduced.paste_head).toBe(
-      'head <pasted_content id="in">x</pasted_content id="in"> tail',
-    );
   });
 });

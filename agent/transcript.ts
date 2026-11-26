@@ -9,11 +9,7 @@ import {
 import { dirname, join, resolve } from "node:path";
 import { z } from "zod";
 import { asks } from "../src/shared/asks";
-import {
-  firstRealMessage,
-  pasteHeadOf,
-  requestOf,
-} from "../src/shared/desk-name";
+import { firstRealMessage, requestOf } from "../src/shared/desk-name";
 import type { TurnResult } from "./turn-result";
 
 /** Transcripts reach hundreds of MB, so only their two ends are ever read. */
@@ -62,8 +58,6 @@ type TranscriptRecord = z.infer<typeof recordSchema>;
 export interface TranscriptSeed {
   /** The owner's first real message, cut short for a desk name. */
   firstMessage?: string;
-  /** The start of the paste when the first message was only a paste. */
-  pasteHead?: string;
   /** The original request: the typed first message, up to 2,000 characters. */
   request?: string;
   /** Whether the owner ever typed something into the session. */
@@ -308,7 +302,6 @@ export function readTranscriptSeed(
     firstMessage: prompts
       .map((text) => firstRealMessage(text))
       .find((text) => text !== undefined),
-    pasteHead: firstPrompt === undefined ? undefined : pasteHeadOf(firstPrompt),
     request: firstPrompt === undefined ? undefined : requestOf(firstPrompt),
     hadPrompt: tail.flatMap(humanTexts).length + prompts.length > 0,
     cwd: [...head, ...tail].findLast((record) => record.cwd)?.cwd,

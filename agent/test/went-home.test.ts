@@ -40,8 +40,8 @@ describe("a closed session goes home", () => {
     // And no last-seen time, whose week-long expiry would delete it first
     expect(ended?.lastSeenAt).toBeUndefined();
 
-    // When a kanban card appears for it, so the agent publishes the session again
-    fake.writeKanban("s1", { cardId: "c1", summary: "Late card" });
+    // When a kanban card titles it, so the agent publishes the session again under the card's name
+    fake.writeKanban("s1", { cardId: "c1", title: "Late card" });
     await pause(300);
     const republished = await stored("s1");
 

@@ -99,7 +99,7 @@ describe("a hired employee whose Terminal window closed", () => {
   }, 60_000);
 
   it("is still at its desk with its mark and name after the agent restarts while the window is closed", async () => {
-    // Given a hired employee named from its first message whose window then closed
+    // Given a hired employee Claude Code named whose window then closed
     const first = await setUpMac("machine-air", "Quan's MacBook Air");
     const { folder, sessionId } = await hireOnto(first, "Fix the login bug");
     const running = await processes.live();
@@ -107,6 +107,7 @@ describe("a hired employee whose Terminal window closed", () => {
       cwd: folder,
       pid: running.pid,
       procStart: running.procStart,
+      name: "Login bug session",
     });
     const send = (event: Record<string, unknown>) =>
       runHook(first.fake.home, {
@@ -127,7 +128,7 @@ describe("a hired employee whose Terminal window closed", () => {
     const [stopped] = await officeSessions();
     expect(stopped).toMatchObject({
       notRunning: true,
-      deskName: "Fix the login bug",
+      deskName: "Login bug session",
     });
 
     // When the agent restarts on the same Mac
@@ -145,7 +146,7 @@ describe("a hired employee whose Terminal window closed", () => {
       kept: "hired",
       state: "idle",
       notRunning: true,
-      deskName: "Fix the login bug",
+      deskName: "Login bug session",
       stateSince: stopped?.stateSince,
     });
     expect(desks[0]).not.toHaveProperty("endedAt");

@@ -20,33 +20,24 @@ const INTERRUPT = /^\[Request interrupted by user/;
 /** How much of the first message is kept as the session's original request. */
 export const REQUEST_MAX = 2000;
 
-/** How much of the first message is sent to name the desk, and how much of a paste is kept for it. */
-export const NAME_INPUT_MAX = 1000;
-
 export interface DeskNameInputs {
-  cardSummary?: string;
   cardTitle?: string;
-  /** A short task name written from the first message; beats the first message, the placeholder and /rename, never a card. */
-  taskName?: string;
-  firstMessage?: string;
+  /** Claude Code's name for the session: the owner's /rename, a hook's name, its own, or a folder placeholder. */
   registryName?: string;
+  /** Only names a desk Claude Code has not named, such as one whose window has not registered yet. */
+  firstMessage?: string;
 }
 
 /**
  * The name shown on a desk.
  * @param inputs - Every source the name can come from; blank ones count as absent.
- * @returns The first available of card summary, card title, task name, first message, registry name; the registry name goes before the "Pasted text" placeholder.
+ * @returns The first available of card title, registry name, first message.
  */
 export function resolveDeskName(inputs: DeskNameInputs): string | undefined {
-  // The owner's /rename is a better name than the paste placeholder.
-  const placeholder = inputs.firstMessage === PASTED_TEXT_NAME;
   const candidates = [
-    inputs.cardSummary,
     inputs.cardTitle,
-    inputs.taskName,
-    ...(placeholder
-      ? [inputs.registryName, inputs.firstMessage]
-      : [inputs.firstMessage, inputs.registryName]),
+    inputs.registryName,
+    inputs.firstMessage,
   ];
   return candidates.find((name) => name?.trim());
 }
@@ -126,18 +117,4 @@ export function cutName(text: string): string {
   const letters = Array.from(text);
   if (letters.length <= MAX_NAME_LENGTH) return text;
   return `${letters.slice(0, MAX_NAME_LENGTH - 1).join("")}…`;
-}
-
-/**
- * The start of the first paste block's body, which names a paste-only desk.
- * @param prompt - The whole first message.
- * @returns The first 1,000 characters of the first non-blank paste, or undefined when the message is not paste-only or every paste is blank.
- */
-export function pasteHeadOf(prompt: string): string | undefined {
-  if (!isPasteOnly(prompt)) return undefined;
-  for (const match of prompt.matchAll(PASTE_BLOCK)) {
-    const body = match[2]?.trim();
-    if (body) return body.slice(0, NAME_INPUT_MAX);
-  }
-  return undefined;
 }

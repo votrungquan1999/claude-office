@@ -50,7 +50,6 @@ export interface MacHarness {
       anthropic?: {
         baseUrl: string;
         apiKey?: string;
-        retryMs?: number;
         timeoutMs?: number;
       };
       /** Restarts an agent on a home that already exists (the harness does not delete it twice). */
@@ -158,7 +157,6 @@ export function useMacHarness(): MacHarness {
         now: options?.now,
         anthropicApiKey: options?.anthropic?.apiKey,
         anthropicBaseUrl: options?.anthropic?.baseUrl,
-        anthropicRetryMs: options?.anthropic?.retryMs,
         anthropicTimeoutMs: options?.anthropic?.timeoutMs,
         log: options?.log,
         repoDir: options?.repoDir,

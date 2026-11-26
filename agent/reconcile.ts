@@ -247,7 +247,6 @@ export async function seedRunningSessions(options: SeedOptions): Promise<void> {
           .find((doc) => doc.sessionId === entry.sessionId)
           ?.reviewRaisedAt?.getTime(),
         firstMessage: transcript.firstMessage,
-        pasteHead: transcript.pasteHead,
         request: transcript.request,
         hadPrompt: transcript.hadPrompt,
         result: transcript.result,

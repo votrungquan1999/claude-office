@@ -4,8 +4,6 @@ import { basename, dirname } from "node:path";
 import { ObjectId } from "mongodb";
 import {
   firstRealMessage,
-  isPasteOnly,
-  pasteHeadOf,
   requestOf,
   resolveDeskName,
 } from "../src/shared/desk-name";
@@ -41,7 +39,6 @@ import {
   reduceSteps,
   type StepMemory,
 } from "./steps";
-import type { TaskNamer } from "./task-namer";
 import { readTranscriptSeed } from "./transcript";
 import type { TurnClassifier } from "./turn-classifier";
 import { strongerResult, type TurnResult } from "./turn-result";
@@ -69,8 +66,6 @@ export interface SeedSession {
   /** The `stateSince` of the Idle the owner moved to Review, as stored. */
   storedReviewRaisedAt?: number;
   firstMessage?: string;
-  /** The start of the paste when the first message was only a paste. */
-  pasteHead?: string;
   /** The original request: the typed first message, up to 2,000 characters. */
   request?: string;
   hadPrompt: boolean;
@@ -107,8 +102,6 @@ export interface TrackerOptions {
   folders?: FolderRecorder;
   /** Finds the repo of a step folder; absent in tests that do not need tags. */
   repos?: RepoResolver;
-  /** Writes short task names; absent when the owner set no Anthropic key. */
-  taskNamer?: TaskNamer;
   /** Decides with Haiku whether a finished answer asks the owner to reply; absent when the owner set no Anthropic key. */
   turnClassifier?: TurnClassifier;
   /** Told when a kept window's mark moves to another conversation. */
@@ -129,12 +122,8 @@ interface Tracked {
   startedAt?: number;
   interactive: boolean;
   firstMessage?: string;
-  /** The start of the paste when the first message was only a paste; held in memory only, until Haiku has answered. */
-  pasteHead?: string;
   /** The original request: the typed first message, up to 2,000 characters. */
   request?: string;
-  /** The short task name Haiku (or the Mac's cache) gave the session. */
-  taskName?: string;
   /** Undefined while unknown: a conversation resumed from an earlier agent run keeps the stored value. */
   hadPrompt?: boolean;
   registryName?: string;
@@ -288,8 +277,6 @@ export class SessionTracker {
   private readonly cards = new Map<string, KanbanCard>();
   /** Repo lookups still running; `flush` waits for them and `stop` drops them. */
   private readonly pending = new Set<Promise<void>>();
-  /** Paste-name requests still running; only `settleNames` waits for them, so a slow Anthropic never delays the seed. */
-  private readonly naming = new Set<Promise<void>>();
   /** Turn-end checks still waiting for Haiku. */
   private readonly checking = new Set<Promise<void>>();
   private stopped = false;
@@ -349,7 +336,6 @@ export class SessionTracker {
       tracked.startedAt = seed.startedAt;
       tracked.registryName = seed.registryName;
       tracked.firstMessage = seed.firstMessage;
-      tracked.pasteHead = seed.pasteHead;
       tracked.request = seed.request;
       tracked.hadPrompt = seed.hadPrompt;
       tracked.bridgeSessionId = seed.bridgeSessionId;
@@ -501,7 +487,6 @@ export class SessionTracker {
     if (hire.message !== undefined) {
       tracked.firstMessage = firstRealMessage(hire.message);
       tracked.request = requestOf(hire.message);
-      tracked.pasteHead = pasteHeadOf(hire.message);
     }
     this.publish(hire.sessionId, tracked);
   }
@@ -826,7 +811,6 @@ export class SessionTracker {
   private seedFirstMessage(tracked: Tracked, sessionId: string): void {
     const transcript = readTranscriptSeed(this.options.home, sessionId);
     tracked.firstMessage = transcript.firstMessage;
-    tracked.pasteHead = transcript.pasteHead;
     tracked.request = transcript.request;
   }
 
@@ -960,20 +944,18 @@ export class SessionTracker {
     await this.options.writer.flush();
   }
 
-  /** Waits for every paste-name request, then publishes and writes what they named. */
-  async settleNames(): Promise<void> {
-    while (this.naming.size > 0 || this.checking.size > 0) {
-      await Promise.all([...this.naming, ...this.checking]);
+  /** Waits for every turn-end check, then publishes and writes what they decided. */
+  async settleChecks(): Promise<void> {
+    while (this.checking.size > 0) {
+      await Promise.all([...this.checking]);
     }
     await this.flush();
   }
 
   stop(): void {
     this.stopped = true;
-    this.options.taskNamer?.stop();
     this.options.turnClassifier?.stop();
     this.pending.clear();
-    this.naming.clear();
     this.checking.clear();
     for (const tracked of this.sessions.values()) clearTimeout(tracked.timer);
   }
@@ -1077,10 +1059,6 @@ export class SessionTracker {
     if (event.hook_event_name === "UserPromptSubmit" && !tracked.firstMessage) {
       tracked.firstMessage = firstRealMessage(event.prompt ?? "");
       tracked.request = requestOf(event.full_prompt ?? event.prompt ?? "");
-      // The hook forwards the head of any paste; only a paste-only message is named from it.
-      tracked.pasteHead = isPasteOnly(event.prompt ?? "")
-        ? event.paste_head
-        : undefined;
     }
     let next = late
       ? reduceLate(tracked.memory, event)
@@ -1253,47 +1231,6 @@ export class SessionTracker {
   }
 
   /**
-   * The Haiku task name for a session shown on the office, asking for it once when it is not known yet.
-   * @param sessionId - The session.
-   * @param tracked - Its state; only a session with a request is asked about.
-   * @param card - Its AI-Kanban card; a card name covers the desk, so no call is made.
-   * @returns The known name, if any.
-   */
-  private taskNameFor(
-    sessionId: string,
-    tracked: Tracked,
-    card: KanbanCard | undefined,
-  ): string | undefined {
-    const { taskNamer } = this.options;
-    if (tracked.taskName) return tracked.taskName;
-    const input = tracked.request ?? tracked.pasteHead;
-    if (!taskNamer || !input) return undefined;
-    if (card?.summary?.trim() || card?.title?.trim()) return undefined;
-    const known = taskNamer.nameOf(sessionId);
-    // An answer, even a cached final failure, means the paste text is never needed again.
-    if (taskNamer.hasAnswer(sessionId)) tracked.pasteHead = undefined;
-    if (known) {
-      tracked.taskName = known;
-      return known;
-    }
-    // A desk that went home is not worth a call.
-    if (tracked.endedAt !== undefined) return undefined;
-    const task = taskNamer.ask(sessionId, input);
-    if (!task) return undefined;
-    const tracking: Promise<void> = task
-      .then(() => {
-        if (this.stopped) return;
-        // The paste text is no longer needed once the call returned.
-        tracked.pasteHead = undefined;
-        tracked.taskName = taskNamer.nameOf(sessionId);
-        this.publish(sessionId, tracked);
-      })
-      .finally(() => this.naming.delete(tracking));
-    this.naming.add(tracking);
-    return undefined;
-  }
-
-  /**
    * Makes a desk follow a registry entry: its process, name, folder and Remote Control link.
    * @param tracked - The desk's state.
    * @param entry - The entry that speaks for the desk's process.
@@ -1337,13 +1274,10 @@ export class SessionTracker {
     if (!tracked.cwd || tracked.startedAt === undefined) return;
     const { machineId, machineName, writer } = this.options;
     const card = this.cards.get(sessionId);
-    const taskName = this.taskNameFor(sessionId, tracked, card);
     const deskName = resolveDeskName({
-      cardSummary: card?.summary,
       cardTitle: card?.title,
-      taskName,
-      firstMessage: tracked.firstMessage,
       registryName: tracked.registryName ?? tracked.storedDeskName,
+      firstMessage: tracked.firstMessage,
     });
     this.options.folders?.record(tracked.startCwd ?? tracked.cwd);
     const steps = tracked.unwritten;

@@ -175,9 +175,6 @@ describe("a finished turn is checked with Haiku", () => {
   it("keeps Review through a follow-up Stop of the same turn that has nothing to show, while Haiku has not answered it", async () => {
     // Given a key, a Haiku that says REPORTS for the result and never answers the follow-up within the timeout
     const anthropic = await startFakeAnthropic((request) => {
-      if (String(request.body.system).includes("task title")) {
-        return answer("Plan it");
-      }
       const message = (request.body.messages as Array<{ content: string }>)[0];
       return message.content.includes("Done")
         ? answer("REPORTS")
@@ -218,9 +215,6 @@ describe("a finished turn is checked with Haiku", () => {
       release = resolve;
     });
     const anthropic = await startFakeAnthropic((request) => {
-      if (String(request.body.system).includes("task title")) {
-        return answer("Plan it");
-      }
       const message = (request.body.messages as Array<{ content: string }>)[0];
       return message.content.includes("Done")
         ? gate.then(() => answer("REPORTS"))
@@ -290,9 +284,6 @@ describe("a finished turn is checked with Haiku", () => {
       release = resolve;
     });
     const anthropic = await startFakeAnthropic((request) => {
-      if (String(request.body.system).includes("task title")) {
-        return answer("Plan it");
-      }
       const message = (request.body.messages as Array<{ content: string }>)[0];
       return message.content.includes("Reply")
         ? gate.then(() => answer("ASKS"))
@@ -319,7 +310,7 @@ describe("a finished turn is checked with Haiku", () => {
       },
       false,
     );
-    await vi.waitFor(() => expect(anthropic.requests).toHaveLength(3));
+    await vi.waitFor(() => expect(anthropic.requests).toHaveLength(2));
     await pause(100);
 
     // When Haiku's answer for the earlier turn arrives
@@ -415,9 +406,6 @@ describe("a finished turn is checked with Haiku", () => {
       release = resolve;
     });
     const anthropic = await startFakeAnthropic((request) => {
-      if (String(request.body.system).includes("task title")) {
-        return answer("Plan it");
-      }
       const message = (request.body.messages as Array<{ content: string }>)[0];
       return message.content.includes("Done")
         ? gate.then(() => answer("REPORTS"))
@@ -450,7 +438,7 @@ describe("a finished turn is checked with Haiku", () => {
       statusUpdatedAt: Date.now() + 10,
     });
     await agent.reconcile();
-    await vi.waitFor(() => expect(anthropic.requests).toHaveLength(3));
+    await vi.waitFor(() => expect(anthropic.requests).toHaveLength(2));
     await pause(100);
 
     // And Haiku's answer for the first turn arrives

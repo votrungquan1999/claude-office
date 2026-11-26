@@ -2,27 +2,22 @@ import { describe, expect, it } from "vitest";
 import {
   firstRealMessage,
   isPasteOnly,
-  pasteHeadOf,
   requestOf,
   resolveDeskName,
 } from "./desk-name";
 
 describe("desk name", () => {
-  it("prefers the card summary, then the card title, then the first message, then the registry name, skipping blanks", () => {
+  it("prefers the card title, then the registry name, then the first message, skipping blanks", () => {
     const all = {
-      cardSummary: "Card summary",
       cardTitle: "Card title",
-      firstMessage: "First message",
       registryName: "Registry name",
+      firstMessage: "First message",
     };
-    expect(resolveDeskName(all)).toBe("Card summary");
-    expect(resolveDeskName({ ...all, cardSummary: "" })).toBe("Card title");
+    expect(resolveDeskName(all)).toBe("Card title");
+    expect(resolveDeskName({ ...all, cardTitle: " " })).toBe("Registry name");
     expect(
-      resolveDeskName({ ...all, cardSummary: "  ", cardTitle: undefined }),
+      resolveDeskName({ ...all, cardTitle: undefined, registryName: "" }),
     ).toBe("First message");
-    expect(resolveDeskName({ registryName: "Registry name" })).toBe(
-      "Registry name",
-    );
     expect(resolveDeskName({})).toBeUndefined();
   });
 
@@ -115,7 +110,7 @@ describe("desk name", () => {
     );
     expect(
       resolveDeskName({
-        cardSummary: "Card",
+        cardTitle: "Card",
         firstMessage: "Pasted text",
         registryName: "My name",
       }),
@@ -127,37 +122,6 @@ describe("desk name", () => {
       '<pasted_content id="outer">start <pasted_content id="inner">x</pasted_content id="inner"> end</pasted_content id="outer">';
     expect(isPasteOnly(nested)).toBe(true);
     expect(firstRealMessage(`${nested} fix it`)).toBe("fix it");
-  });
-
-  it("takes the head from the first non-blank paste, including one holding an inner tag of another id", () => {
-    const block = (id: string, body: string) =>
-      `<pasted_content id="${id}">${body}</pasted_content id="${id}">`;
-    // a blank first paste is skipped
-    expect(
-      pasteHeadOf(`${block("d1", "  \n ")}${block("d2", "real text")}`),
-    ).toBe("real text");
-    expect(pasteHeadOf(block("d1", "   "))).toBeUndefined();
-    // an inner block closed at a different id stays inside the outer paste
-    const nested = block(
-      "outer",
-      'start <pasted_content id="inner">x</pasted_content id="inner"> end',
-    );
-    expect(pasteHeadOf(nested)).toContain("end");
-  });
-
-  it("ranks the task name below a card and above the first message, the registry name and the paste placeholder", () => {
-    const base = {
-      taskName: "Task name",
-      firstMessage: "First message",
-      registryName: "Registry name",
-    };
-    expect(resolveDeskName({ ...base, cardTitle: "Card title" })).toBe(
-      "Card title",
-    );
-    expect(resolveDeskName(base)).toBe("Task name");
-    expect(resolveDeskName({ ...base, firstMessage: "Pasted text" })).toBe(
-      "Task name",
-    );
   });
 
   it("takes the request from the whole message with pasted text in order, keeping line breaks, and gives none for a command, shell input or an empty paste", () => {

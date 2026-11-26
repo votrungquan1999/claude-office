@@ -37,7 +37,6 @@ import { listRegistry } from "./registry";
 import { createRepoResolver } from "./repo-resolver";
 import { startListener } from "./server";
 import { LAUNCH_AGENT_LABEL } from "./setup/install-launchd";
-import { TaskNamer } from "./task-namer";
 import {
   createOsascriptControl,
   osascriptRunner,
@@ -85,12 +84,10 @@ export interface AgentOptions {
   staleWriteMs?: number;
   /** Called once when the agent has gone stale; the default exits the process. */
   onStale?: () => void;
-  /** The owner's Anthropic key; paste-only desks are named by Haiku only when it is set. */
+  /** The owner's Anthropic key; finished turns are sorted by Haiku only when it is set. */
   anthropicApiKey?: string;
   /** Where the Anthropic API lives; tests point it at a local fake. */
   anthropicBaseUrl?: string;
-  /** How long to wait before the one retry of a failed name request. */
-  anthropicRetryMs?: number;
   /** Longest wait for one turn-end check; 10 s when absent. */
   anthropicTimeoutMs?: number;
   /** Opens a script in a Terminal window; tests pass a recording fake. */
@@ -220,15 +217,6 @@ export async function startAgent(options: AgentOptions): Promise<RunningAgent> {
     now,
     writer,
     repos: createRepoResolver(),
-    taskNamer: options.anthropicApiKey
-      ? new TaskNamer({
-          home,
-          apiKey: options.anthropicApiKey,
-          baseUrl: options.anthropicBaseUrl ?? "https://api.anthropic.com",
-          retryMs: options.anthropicRetryMs,
-          log,
-        })
-      : undefined,
     turnClassifier: options.anthropicApiKey
       ? new TurnClassifier({
           apiKey: options.anthropicApiKey,
@@ -443,7 +431,7 @@ export async function startAgent(options: AgentOptions): Promise<RunningAgent> {
     applyEvents: () => tracker.flush(),
     async flush() {
       await tracker.flush();
-      await tracker.settleNames();
+      await tracker.settleChecks();
     },
     reconcile,
     pollCommands: async () => {

@@ -7,10 +7,10 @@ describe("a desk is named after the session", () => {
   const { setUpMac, officeSessions } = useMacHarness();
   const processes = useLiveProcesses();
 
-  it("uses the first real message cut short, skipping slash commands, and keeps it when later prompts come", async () => {
-    // Given three sessions, one of which never gets a prompt (registry name only)
+  it("uses the first real message cut short when Claude Code has not named the session, skipping slash commands, and keeps it when later prompts come", async () => {
+    // Given two sessions: one Claude Code has not named, one with a registry name and no prompt
     const { fake, agent } = await setUpMac("machine-air", "Quan's MacBook Air");
-    fake.addSession({ sessionId: "typed", cwd: "/work/a" });
+    fake.addSession({ sessionId: "typed", cwd: "/work/a", name: "" });
     fake.addSession({
       sessionId: "quiet",
       cwd: "/work/b",
@@ -46,10 +46,38 @@ describe("a desk is named after the session", () => {
     });
   });
 
-  it("shows the AI-Kanban card name, follows it when it is created, renamed or removed later, and ignores a half-written file", async () => {
-    // Given a session that already shows its first message
+  it("shows Claude Code's session name rather than the first message", async () => {
+    // Given a session Claude Code has named, which the owner then types in
     const { fake, agent } = await setUpMac("machine-air", "Quan's MacBook Air");
-    fake.addSession({ sessionId: "s1", cwd: "/work/a" });
+    fake.addSession({
+      sessionId: "named",
+      cwd: "/work/a",
+      name: "LMS 50-question MC practice test",
+    });
+
+    // When its first message arrives
+    await runHook(fake.home, {
+      hook_event_name: "SessionStart",
+      session_id: "named",
+      cwd: "/work/a",
+    });
+    await runHook(fake.home, {
+      hook_event_name: "UserPromptSubmit",
+      session_id: "named",
+      cwd: "/work/a",
+      prompt: "help me check the conversation about added tests",
+    });
+    await agent.flush();
+
+    // Then the desk carries the session name
+    const [desk] = await officeSessions();
+    expect(desk?.deskName).toBe("LMS 50-question MC practice test");
+  });
+
+  it("shows the AI-Kanban card title, follows it when it is created, renamed or removed later, ignores a half-written file and the card summary", async () => {
+    // Given a session that already shows its Claude Code session name
+    const { fake, agent } = await setUpMac("machine-air", "Quan's MacBook Air");
+    fake.addSession({ sessionId: "s1", cwd: "/work/a", name: "Session name" });
     const event = (name: string, prompt?: string) =>
       runHook(fake.home, {
         hook_event_name: name,
@@ -65,28 +93,30 @@ describe("a desk is named after the session", () => {
       await agent.flush();
       return (await officeSessions())[0]?.deskName;
     };
-    expect(await deskName()).toBe("Start of the work");
+    expect(await deskName()).toBe("Session name");
 
-    // When a card file appears later, the desk takes the card's summary
-    fake.writeKanban("s1", { cardId: "c1", summary: "Card A" });
+    // When a card file appears later, the desk takes the card's title
+    fake.writeKanban("s1", { cardId: "c1", title: "Card A" });
     await expect.poll(deskName, { timeout: 5000 }).toBe("Card A");
 
     // When the card is renamed
-    fake.writeKanban("s1", { cardId: "c1", summary: "Card B" });
+    fake.writeKanban("s1", { cardId: "c1", title: "Card B" });
     await expect.poll(deskName, { timeout: 5000 }).toBe("Card B");
 
     // When the file is caught half-written, the name stays as it was
-    fake.writeKanban("s1", '{ "cardId": "c1", "summ');
+    fake.writeKanban("s1", '{ "cardId": "c1", "tit');
     await pause(400);
     expect(await deskName()).toBe("Card B");
 
-    // When the summary is empty but the file has a title, the title is used
-    fake.writeKanban("s1", { cardId: "c1", summary: "", title: "Card C" });
-    await expect.poll(deskName, { timeout: 5000 }).toBe("Card C");
+    // When the card has only a summary, the summary does not name the desk
+    fake.writeKanban("s1", { cardId: "c1", summary: "Card summary" });
+    await expect.poll(deskName, { timeout: 5000 }).toBe("Session name");
 
-    // When the card file is removed, the desk goes back to the first message
+    // When the card file is removed, the desk keeps its session name
+    fake.writeKanban("s1", { cardId: "c1", title: "Card C" });
+    await expect.poll(deskName, { timeout: 5000 }).toBe("Card C");
     fake.removeKanban("s1");
-    await expect.poll(deskName, { timeout: 5000 }).toBe("Start of the work");
+    await expect.poll(deskName, { timeout: 5000 }).toBe("Session name");
   }, 30_000);
 
   it("shows a name given with /rename after the session appeared, when nothing else names the desk", async () => {
@@ -118,7 +148,7 @@ describe("a desk is named after the session", () => {
   });
 
   it("publishes the conversation's tab name apart from the desk name, so a card name does not hide it", async () => {
-    // Given a session named "real vn30" in Claude Code whose desk shows its card summary
+    // Given a session named "real vn30" in Claude Code whose desk shows its card title
     const { fake, agent } = await setUpMac("machine-air", "Quan's MacBook Air");
     const live = await processes.live();
     fake.addSession({
@@ -128,7 +158,7 @@ describe("a desk is named after the session", () => {
       pid: live.pid,
       procStart: live.procStart,
     });
-    fake.writeKanban("s1", { cardId: "c1", summary: "Card A" });
+    fake.writeKanban("s1", { cardId: "c1", title: "Card A" });
     await runHook(fake.home, {
       hook_event_name: "SessionStart",
       session_id: "s1",
@@ -169,7 +199,7 @@ describe("a desk is named after the session", () => {
       });
     await send("SessionStart");
     await send("UserPromptSubmit", "/clear");
-    fake.writeKanban("s1", { cardId: "c1", summary: "Card A" });
+    fake.writeKanban("s1", { cardId: "c1", title: "Card A" });
     const deskName = async () => {
       await agent.flush();
       return (await officeSessions())[0]?.deskName;
@@ -247,6 +277,7 @@ describe("a desk is named after the session", () => {
           home.addSession({
             sessionId: "seed-typed",
             cwd: "/work/a",
+            name: "",
             pid: live2.pid,
             procStart: live2.procStart,
           });
