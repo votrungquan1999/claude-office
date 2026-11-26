@@ -57,14 +57,18 @@ describe("a hired desk before Claude Code has started", () => {
     await mac.agent.reconcile();
     await mac.agent.flush();
 
-    // Then it is a normal desk with neither flag
+    // Then it is a normal desk with neither flag, waiting for the owner's first prompt
     const [normal] = await officeSessions();
-    expect(normal).toMatchObject({ sessionId, state: "idle", kept: "hired" });
+    expect(normal).toMatchObject({
+      sessionId,
+      state: "waitingForYou",
+      kept: "hired",
+    });
     expect(normal).not.toHaveProperty("waitingAtMac");
     expect(normal).not.toHaveProperty("starting");
   });
 
-  it("shows starting in Idle, named from the message, in a folder Claude Code trusts", async () => {
+  it("shows starting in Waiting for you, named from the message, in a folder Claude Code trusts", async () => {
     // Given a Mac whose Claude Code trusts the repo that holds the folder
     const mac = await setUpMac("machine-air", "Air");
     const repo = mac.fake.makeGitRoot("trusted");
@@ -74,11 +78,11 @@ describe("a hired desk before Claude Code has started", () => {
     // When the owner hires into the folder and the window opens
     const sessionId = await hireInto(mac, folder);
 
-    // Then the desk is starting in Idle, with no waiting flag
+    // Then the desk is starting in Waiting for you, with no waiting-at-the-Mac flag
     const [starting] = await officeSessions();
     expect(starting).toMatchObject({
       sessionId,
-      state: "idle",
+      state: "waitingForYou",
       starting: true,
       kept: "hired",
       deskName: MESSAGE,
@@ -128,7 +132,7 @@ describe("a hired desk before Claude Code has started", () => {
       deskName: "Refused folder task",
     });
     expect(byId[startingId]).toMatchObject({
-      state: "idle",
+      state: "waitingForYou",
       starting: true,
       kept: "hired",
       deskName: "Trusted folder task",

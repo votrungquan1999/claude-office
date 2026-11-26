@@ -46,7 +46,10 @@ describe("a hired desk that a check wrongly marked Not running", () => {
     tracker.reconcile(entries, () => true, probe(true));
     const latest = () =>
       published.filter((doc) => doc.sessionId === "hired").at(-1);
-    expect(latest()).toMatchObject({ state: "idle", kept: "hired" });
+    expect(latest()).toMatchObject({
+      state: "waitingForYou",
+      kept: "hired",
+    });
     expect(latest()).not.toHaveProperty("notRunning");
 
     // When one check misses its process in both the table and its own ps, and the next check finds the same process alive
@@ -55,7 +58,10 @@ describe("a hired desk that a check wrongly marked Not running", () => {
     tracker.reconcile(entries, () => true, probe(true));
 
     // Then the desk is running again, still hired
-    expect(latest()).toMatchObject({ state: "idle", kept: "hired" });
+    expect(latest()).toMatchObject({
+      state: "waitingForYou",
+      kept: "hired",
+    });
     expect(latest()).not.toHaveProperty("notRunning");
     tracker.stop();
     fake.remove();

@@ -168,6 +168,8 @@ interface Tracked {
   kept?: "hired" | "woken";
   /** Set from the moment the office opens the window until Claude Code registers: whether it waits at the trust question or is just starting. */
   launchWait?: "waiting" | "starting";
+  /** Set from the moment the office opens a window until the owner's first prompt in it, so Claude Code's start does not drop the desk to Idle. */
+  awaitsPrompt?: true;
   /** Set by a restart that could not read the registry: whether the window still runs is unknown until the registry can be read. */
   unverified?: boolean;
   /** When the office opened the window `launchWait` is waiting on, by the Mac's clock. */
@@ -214,14 +216,16 @@ function roomOf(state: SessionState): string {
  * @param tracked - The desk's state.
  * @param launching - What a window the office opened is waiting on, when it has not registered yet.
  * @param notRunning - Whether a kept desk's process has ended.
- * @returns A window waiting at the Mac or starting, a kept desk that stopped, a went-home session, or the live state.
+ * @returns A window waiting at the Mac (Needs permission) or starting (Waiting for you), a kept desk that stopped, a went-home session, or the live state.
  */
 function publishedState(
   tracked: Tracked,
   launching: Tracked["launchWait"],
   notRunning: boolean,
 ): SessionState {
-  if (launching) return launching === "waiting" ? "needsPermission" : "idle";
+  if (launching) {
+    return launching === "waiting" ? "needsPermission" : "waitingForYou";
+  }
   if (notRunning) return "idle";
   return tracked.endedAt === undefined ? tracked.memory.state : "wentHome";
 }
@@ -444,9 +448,10 @@ export class SessionTracker {
       // The row's room time is when the window opened, since a launching desk's room never changes.
       if (desk.launchWait !== undefined) {
         tracked.launchedAt = (desk.stateSince ?? desk.startedAt).getTime();
+        this.awaitPrompt(tracked);
         if (desk.stateSince) {
           tracked.publishedRoom =
-            desk.launchWait === "waiting" ? "needsPermission" : "idle";
+            desk.launchWait === "waiting" ? "needsPermission" : "waitingForYou";
           tracked.stateSince = desk.stateSince.getTime();
         }
       }
@@ -491,6 +496,7 @@ export class SessionTracker {
     tracked.kept = "hired";
     // An unknown trust is shown as waiting: a window stopped at the question is the one thing the owner must act on.
     tracked.launchWait = hire.trusted === true ? "starting" : "waiting";
+    this.awaitPrompt(tracked);
     // A blank hire is named like any session: from its first typed prompt, else the folder.
     if (hire.message !== undefined) {
       tracked.firstMessage = firstRealMessage(hire.message);
@@ -533,7 +539,19 @@ export class SessionTracker {
     tracked.launchedAt = wake.launchedAt;
     tracked.kept = "woken";
     tracked.launchWait = wake.trusted === true ? "starting" : "waiting";
+    this.awaitPrompt(tracked);
     this.publish(wake.sessionId, tracked);
+  }
+
+  /**
+   * Puts a desk the office just opened a window for in Waiting for you until the owner's first prompt there.
+   * @param tracked - The desk's state.
+   */
+  private awaitPrompt(tracked: Tracked): void {
+    tracked.memory = initialStateMemory("asks");
+    tracked.awaitsPrompt = true;
+    // A Haiku verdict still pending for the old window's last turn must not replace the wait.
+    tracked.epoch += 1;
   }
 
   /**
@@ -878,9 +896,11 @@ export class SessionTracker {
     tracked.endedAt = undefined;
     tracked.endedHookTs = undefined;
     tracked.endedBy = undefined;
-    tracked.memory = status
-      ? applyRegistryStatus(initialStateMemory(), status)
-      : initialStateMemory();
+    tracked.memory = applyRegistryStatus(
+      // A window the owner has not typed in yet still waits for that first prompt.
+      initialStateMemory(tracked.awaitsPrompt ? "asks" : "nothing"),
+      status ?? "idle",
+    );
     tracked.stateHookTs = -Infinity;
     tracked.statusTs = -Infinity;
   }
@@ -1062,17 +1082,20 @@ export class SessionTracker {
         ? event.paste_head
         : undefined;
     }
-    const next = late
+    let next = late
       ? reduceLate(tracked.memory, event)
       : reduceState(tracked.memory, event);
+    // Claude Code starting in a window the office opened still waits for the owner's first prompt.
+    if (starting && tracked.awaitsPrompt) next = setTurnResult(next, "asks");
     if (!late && !event.agent_id) tracked.epoch += 1;
-    // A new prompt starts a new turn, so an earlier turn's result no longer carries.
+    // A new prompt starts a new turn, so an earlier turn's result no longer carries, nor does a launch's wait.
     if (
       !late &&
       !event.agent_id &&
       event.hook_event_name === "UserPromptSubmit"
     ) {
       tracked.plainResult = "nothing";
+      tracked.awaitsPrompt = undefined;
     }
     // An event that left the memory untouched (an idle prompt) must not outrank a newer registry status.
     if (next !== tracked.memory) {

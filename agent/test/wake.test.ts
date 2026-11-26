@@ -201,12 +201,12 @@ describe("waking an employee that is not open", () => {
     await mac.agent.reconcile();
     await mac.agent.flush();
 
-    // Then it is a normal woken desk with the link it had before
+    // Then it is a normal woken desk with the link it had before, waiting for the owner's prompt
     const [normal] = await officeSessions();
     expect(normal).toMatchObject({
       sessionId,
       kept: "woken",
-      state: "idle",
+      state: "waitingForYou",
       bridgeSessionId: "bridge-old",
     });
     expect(normal).not.toHaveProperty("waitingAtMac");
@@ -368,7 +368,7 @@ describe("waking an employee that is not open", () => {
     expect(starting).toMatchObject({
       kept: "woken",
       starting: true,
-      state: "idle",
+      state: "waitingForYou",
     });
     const running = await processes.live();
     mac.terminal.startSession(sessionId, {

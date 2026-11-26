@@ -128,7 +128,10 @@ describe("a running employee that one periodic check misreads", () => {
     const desks = await officeSessions();
     const desk = (sessionId: string) =>
       desks.find((candidate) => candidate.sessionId === sessionId);
-    expect(desk(hired)).toMatchObject({ state: "idle", kept: "hired" });
+    expect(desk(hired)).toMatchObject({
+      state: "waitingForYou",
+      kept: "hired",
+    });
     expect(desk(hired)).not.toHaveProperty("notRunning");
     expect(desk("plain")).toMatchObject({ state: "idle" });
     expect(desk("plain")).not.toHaveProperty("endedAt");
