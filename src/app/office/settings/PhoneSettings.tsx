@@ -48,7 +48,11 @@ export function PhoneSettings({
   restarts,
   onClose,
 }: PhoneSettingsProps) {
-  const { phoneView: view, needsYouOtherCompanies } = useDeviceSettings();
+  const {
+    phoneView: view,
+    needsYouOtherCompanies,
+    tabCount,
+  } = useDeviceSettings();
   useEscape(onClose);
   return (
     <>
@@ -92,6 +96,21 @@ export function PhoneSettings({
             </button>
           ))}
         </fieldset>
+        <div className="flex items-center gap-12">
+          <div className="flex-1">
+            <h3 className="font-bold">Count in the browser tab</h3>
+            <p className="text-xs text-text-muted">
+              The tab title reads "(8) Claude Office" while 8 employees need
+              you, so you see it from other tabs.
+            </p>
+          </div>
+          <ToggleSwitch
+            size="large"
+            label="Count in the browser tab"
+            checked={tabCount}
+            onToggle={() => storeDeviceSettings({ tabCount: !tabCount })}
+          />
+        </div>
         <div className="flex items-center gap-12">
           <div className="flex-1">
             <h3 className="font-bold">Needs you includes other companies</h3>

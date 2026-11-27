@@ -149,6 +149,43 @@ test("turning the tab count off puts the plain title back at once, and on again 
   await expect(page).toHaveTitle("(2) Claude Office");
 });
 
+test.describe("the tab count on a phone", () => {
+  test.use({
+    viewport: { width: 393, height: 852 },
+    hasTouch: true,
+    isMobile: true,
+  });
+
+  test("the phone's settings sheet turns the tab count off and on again", async ({
+    context,
+    page,
+  }) => {
+    // Given the office on a phone, whose tab says 2
+    await signInAsOwner(context);
+    await page.goto("/");
+    await expect(page.getByTestId("phone-list")).toBeVisible();
+    await expect(page).toHaveTitle("(2) Claude Office");
+
+    // When the owner turns the count off in the settings sheet
+    await page.getByRole("button", { name: "Settings" }).tap();
+    const toggle = page
+      .getByRole("dialog", { name: "Settings" })
+      .getByRole("switch", { name: "Count in the browser tab" });
+    await expect(toggle).toHaveAttribute("aria-checked", "true");
+    await toggle.tap();
+
+    // Then the title is the plain name
+    await expect(toggle).toHaveAttribute("aria-checked", "false");
+    await expect(page).toHaveTitle("Claude Office");
+
+    // When the owner turns it on again
+    await toggle.tap();
+
+    // Then the count is back
+    await expect(page).toHaveTitle("(2) Claude Office");
+  });
+});
+
 test("turning other companies off removes the In other companies section, and the tab still counts everyone", async ({
   context,
   page,
