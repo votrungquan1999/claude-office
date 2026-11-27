@@ -3,22 +3,31 @@ import { fieldsOf, matchEmployee, rankMatches } from "./employee-search";
 import type { SessionDto } from "./session";
 
 describe("matching an employee", () => {
-  it("finds a query word at the start of a word in the name and cuts the name around the hit", () => {
+  it("finds a query word at the start of a word or, from 3 letters, inside one, and cuts the name around the hit", () => {
     // Given an employee named "Fix LeaderboardPanel sort"
     const fields = { names: ["Fix LeaderboardPanel sort"] };
 
-    // When the owner types the start of a word and then the middle of one
+    // When the owner types the start of a word, the middle of one, and 2 letters from the middle
     const atStart = matchEmployee("lead", fields);
     const inMiddle = matchEmployee("board", fields);
+    const short = matchEmployee("ea", fields);
 
-    // Then the first is a Name match with the typed letters as the hit
+    // Then the first is a word-start Name match with the typed letters as the hit
     expect(atStart).toEqual({
       field: "name",
+      inside: false,
       snippet: { pre: "Fix ", hit: "Lead", post: "erboardPanel sort" },
     });
 
-    // And the second matches nothing
-    expect(inMiddle).toBeNull();
+    // And the second is an inside-word Name match on the letters inside the word
+    expect(inMiddle).toEqual({
+      field: "name",
+      inside: true,
+      snippet: { pre: "Fix Leader", hit: "board", post: "Panel sort" },
+    });
+
+    // And 2 letters never match inside a word
+    expect(short).toBeNull();
   });
 });
 
@@ -34,6 +43,22 @@ describe("matching several words and fields", () => {
     request: "what blocks deploying the live trading model",
     step: "Edit server.ts",
   };
+
+  it("prefers a word-start match in a later field to an inside-word match in an earlier one, and keeps 2-letter words at word starts", () => {
+    // Given an employee whose name holds "board" inside a word and whose latest step starts a word with it
+    const fields = { names: ["Fix Leaderboard"], step: "Edit board.ts" };
+
+    // When the owner types "board"
+    const match = matchEmployee("board", fields);
+
+    // Then the Last step is the match, at a word start
+    expect([match?.field, match?.inside]).toEqual(["step", false]);
+
+    // And a 2-letter word of a longer query still has to start a word
+    expect(
+      matchEmployee("ad board", { names: ["Fix Leaderboard"] }),
+    ).toBeNull();
+  });
 
   it("needs every query word inside one field, in any order, and names the field that held them", () => {
     // When every word is in the first request, in either order
@@ -59,12 +84,17 @@ describe("what counts as the start of a word", () => {
     const fields = { names: ["src/LeaderboardPanel.tsx UBET-4597"] };
 
     // Then the capital inside the camel-case word, the part after a dot and after a dash all start words
-    expect(matchEmployee("panel", fields)?.snippet.hit).toBe("Panel");
-    expect(matchEmployee("tsx", fields)?.snippet.hit).toBe("tsx");
-    expect(matchEmployee("4597", fields)?.snippet.hit).toBe("4597");
+    const starts = ["panel", "tsx", "4597"].map((q) =>
+      matchEmployee(q, fields),
+    );
+    expect(starts.map((m) => [m?.snippet.hit, m?.inside])).toEqual([
+      ["Panel", false],
+      ["tsx", false],
+      ["4597", false],
+    ]);
 
-    // And the middle of a plain lower-case word does not
-    expect(matchEmployee("eaderboard", fields)).toBeNull();
+    // And the middle of a plain lower-case word is only an inside match
+    expect(matchEmployee("eaderboard", fields)?.inside).toBe(true);
   });
 });
 
@@ -194,7 +224,7 @@ describe("ranking matches for the palette", () => {
     const snippet = { pre: "", hit: "x", post: "" };
     const hit = (id: string, field: "name" | "request" | "step") => ({
       id,
-      match: { field, snippet },
+      match: { field, inside: false, snippet },
     });
 
     const ranked = rankMatches([
@@ -206,6 +236,28 @@ describe("ranking matches for the palette", () => {
     ]);
 
     expect(ranked.map((r) => r.id)).toEqual(["c", "e", "b", "d", "a"]);
+  });
+
+  it("puts every word-start match before any inside-word match, then orders each by field", () => {
+    const snippet = { pre: "", hit: "x", post: "" };
+    const hit = (id: string, field: "name" | "step", inside: boolean) => ({
+      id,
+      match: { field, inside, snippet },
+    });
+
+    const ranked = rankMatches([
+      hit("inside-name", "name", true),
+      hit("start-step", "step", false),
+      hit("inside-step", "step", true),
+      hit("start-name", "name", false),
+    ]);
+
+    expect(ranked.map((r) => r.id)).toEqual([
+      "start-name",
+      "start-step",
+      "inside-name",
+      "inside-step",
+    ]);
   });
 });
 
@@ -237,7 +289,7 @@ describe("matching the conversation's tab name", () => {
   it("ranks a Tab name match after Name and before First request", () => {
     // Given one match of each kind
     const hit = (field: "name" | "tab" | "request" | "step") => ({
-      match: { field, snippet: { pre: "", hit: "", post: "" } },
+      match: { field, inside: false, snippet: { pre: "", hit: "", post: "" } },
     });
 
     // When ranked

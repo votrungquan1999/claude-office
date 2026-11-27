@@ -138,6 +138,49 @@ test("each match says whether it matched the name, the first request or the last
   await expect(matches.nth(2).locator("mark")).toHaveText("Leaderboard");
 });
 
+test("a word typed from inside a longer word finds it, listed after the matches where it starts a word", async ({
+  context,
+  page,
+}) => {
+  // Given "board" inside a request and inside a name, and at the start of another name
+  await seed([
+    {
+      sessionId: "inside-request",
+      cwd: "/Users/q/personal/app",
+      startCwd: "/Users/q/personal/app",
+      deskName: "Avatars everywhere",
+      request: "Show the new avatar on the dashboard",
+    },
+    {
+      sessionId: "inside-name",
+      cwd: "/Users/q/personal/app",
+      startCwd: "/Users/q/personal/app",
+      deskName: "Leaderboard polish",
+    },
+    {
+      sessionId: "start-name",
+      cwd: "/Users/q/personal/app",
+      startCwd: "/Users/q/personal/app",
+      deskName: "Board games night",
+    },
+  ]);
+  await signInAsOwner(context);
+  await page.goto("/");
+  await expect(page.getByTestId("list-row")).toHaveCount(3);
+
+  // When the owner searches "board"
+  await search(page, "board");
+
+  // Then the word-start match comes first, then the inside ones by field, with "board" picked out inside the word
+  const matches = page.getByRole("option");
+  await expect(matches).toHaveCount(3);
+  await expect(matches.nth(0)).toContainText("Board games night");
+  await expect(matches.nth(1)).toContainText("Leaderboard polish");
+  await expect(matches.nth(1).locator("mark")).toHaveText("board");
+  await expect(matches.nth(2)).toContainText("Avatars everywhere");
+  await expect(matches.nth(2).locator("mark")).toHaveText("board");
+});
+
 test("typing the owner's tab name finds an employee whose name does not hold it, with a Tab name line", async ({
   context,
   page,
@@ -287,6 +330,7 @@ test("Cmd+Enter opens the match's Remote Control page in a new tab, and a match 
     route.fulfill({ body: "remote control" }),
   );
   await page.goto("/");
+  await expect(page.getByTestId("list-row")).toHaveCount(2);
   await search(page, "report");
   await expect(page.getByRole("option")).toHaveCount(2);
 

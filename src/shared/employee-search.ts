@@ -26,6 +26,8 @@ export interface MatchSnippet {
 /** Why an employee matched. */
 export interface EmployeeMatch {
   field: MatchField;
+  /** True when a query word was found inside a word rather than at its start. */
+  inside: boolean;
   snippet: MatchSnippet;
 }
 
@@ -144,31 +146,43 @@ function startsWord(text: string, at: number): boolean {
   return /\p{Ll}/u.test(before) && /\p{Lu}/u.test(text[at]);
 }
 
+/** The shortest query word that may match inside a word; shorter ones would match almost anything. */
+const INSIDE_MIN = 3;
+
 /**
- * Finds where every word of a query starts a word in one text.
+ * Finds every word of a query in one text: at a word start, or with `allowInside`, inside a word when the query word is long enough.
  * @param words - The query's folded words.
  * @param text - The text to search.
+ * @param allowInside - Whether a word of `INSIDE_MIN` letters or more may sit inside a word.
  * @returns The stretch of the original text from the first matched word to the last matched one; null when a word has no match.
  */
 function findWords(
   words: string[],
   text: string,
+  allowInside: boolean,
 ): { start: number; end: number } | null {
   const { text: folded, origin } = fold(text);
   let start = Number.POSITIVE_INFINITY;
   let end = 0;
   for (const word of words) {
     let found = -1;
+    let inside = -1;
     for (
       let at = folded.indexOf(word);
       at !== -1;
       at = folded.indexOf(word, at + 1)
     ) {
       const first = at === 0 || origin[at - 1].start !== origin[at].start;
-      if (first && startsWord(text, origin[at].start)) {
+      if (!first) continue;
+      if (startsWord(text, origin[at].start)) {
         found = at;
         break;
       }
+      if (inside === -1) inside = at;
+    }
+    // A word-start hit wins; an inside one counts only for a long enough word
+    if (found === -1 && allowInside && word.length >= INSIDE_MIN) {
+      found = inside;
     }
     if (found === -1) return null;
     start = Math.min(start, origin[found].start);
@@ -200,7 +214,7 @@ function windowed(text: string, side: "before" | "after"): string {
  * Finds why an employee matches a query.
  * @param query - What the owner typed.
  * @param fields - The employee's searchable text.
- * @returns The first field, Name, Automatic name, Tab name, First request, then Last step, where every query word starts a word; null when none does.
+ * @returns The first field, Name, Automatic name, Tab name, First request, then Last step, where every query word starts a word; failing that, the first where long enough words may sit inside one; null when none does.
  */
 export function matchEmployee(
   query: string,
@@ -215,24 +229,28 @@ export function matchEmployee(
     ["request", fields.request ?? ""],
     ["step", fields.step ?? ""],
   ];
-  for (const [field, text] of candidates) {
-    const range = findWords(words, text);
-    if (range) {
-      return {
-        field,
-        snippet: {
-          pre: windowed(text.slice(0, range.start), "before"),
-          hit: text.slice(range.start, range.end),
-          post: windowed(text.slice(range.end), "after"),
-        },
-      };
+  // A word-start hit in any field beats an inside one in a higher field
+  for (const inside of [false, true]) {
+    for (const [field, text] of candidates) {
+      const range = findWords(words, text, inside);
+      if (range) {
+        return {
+          field,
+          inside,
+          snippet: {
+            pre: windowed(text.slice(0, range.start), "before"),
+            hit: text.slice(range.start, range.end),
+            post: windowed(text.slice(range.end), "after"),
+          },
+        };
+      }
     }
   }
   return null;
 }
 
 /**
- * Orders matches for the palette: Name, then Automatic name, then Tab name, then First request, then Last step; ties keep their order.
+ * Orders matches for the palette: word-start matches before inside-word ones, each by Name, then Automatic name, then Tab name, then First request, then Last step; ties keep their order.
  * @param hits - Matches with whatever else the caller carries.
  * @returns The hits in ranked order.
  */
@@ -242,6 +260,8 @@ export function rankMatches<T extends { match: EmployeeMatch }>(
   const order: MatchField[] = ["name", "automatic", "tab", "request", "step"];
   // Array.sort is stable, so equal fields keep the caller's order
   return [...hits].sort(
-    (a, b) => order.indexOf(a.match.field) - order.indexOf(b.match.field),
+    (a, b) =>
+      Number(a.match.inside) - Number(b.match.inside) ||
+      order.indexOf(a.match.field) - order.indexOf(b.match.field),
   );
 }

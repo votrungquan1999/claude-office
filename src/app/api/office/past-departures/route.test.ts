@@ -153,7 +153,7 @@ describe("the past departures search API", () => {
       endedAt: earlier(6),
       more: { recentSteps: [step("Other", 2), step("Read zebra.md", 1)] },
     });
-    // And ones that hold it only in an older step, or inside a word
+    // And one that holds it inside a word, and one that holds it only in an older step
     await seedSession("older-step", {
       endedAt: earlier(7),
       more: { recentSteps: [step("Read zebra.md", 2), step("Other", 1)] },
@@ -168,7 +168,7 @@ describe("the past departures search API", () => {
       await (await GET(searchRequest(ownerHeaders, "zebra"))).json(),
     );
 
-    // Then every field the palette reads matches, and an older step or the inside of a word does not
+    // Then every field the palette reads matches, the inside of a word too, and an older step does not
     expect(byWord.sessions.map((s) => s.sessionId)).toEqual([
       "owner-name",
       "desk-name",
@@ -176,6 +176,7 @@ describe("the past departures search API", () => {
       "tab",
       "request",
       "last-step",
+      "inside-word",
     ]);
 
     // When the owner types two words without accents

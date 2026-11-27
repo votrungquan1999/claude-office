@@ -58,4 +58,23 @@ describe("searching the phone's list", () => {
     expect(ids(all.others[0].hits)).toEqual(["w"]);
     expect(all.total).toBe(4);
   });
+
+  it("keeps an inside-word match in the owner's order, ahead of a word-start match below it", () => {
+    // Given the owner's order: "board" inside a name first, at a word start second
+    const result = searchPhoneList({
+      query: "board",
+      own: [
+        session("inside", { deskName: "Leaderboard polish" }),
+        session("start", { deskName: "Board games night" }),
+      ],
+      departures: [],
+      others: [],
+      includeOthers: false,
+      earlier: [],
+    });
+
+    // Then both match and the owner's order stands
+    expect(ids(result.own)).toEqual(["inside", "start"]);
+    expect(result.own.map((hit) => hit.match.inside)).toEqual([true, false]);
+  });
 });
