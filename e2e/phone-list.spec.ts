@@ -667,6 +667,58 @@ test.describe("searching on the phone", () => {
     await expect(list.getByTestId("list-row-name")).toHaveText(["Ledger api"]);
   });
 
+  test("tapping a match the repo filter hides clears the filter, and its card stays open through the next refreshes", async ({
+    context,
+    page,
+  }) => {
+    // Given an api and a web employee, with the web repo picked so the api one is hidden
+    const api = { name: "api", key: "aaaaaaaaaaaa" };
+    const web = { name: "web", key: "bbbbbbbbbbbb" };
+    await seed([
+      {
+        sessionId: "api",
+        cwd: PERSONAL,
+        startCwd: PERSONAL,
+        deskName: "Ledger api",
+        tags: [api],
+        rank: "a",
+      },
+      {
+        sessionId: "web",
+        cwd: PERSONAL,
+        startCwd: PERSONAL,
+        deskName: "Ledger web",
+        tags: [web],
+        rank: "b",
+      },
+    ]);
+    await signInAsOwner(context);
+    await page.goto("/");
+    const list = page.getByTestId("phone-list");
+    const pill = page
+      .getByTestId("tag-filter")
+      .locator("button[aria-expanded]");
+    await pill.click();
+    await page
+      .getByRole("dialog", { name: "Filter by repo" })
+      .getByRole("button", { name: "web 1" })
+      .click();
+    await expect(list.getByTestId("list-row-name")).toHaveText(["Ledger web"]);
+
+    // When the owner searches the hidden one and taps it
+    await typeSearch(page, "ledger api");
+    await list
+      .getByTestId("list-row-name")
+      .filter({ hasText: "Ledger api" })
+      .click();
+
+    // Then the filter is cleared and its card is still open after two refreshes, so the first one has been applied
+    await expect(page.getByTestId("details-panel")).toContainText("Ledger api");
+    await waitForTwoRefreshes(page);
+    await expect(page.getByTestId("details-panel")).toContainText("Ledger api");
+    await expect(pill).toContainText("All repos");
+  });
+
   test("a search finds a conversation that went home on an earlier day, under Went home earlier with its day, and opens its card", async ({
     context,
     page,

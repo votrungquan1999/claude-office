@@ -139,7 +139,10 @@ export function PhoneList({
             offlineMachineIds={offlineMachineIds}
             tagLabels={tagLabels}
             serverOffsetMs={serverOffsetMs}
-            onSelect={onSelect}
+            // Opens like a Needs you copy, which clears a repo filter that hides the match; the next refresh would close its card otherwise
+            onSelect={(key) =>
+              needsYou.onSelect(key, needsYou.viewedCompanyKey)
+            }
             onSelectDeparture={onSelectDeparture}
             onSelectEarlier={onSelectEarlier}
             onSelectElsewhere={needsYou.onSelect}
