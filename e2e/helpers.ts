@@ -213,6 +213,8 @@ export interface SeedSession {
   deskName?: string;
   /** The first message of the conversation. */
   request?: string;
+  /** What the session is about, for search. */
+  description?: string;
   /** The conversation tab's name in the registry. */
   tabName?: string;
   /** Repo tags as the agent sends them. */

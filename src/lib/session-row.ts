@@ -17,6 +17,8 @@ export interface SessionRow {
   /** The conversation's place in the owner's list. */
   rank?: string;
   request?: string;
+  /** What the session is about, for search. */
+  description?: string;
   /** The conversation tab's name (its /rename name). */
   tabName?: string;
   recentSteps?: Array<Omit<StepDto, "startedAt"> & { startedAt: Date }>;
@@ -73,6 +75,7 @@ function toDto(row: SessionRow): SessionDto {
     ...(row.ownerName ? { ownerName: row.ownerName } : {}),
     ...(row.rank ? { rank: row.rank } : {}),
     ...(row.request ? { request: row.request } : {}),
+    ...(row.description ? { description: row.description } : {}),
     ...(row.tabName ? { tabName: row.tabName } : {}),
     ...(row.bridgeSessionId ? { bridgeSessionId: row.bridgeSessionId } : {}),
     ...(row.recentSteps?.length

@@ -138,6 +138,55 @@ test("each match says whether it matched the name, the first request or the last
   await expect(matches.nth(2).locator("mark")).toHaveText("Leaderboard");
 });
 
+test("an employee is found by its description, with a Description line, after a First request match and before a Last step match", async ({
+  context,
+  page,
+}) => {
+  // Given "cfd markets" in a description, a first request and a running step, never in a name
+  const now = Date.now();
+  await seed([
+    {
+      sessionId: "step",
+      cwd: "/Users/q/work/api",
+      startCwd: "/Users/q/work/api",
+      deskName: "Old task",
+      runningSteps: [{ text: "Read cfd-markets.md", startedAt: new Date(now) }],
+    },
+    {
+      sessionId: "description",
+      cwd: "/Users/q/personal/app",
+      startCwd: "/Users/q/personal/app",
+      deskName: "Next planned builds",
+      description:
+        "We're adding CFD markets to the strategy engine. You choose the data route next.",
+    },
+    {
+      sessionId: "request",
+      cwd: "/Users/q/personal/app",
+      startCwd: "/Users/q/personal/app",
+      deskName: "Research",
+      request: "Look into CFD markets for the harness",
+    },
+  ]);
+  await signInAsOwner(context);
+  await page.goto("/");
+  await expect(page.getByTestId("list-row")).toHaveCount(2);
+
+  // When the owner searches "cfd markets"
+  await search(page, "cfd markets");
+
+  // Then the description match sits between the First request and Last step matches, with its words picked out
+  const matches = page.getByRole("option");
+  await expect(matches).toHaveCount(3);
+  await expect(matches.nth(0)).toContainText("Research");
+  await expect(matches.nth(1)).toContainText("Next planned builds");
+  await expect(matches.nth(1)).toContainText(
+    "Description: We're adding CFD markets to the strategy engine.",
+  );
+  await expect(matches.nth(1).locator("mark")).toHaveText("CFD markets");
+  await expect(matches.nth(2)).toContainText("Old task");
+});
+
 test("a word typed from inside a longer word finds it, listed after the matches where it starts a word", async ({
   context,
   page,

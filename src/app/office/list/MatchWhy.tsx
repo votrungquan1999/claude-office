@@ -5,6 +5,7 @@ const LABELS: Record<MatchField, string> = {
   automatic: "Automatic name",
   tab: "Tab name",
   request: "First request",
+  description: "Description",
   step: "Last step",
 };
 

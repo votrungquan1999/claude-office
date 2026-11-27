@@ -55,6 +55,8 @@ export const sessionDtoSchema = z.object({
   rank: z.string().optional(),
   /** The original request: the typed first message, up to 2,000 characters; absent when the session has none. */
   request: z.string().optional(),
+  /** What the session is about: Claude Code's latest away summary, else its card's text; up to 500 characters. */
+  description: z.string().optional(),
   /** Remote Control id; present only while Remote Control was connected. */
   bridgeSessionId: z.string().optional(),
   /** The 5 latest-started finished steps, oldest first; omitted for ended sessions. */

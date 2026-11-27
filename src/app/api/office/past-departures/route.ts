@@ -20,6 +20,7 @@ const SEARCHED_FIELDS = [
   "cwd",
   "tabName",
   "request",
+  "description",
   "recentSteps.text",
 ];
 

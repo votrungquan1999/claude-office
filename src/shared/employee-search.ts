@@ -2,7 +2,13 @@ import { folderName } from "./employee-name";
 import type { SessionDto } from "./session";
 
 /** Where in an employee a query matched. */
-export type MatchField = "name" | "automatic" | "tab" | "request" | "step";
+export type MatchField =
+  | "name"
+  | "automatic"
+  | "tab"
+  | "request"
+  | "description"
+  | "step";
 
 /** The text of an employee that search reads. */
 export interface SearchFields {
@@ -13,6 +19,8 @@ export interface SearchFields {
   /** The conversation tab's name, which the desk name may not show. */
   tab?: string;
   request?: string;
+  /** What the session is about, which may name a topic raised after the first request. */
+  description?: string;
   step?: string;
 }
 
@@ -34,7 +42,7 @@ export interface EmployeeMatch {
 /**
  * The text of an employee that search reads.
  * @param session - The employee's session.
- * @returns Its names, tab name, first request and latest step.
+ * @returns Its names, tab name, first request, description and latest step.
  */
 export function fieldsOf(session: SessionDto): SearchFields {
   const automaticName = session.deskName ?? folderName(session.cwd);
@@ -45,6 +53,7 @@ export function fieldsOf(session: SessionDto): SearchFields {
     ...(session.ownerName ? { automaticName } : {}),
     ...(session.tabName ? { tab: session.tabName } : {}),
     ...(session.request ? { request: session.request } : {}),
+    ...(session.description ? { description: session.description } : {}),
     ...(step ? { step } : {}),
   };
 }
@@ -214,7 +223,7 @@ function windowed(text: string, side: "before" | "after"): string {
  * Finds why an employee matches a query.
  * @param query - What the owner typed.
  * @param fields - The employee's searchable text.
- * @returns The first field, Name, Automatic name, Tab name, First request, then Last step, where every query word starts a word; failing that, the first where long enough words may sit inside one; null when none does.
+ * @returns The first field, Name, Automatic name, Tab name, First request, Description, then Last step, where every query word starts a word; failing that, the first where long enough words may sit inside one; null when none does.
  */
 export function matchEmployee(
   query: string,
@@ -227,6 +236,7 @@ export function matchEmployee(
     ["automatic", fields.automaticName ?? ""],
     ["tab", fields.tab ?? ""],
     ["request", fields.request ?? ""],
+    ["description", fields.description ?? ""],
     ["step", fields.step ?? ""],
   ];
   // A word-start hit in any field beats an inside one in a higher field
@@ -250,14 +260,21 @@ export function matchEmployee(
 }
 
 /**
- * Orders matches for the palette: word-start matches before inside-word ones, each by Name, then Automatic name, then Tab name, then First request, then Last step; ties keep their order.
+ * Orders matches for the palette: word-start matches before inside-word ones, each by Name, then Automatic name, then Tab name, then First request, then Description, then Last step; ties keep their order.
  * @param hits - Matches with whatever else the caller carries.
  * @returns The hits in ranked order.
  */
 export function rankMatches<T extends { match: EmployeeMatch }>(
   hits: T[],
 ): T[] {
-  const order: MatchField[] = ["name", "automatic", "tab", "request", "step"];
+  const order: MatchField[] = [
+    "name",
+    "automatic",
+    "tab",
+    "request",
+    "description",
+    "step",
+  ];
   // Array.sort is stable, so equal fields keep the caller's order
   return [...hits].sort(
     (a, b) =>

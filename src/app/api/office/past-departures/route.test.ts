@@ -187,4 +187,26 @@ describe("the past departures search API", () => {
     // Then the accented request still matches
     expect(twoWords.sessions.map((s) => s.sessionId)).toEqual(["request"]);
   });
+
+  it("finds an earlier departure by its description and sends the description along", async () => {
+    // Given an earlier departure whose only mention of the topic is its description
+    await seedSession("described", {
+      request: "Next planned builds",
+      endedAt: new Date(DAY_START.getTime() - 2 * HOUR),
+      more: {
+        description:
+          "We're adding CFD markets to the strategy engine. You choose the data route next.",
+      },
+    });
+
+    // When the owner searches for "cfd markets"
+    const body = pastDeparturesResponseSchema.parse(
+      await (await GET(searchRequest(ownerHeaders, "cfd markets"))).json(),
+    );
+
+    // Then it comes back with its description
+    expect(
+      body.sessions.map((s) => [s.sessionId, s.description?.slice(0, 22)]),
+    ).toEqual([["described", "We're adding CFD marke"]]);
+  });
 });
