@@ -70,7 +70,7 @@ describe("session state rules", () => {
     ).toEqual(["thinking", "working", "working", "working", "thinking"]);
   });
 
-  it("lets subagent tools keep the parent working, and a sub-agent running after the turn ended wake it", () => {
+  it("lets subagent tools keep the parent working, and a sub-agent still running when the turn ends keep it working", () => {
     const sub = { agent_id: "sub1" };
     expect(
       states([
@@ -87,7 +87,7 @@ describe("session state rules", () => {
       "working",
       "working",
       "working",
-      "idle",
+      "working",
       "working",
       "working",
     ]);

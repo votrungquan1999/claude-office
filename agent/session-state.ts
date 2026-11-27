@@ -17,8 +17,8 @@ export interface StateMemory {
   closed: string[];
   /** One entry per open dialog waiting for the owner; it names the tool when the event did. */
   dialogs: Array<{ toolName?: string }>;
-  /** Sub-agents that started and have not stopped; `announced` is true when a SubagentStart said so, false when only their tool events did. */
-  subagents: Array<{ id: string; announced: boolean }>;
+  /** Ids of sub-agents that started (by SubagentStart or a first tool event) and have not stopped. */
+  subagents: string[];
   /** Recently stopped sub-agent ids, so a late event of a finished sub-agent is ignored. */
   stoppedAgents: string[];
 }
@@ -114,13 +114,14 @@ export function reduceState(
     case "StopFailure":
       return endedTurn(memory);
     case "UserPromptSubmit":
+      // A background sub-agent runs on into the new turn; only its own stop ends it.
       return derive({
         base: "thinking",
         result: "nothing",
         inFlight: [],
         closed: [],
         dialogs: [],
-        subagents: [],
+        subagents: memory.subagents,
         stoppedAgents: memory.stoppedAgents,
       });
     case "PreToolUse":
@@ -158,11 +159,11 @@ export function reduceState(
   }
 }
 
-/** A memory in the ended-turn state that keeps the sub-agents a SubagentStart announced: they may run on in the background. */
+/** A memory in the ended-turn state that keeps the running sub-agents: they may run on in the background until their own stop. */
 function endedTurn(memory: StateMemory): StateMemory {
   return {
     ...initialStateMemory(),
-    subagents: memory.subagents.filter(({ announced }) => announced),
+    subagents: memory.subagents,
     stoppedAgents: memory.stoppedAgents,
   };
 }
@@ -230,28 +231,17 @@ function reduceFinished(memory: StateMemory, event: HookEvent): StateMemory {
   });
 }
 
-/** Records a sub-agent as running; a SubagentStart upgrades one only its tool events had shown. */
-function trackAgent(
-  memory: StateMemory,
-  agentId: string,
-  announced: boolean,
-): StateMemory {
-  const known = memory.subagents.find(({ id }) => id === agentId);
-  if (known && (known.announced || !announced)) return memory;
-  return {
-    ...memory,
-    subagents: [
-      ...memory.subagents.filter(({ id }) => id !== agentId),
-      { id: agentId, announced },
-    ],
-  };
+/** Records a sub-agent as running. */
+function trackAgent(memory: StateMemory, agentId: string): StateMemory {
+  if (memory.subagents.includes(agentId)) return memory;
+  return { ...memory, subagents: [...memory.subagents, agentId] };
 }
 
 /** Moves a sub-agent from running to stopped. */
 function stopAgent(memory: StateMemory, agentId: string): StateMemory {
   return derive({
     ...memory,
-    subagents: memory.subagents.filter(({ id }) => id !== agentId),
+    subagents: memory.subagents.filter((id) => id !== agentId),
     stoppedAgents: [
       ...memory.stoppedAgents.filter((id) => id !== agentId),
       agentId,
@@ -270,11 +260,7 @@ function reduceSubagent(memory: StateMemory, event: HookEvent): StateMemory {
     return stopAgent(memory, agentId);
   }
   if (memory.stoppedAgents.includes(agentId)) return memory;
-  const tracked = trackAgent(
-    memory,
-    agentId,
-    event.hook_event_name === "SubagentStart",
-  );
+  const tracked = trackAgent(memory, agentId);
   if (tracked.base === "waiting") return derive(tracked);
   return reduceSubagentTool(tracked, event);
 }
