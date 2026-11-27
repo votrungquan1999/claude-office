@@ -37,6 +37,7 @@ describe("the phone's search of all companies", () => {
         sessions: [gone, live],
         companyOf: () => ({ companyKey: "work", companyName: "work" }),
         companyOrder: ["personal", "work"],
+        dayStart: "2026-11-14T00:00:00.000Z",
       }),
     );
 

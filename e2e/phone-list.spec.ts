@@ -10,6 +10,7 @@ import {
   showRooms,
   signInAsOwner,
   touchDrag,
+  waitForTwoRefreshes,
   withE2eDb,
 } from "./helpers";
 
@@ -664,6 +665,109 @@ test.describe("searching on the phone", () => {
 
     // Then it is found although the filter hides it from Everyone
     await expect(list.getByTestId("list-row-name")).toHaveText(["Ledger api"]);
+  });
+
+  test("a search finds a conversation that went home on an earlier day, under Went home earlier with its day, and opens its card", async ({
+    context,
+    page,
+  }) => {
+    // Given a conversation that went home three days ago at 09:05 and has not changed since
+    const today = new Date();
+    const earlier = new Date(
+      today.getFullYear(),
+      today.getMonth(),
+      today.getDate() - 3,
+      9,
+      5,
+    );
+    await seed([
+      {
+        sessionId: "old",
+        cwd: PERSONAL,
+        startCwd: PERSONAL,
+        deskName: "Sync old",
+        state: "wentHome",
+        hadPrompt: true,
+        endedAt: earlier,
+        changedAt: earlier,
+      },
+    ]);
+    await signInAsOwner(context);
+    await page.goto("/");
+    const list = page.getByTestId("phone-list");
+
+    // When the owner searches its name
+    await typeSearch(page, "sync");
+
+    // Then it is listed under Went home earlier with the day it left
+    const earlierGroup = list.getByTestId("search-went-home-earlier");
+    await expect(earlierGroup).toContainText("Went home earlier");
+    await expect(earlierGroup).toContainText("Sync old");
+    const day = earlier.toLocaleDateString("en-GB", {
+      day: "numeric",
+      month: "short",
+    });
+    await expect(earlierGroup).toContainText(`left ${day} 09:05`);
+    await expect(list.getByRole("status")).toHaveText(
+      "1 match · kept in your order",
+    );
+
+    // When the owner taps it
+    await earlierGroup.getByRole("button", { name: /Sync old/ }).click();
+
+    // Then its card opens and is still open after two refreshes, so the first one has been applied
+    await expect(page.getByTestId("details-panel")).toContainText("Sync old");
+    await waitForTwoRefreshes(page);
+    await expect(page.getByTestId("details-panel")).toContainText("Sync old");
+  });
+
+  test("a conversation of another company that went home on an earlier day shows only after Search all companies, labelled with its company", async ({
+    context,
+    page,
+  }) => {
+    // Given a work conversation that went home two days ago, while personal is viewed
+    const today = new Date();
+    const earlier = new Date(
+      today.getFullYear(),
+      today.getMonth(),
+      today.getDate() - 2,
+      14,
+      30,
+    );
+    await seed([
+      {
+        sessionId: "old-work",
+        cwd: WORK,
+        startCwd: WORK,
+        deskName: "Sync work",
+        state: "wentHome",
+        hadPrompt: true,
+        endedAt: earlier,
+        changedAt: earlier,
+      },
+    ]);
+    await signInAsOwner(context);
+    await page.goto("/");
+    const list = page.getByTestId("phone-list");
+
+    // When the owner searches its name
+    await typeSearch(page, "sync");
+
+    // Then nothing is listed for the viewed company
+    await expect(list.getByRole("status")).toHaveText("No match in personal");
+    await expect(list).not.toContainText("Searching earlier days");
+    await expect(list).not.toContainText("Sync work");
+
+    // When the owner asks to search all companies
+    await list.getByRole("button", { name: "Search all companies" }).click();
+
+    // Then it is listed under Went home earlier with its company's name
+    const earlierGroup = list.getByTestId("search-went-home-earlier");
+    await expect(earlierGroup).toContainText("Sync work");
+    await expect(earlierGroup).toContainText("work");
+    await expect(list.getByRole("status")).toHaveText(
+      "1 match · kept in your order",
+    );
   });
 
   test("Search all companies adds the other companies' matches in place, labelled with their company, and the offer goes away", async ({

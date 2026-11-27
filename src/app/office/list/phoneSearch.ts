@@ -11,6 +11,12 @@ export interface PhoneSearchHit {
   match: EmployeeMatch;
 }
 
+/** A match that went home on an earlier day. */
+export interface PhoneEarlierHit extends PhoneSearchHit {
+  /** Its company's name when it is not the viewed company; null when it is. */
+  companyName: string | null;
+}
+
 /** The matches of one other company. */
 export interface PhoneSearchGroup {
   companyKey: string;
@@ -26,6 +32,8 @@ export interface PhoneSearchResult {
   wentHome: PhoneSearchHit[];
   /** Other companies' matches; empty until the owner asks for them. */
   others: PhoneSearchGroup[];
+  /** Matches that went home on an earlier day, newest first as given. */
+  earlier: PhoneEarlierHit[];
   /** Every match listed. */
   total: number;
 }
@@ -44,6 +52,8 @@ interface PhoneSearchInput {
   }>;
   /** Whether the owner asked to search the other companies too. */
   includeOthers: boolean;
+  /** Departures from earlier days the server found, each with its company's name when it is not the viewed one. */
+  earlier: Array<{ session: SessionDto; companyName: string | null }>;
 }
 
 /**
@@ -68,13 +78,19 @@ export function searchPhoneList(input: PhoneSearchInput): PhoneSearchResult {
         }))
         .filter((group) => group.hits.length > 0)
     : [];
+  const earlier = input.earlier.flatMap(({ session, companyName }) => {
+    const match = matchEmployee(input.query, fieldsOf(session));
+    return match ? [{ session, match, companyName }] : [];
+  });
   return {
     own,
     wentHome,
     others,
+    earlier,
     total:
       own.length +
       wentHome.length +
-      others.reduce((sum, group) => sum + group.hits.length, 0),
+      others.reduce((sum, group) => sum + group.hits.length, 0) +
+      earlier.length,
   };
 }

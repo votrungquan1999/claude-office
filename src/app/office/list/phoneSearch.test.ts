@@ -37,6 +37,7 @@ describe("searching the phone's list", () => {
         },
       ],
       includeOthers: false,
+      earlier: [],
     };
 
     // When searching only the viewed company

@@ -6,9 +6,11 @@ import { PhoneSearchResults } from "./PhoneSearchResults";
 function show(allCompanies: boolean) {
   render(
     <PhoneSearchResults
-      result={{ own: [], wentHome: [], others: [], total: 0 }}
+      result={{ own: [], wentHome: [], others: [], earlier: [], total: 0 }}
       companyName="personal"
       allCompanies={allCompanies}
+      searchingEarlier={false}
+      earlierFailed={false}
       onSearchAll={() => {}}
       selectedKey={null}
       offlineMachineIds={new Set()}
@@ -17,6 +19,7 @@ function show(allCompanies: boolean) {
       onSelect={() => {}}
       onSelectDeparture={() => {}}
       onSelectElsewhere={() => {}}
+      onSelectEarlier={() => {}}
       onMoveToIdle={() => {}}
     />,
   );

@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { sortByListOrder } from "@/shared/list-order";
-import type { SessionDto } from "@/shared/session";
+import { type SessionDto, sessionKey } from "@/shared/session";
 import { searchPhoneList } from "./phoneSearch";
+import { usePastDepartures } from "./usePastDepartures";
 
 /** Everything a phone search reads. */
 export interface PhoneSearchPool {
@@ -19,12 +20,14 @@ export interface PhoneSearchPool {
   ) => { companyKey: string; companyName: string } | null;
   /** Companies in the strip's order. */
   companyOrder: readonly string[];
+  /** The browser's local midnight as ISO; departures before it are searched on the server. */
+  dayStart: string;
 }
 
 /**
- * The phone's search: what was typed and what it finds in the viewed company, and in the others once asked.
+ * The phone's search: what was typed and what it finds in the viewed company, and in the others once asked, earlier days included.
  * @param pool - The employees to search.
- * @returns The query, the matches while there is one, and the ways to change them.
+ * @returns The query, the matches while there is one, how the search of earlier days stands, and the ways to change them.
  */
 export function usePhoneSearch(pool: PhoneSearchPool) {
   const [query, setQuery] = useState("");
@@ -32,6 +35,15 @@ export function usePhoneSearch(pool: PhoneSearchPool) {
   const [allIn, setAllIn] = useState<string | null>(null);
   const searching = query.trim() !== "";
   const allCompanies = allIn === pool.viewedCompanyKey;
+  const past = usePastDepartures(query, pool.dayStart);
+  // The server can be a poll ahead of the browser; a conversation the list already holds shows once
+  const known = new Set(pool.sessions.map(sessionKey));
+  const earlier = past.sessions.flatMap((session) => {
+    const home = pool.companyOf(session);
+    const own = home?.companyKey === pool.viewedCompanyKey;
+    if (known.has(sessionKey(session)) || !(own || allCompanies)) return [];
+    return [{ session, companyName: own ? null : (home?.companyName ?? null) }];
+  });
   const result = searching
     ? searchPhoneList({
         query,
@@ -39,6 +51,7 @@ export function usePhoneSearch(pool: PhoneSearchPool) {
         departures: pool.departures,
         others: allCompanies ? othersOf(pool) : [],
         includeOthers: allCompanies,
+        earlier,
       })
     : null;
   return {
@@ -47,6 +60,8 @@ export function usePhoneSearch(pool: PhoneSearchPool) {
     searching,
     result,
     allCompanies,
+    searchingEarlier: past.searching,
+    earlierFailed: past.failed,
     searchAll: () => setAllIn(pool.viewedCompanyKey),
     clear: () => setQuery(""),
   };

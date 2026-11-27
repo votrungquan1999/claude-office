@@ -30,6 +30,8 @@ interface PhoneListProps {
   /** Today's departures of the viewed company, newest first. */
   departures: DepartureRow[];
   onSelectDeparture: (key: string) => void;
+  /** Opens a conversation a search found that went home on an earlier day. */
+  onSelectEarlier: (session: SessionDto) => void;
   /** The conversations this device has opened or already had at its first answer; null while unknown. */
   seenKeys: ReadonlySet<string> | null;
   /** The Macs that are offline. */
@@ -66,6 +68,7 @@ export function PhoneList({
   selectedKey,
   departures,
   onSelectDeparture,
+  onSelectEarlier,
   seenKeys,
   offlineMachineIds,
   tagLabels,
@@ -129,6 +132,8 @@ export function PhoneList({
             result={search.result}
             companyName={companyName}
             allCompanies={search.allCompanies}
+            searchingEarlier={search.searchingEarlier}
+            earlierFailed={search.earlierFailed}
             onSearchAll={search.searchAll}
             selectedKey={selectedKey}
             offlineMachineIds={offlineMachineIds}
@@ -136,6 +141,7 @@ export function PhoneList({
             serverOffsetMs={serverOffsetMs}
             onSelect={onSelect}
             onSelectDeparture={onSelectDeparture}
+            onSelectEarlier={onSelectEarlier}
             onSelectElsewhere={needsYou.onSelect}
             onMoveToIdle={onMoveToIdle}
           />

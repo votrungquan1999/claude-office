@@ -758,8 +758,8 @@ export function OfficeView() {
     selectEmployee(key, "list");
   };
   /**
-   * Shows any company's employee, for a palette pick.
-   * @param session - The employee to show; one that went home on an earlier day is known only to the palette.
+   * Shows any company's employee, for a pick in the palette or the phone's search.
+   * @param session - The employee to show; one that went home on an earlier day is known only to the search.
    */
   const showEmployee = (session: SessionDto) => {
     palette.closePalette();
@@ -884,9 +884,14 @@ export function OfficeView() {
               list={{
                 ...sharedList,
                 onSelect: openDetails,
+                onSelectEarlier: showEmployee,
                 seenKeys: seen.seenKeys,
                 companyName: viewedCompany?.name ?? "",
-                search: { ...searchPool, departures },
+                search: {
+                  ...searchPool,
+                  departures,
+                  dayStart: dayStartOf(now).toISOString(),
+                },
               }}
               rooms={{ tiles, selectedKey, onSelect: openDetails }}
               bar={{
