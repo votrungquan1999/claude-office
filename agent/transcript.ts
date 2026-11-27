@@ -10,6 +10,7 @@ import { dirname, join, resolve } from "node:path";
 import { z } from "zod";
 import { asks } from "../src/shared/asks";
 import { firstRealMessage, requestOf } from "../src/shared/desk-name";
+import { cutText, DESCRIPTION_MAX } from "./description";
 import type { TurnResult } from "./turn-result";
 
 /** Transcripts reach hundreds of MB, so only their two ends are ever read. */
@@ -28,6 +29,8 @@ const recordSchema = z.object({
   hasOutput: z.boolean().optional(),
   origin: z.unknown().optional(),
   bridgeSessionId: z.string().optional(),
+  // A system record's own text, such as an away summary's
+  content: z.string().optional().catch(undefined),
   message: z
     .object({
       content: z
@@ -71,6 +74,8 @@ export interface TranscriptSeed {
   answer: string;
   /** Folders its tool calls and records worked in; kept only to find their repos. */
   stepDirs: string[];
+  /** The newest away summary in the tail, when the owner came back recently. */
+  awaySummary?: string;
 }
 
 /**
@@ -119,7 +124,50 @@ export function hasTranscript(home: string, sessionId: string): boolean {
   return transcriptPath(home, sessionId) !== undefined;
 }
 
-function transcriptPath(home: string, sessionId: string): string | undefined {
+/** The note Claude Code puts after every away summary. */
+const RECAP_NOTE = /\s*\(disable recaps in \/config\)\s*$/;
+
+/**
+ * The newest away summary among records: the recap Claude Code writes when the owner comes back.
+ * @param records - Transcript records, oldest first.
+ * @returns Its text without the recap setting's note; undefined when there is none.
+ */
+function latestAwaySummary(records: TranscriptRecord[]): string | undefined {
+  const record = records.findLast(
+    (r) =>
+      r.type === "system" &&
+      r.subtype === "away_summary" &&
+      !r.isSidechain &&
+      r.content?.trim(),
+  );
+  const text = record?.content?.replace(RECAP_NOTE, "").trim();
+  return text ? cutText(text, DESCRIPTION_MAX) : undefined;
+}
+
+/**
+ * The newest away summary in a transcript's tail, read when the owner comes back and types.
+ * @param path - The transcript file.
+ * @returns The summary; undefined when the tail holds none or the file cannot be read.
+ */
+export function readAwaySummary(path: string): string | undefined {
+  try {
+    return latestAwaySummary(readRecords(path, true));
+  } catch {
+    // Error boundary: an unreadable transcript only costs the description.
+    return undefined;
+  }
+}
+
+/**
+ * Finds a session's transcript under any project folder.
+ * @param home - The user's home folder.
+ * @param sessionId - The session.
+ * @returns The file's path; undefined when there is none.
+ */
+export function transcriptPath(
+  home: string,
+  sessionId: string,
+): string | undefined {
   const projects = join(home, ".claude", "projects");
   let folders: string[];
   try {
@@ -299,6 +347,7 @@ export function readTranscriptSeed(
     result: turnResult(tail),
     answer: turnAnswer(tail),
     stepDirs: stepDirsOf([...head, ...tail]),
+    awaySummary: latestAwaySummary(tail),
     firstMessage: prompts
       .map((text) => firstRealMessage(text))
       .find((text) => text !== undefined),

@@ -39,7 +39,11 @@ import {
   reduceSteps,
   type StepMemory,
 } from "./steps";
-import { readTranscriptSeed } from "./transcript";
+import {
+  readAwaySummary,
+  readTranscriptSeed,
+  transcriptPath,
+} from "./transcript";
 import type { TurnClassifier } from "./turn-classifier";
 import { strongerResult, type TurnResult } from "./turn-result";
 import type { SessionWriter, StepDoc } from "./writer";
@@ -68,6 +72,8 @@ export interface SeedSession {
   firstMessage?: string;
   /** The original request: the typed first message, up to 2,000 characters. */
   request?: string;
+  /** The description a previous run stored. */
+  description?: string;
   hadPrompt: boolean;
   bridgeSessionId?: string;
   /** What the newest turn, already ended, left for the owner. */
@@ -124,6 +130,10 @@ interface Tracked {
   firstMessage?: string;
   /** The original request: the typed first message, up to 2,000 characters. */
   request?: string;
+  /** What the session is about, for search: Claude Code's latest away summary. */
+  description?: string;
+  /** Where its transcript is, once found, so each prompt's read skips the folder search. */
+  transcriptPath?: string;
   /** Undefined while unknown: a conversation resumed from an earlier agent run keeps the stored value. */
   hadPrompt?: boolean;
   registryName?: string;
@@ -337,6 +347,7 @@ export class SessionTracker {
       tracked.registryName = seed.registryName;
       tracked.firstMessage = seed.firstMessage;
       tracked.request = seed.request;
+      tracked.description = seed.description;
       tracked.hadPrompt = seed.hadPrompt;
       tracked.bridgeSessionId = seed.bridgeSessionId;
       tracked.kept = seed.kept;
@@ -430,6 +441,7 @@ export class SessionTracker {
       tracked.hadPrompt = desk.hadPrompt;
       tracked.tags = [...desk.tags];
       tracked.storedDeskName = desk.deskName;
+      tracked.description = desk.description;
       this.seedFirstMessage(tracked, desk.sessionId);
       // The row's room time is when the window opened, since a launching desk's room never changes.
       if (desk.launchWait !== undefined) {
@@ -815,6 +827,18 @@ export class SessionTracker {
   }
 
   /**
+   * Takes the newest away summary from the end of the session's transcript as its description; none found keeps the old one.
+   * @param tracked - The session's state.
+   * @param sessionId - The session.
+   */
+  private readDescription(tracked: Tracked, sessionId: string): void {
+    tracked.transcriptPath ??= transcriptPath(this.options.home, sessionId);
+    if (!tracked.transcriptPath) return;
+    const summary = readAwaySummary(tracked.transcriptPath);
+    if (summary) tracked.description = summary;
+  }
+
+  /**
    * Turns a window that never started Claude Code into a Not running desk once its wait is over.
    * @param sessionId - The session.
    * @param tracked - Its state.
@@ -1059,6 +1083,14 @@ export class SessionTracker {
     if (event.hook_event_name === "UserPromptSubmit" && !tracked.firstMessage) {
       tracked.firstMessage = firstRealMessage(event.prompt ?? "");
       tracked.request = requestOf(event.full_prompt ?? event.prompt ?? "");
+    }
+    // Claude Code writes an away summary when the owner comes back, just before their next prompt
+    if (
+      !late &&
+      !event.agent_id &&
+      event.hook_event_name === "UserPromptSubmit"
+    ) {
+      this.readDescription(tracked, event.session_id);
     }
     let next = late
       ? reduceLate(tracked.memory, event)
@@ -1306,6 +1338,7 @@ export class SessionTracker {
         startedAt: new Date(tracked.startedAt),
         ...(deskName ? { deskName } : {}),
         ...(tracked.request ? { request: tracked.request } : {}),
+        ...(tracked.description ? { description: tracked.description } : {}),
         ...(tracked.registryName?.trim()
           ? { tabName: tracked.registryName }
           : {}),

@@ -33,6 +33,8 @@ export interface SessionDoc {
   deskName?: string;
   /** The first real message, up to 2,000 characters. */
   request?: string;
+  /** What the session is about, for search: Claude Code's latest away summary. */
+  description?: string;
   /** The conversation tab's name: Claude Code's registry name, set by /rename. */
   tabName?: string;
   runningSteps?: Array<{ text: string; startedAt: Date }>;
@@ -387,6 +389,7 @@ function toUpdate(doc: SessionDoc, steps: StepDoc[]): AnyBulkWriteOperation {
     // A removed card with no fallback name must not leave its old title on the desk.
     ...(doc.deskName ? [] : ["deskName"]),
     ...(doc.request ? [] : ["request"]),
+    ...(doc.description ? [] : ["description"]),
     ...(doc.tabName ? [] : ["tabName"]),
     ...(doc.kept ? [] : ["kept"]),
     ...(doc.notRunning ? [] : ["notRunning"]),

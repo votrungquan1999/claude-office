@@ -91,6 +91,7 @@ interface SessionRowDocument {
   startedAt: Date;
   hadPrompt?: boolean;
   deskName?: string | null;
+  description?: string;
   tags?: TagDoc[];
   notRunning?: boolean;
   stateSince?: Date;
@@ -107,6 +108,8 @@ export interface StoredKept {
   startedAt: Date;
   hadPrompt: boolean;
   deskName?: string;
+  /** What the session is about, for search. */
+  description?: string;
   tags: TagDoc[];
   /** Set when the desk was already showing "not running". */
   notRunning: boolean;
@@ -141,6 +144,7 @@ export async function loadKept(
     startedAt: row.startedAt,
     hadPrompt: row.hadPrompt === true,
     deskName: row.deskName ?? undefined,
+    description: row.description,
     tags: (row.tags ?? []).map(({ name, key, parent }) => ({
       name,
       key,
