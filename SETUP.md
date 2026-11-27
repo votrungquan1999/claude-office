@@ -93,6 +93,13 @@ By default a desk shows the first message cut to 60 characters (or "Pasted text"
 - **Without a key** (or with a blank one) nothing is sent and the desk keeps the first-message name. Running `npm run setup -- --reconnect` keeps the key.
 - Answers are cached in `~/.claude-office/task-names.json`, so a restart does not ask again.
 
+## Card descriptions for search (automatic)
+
+Search also reads a short description of each session: Claude Code's recap when you come back to it, else its AI-Kanban card's description and newest progress note. For the card text the agent needs the AI-Kanban login. It copies it at start from Claude Code's `ai-kanban-dispatch` MCP entry in `~/.claude.json` into `~/.claude-office/config.json` (`kanbanMcpUrl`, `kanbanAuthorization`), so there is nothing to set up.
+
+- **What is sent:** only the card id, to your own AI-Kanban server. The returned text (up to 500 characters) is stored on the session row.
+- **Without the entry** nothing is fetched and sessions without a recap have no description.
+
 ## Running the web app locally (optional)
 
 Only needed to work on the web app itself; a Mac that just reports sessions never runs it.

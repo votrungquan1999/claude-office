@@ -217,6 +217,7 @@ export async function seedRunningSessions(options: SeedOptions): Promise<void> {
           reviewClearedAt: 1,
           reviewRaisedAt: 1,
           description: 1,
+          descriptionFrom: 1,
         },
       },
     )
@@ -253,6 +254,10 @@ export async function seedRunningSessions(options: SeedOptions): Promise<void> {
         description:
           transcript.awaySummary ??
           stored.find((doc) => doc.sessionId === entry.sessionId)?.description,
+        descriptionFrom: transcript.awaySummary
+          ? "summary"
+          : stored.find((doc) => doc.sessionId === entry.sessionId)
+              ?.descriptionFrom,
         hadPrompt: transcript.hadPrompt,
         result: transcript.result,
         answer: transcript.answer,

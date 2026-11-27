@@ -33,8 +33,10 @@ export interface SessionDoc {
   deskName?: string;
   /** The first real message, up to 2,000 characters. */
   request?: string;
-  /** What the session is about, for search: Claude Code's latest away summary. */
+  /** What the session is about, for search: Claude Code's latest away summary, else its card's text. */
   description?: string;
+  /** Where the description came from, so a restart never lets card text replace a summary. */
+  descriptionFrom?: "summary" | "card";
   /** The conversation tab's name: Claude Code's registry name, set by /rename. */
   tabName?: string;
   runningSteps?: Array<{ text: string; startedAt: Date }>;
@@ -390,6 +392,7 @@ function toUpdate(doc: SessionDoc, steps: StepDoc[]): AnyBulkWriteOperation {
     ...(doc.deskName ? [] : ["deskName"]),
     ...(doc.request ? [] : ["request"]),
     ...(doc.description ? [] : ["description"]),
+    ...(doc.descriptionFrom ? [] : ["descriptionFrom"]),
     ...(doc.tabName ? [] : ["tabName"]),
     ...(doc.kept ? [] : ["kept"]),
     ...(doc.notRunning ? [] : ["notRunning"]),

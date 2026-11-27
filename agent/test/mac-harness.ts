@@ -90,6 +90,13 @@ export interface MacHarness {
       count: number,
     ) => FakeAnthropicReply | Promise<FakeAnthropicReply>,
   ): Promise<FakeAnthropic>;
+  /** Starts a fake AI-Kanban MCP server on a free port; `reply` decides each answer, sent on an event-stream `data:` line as the real one does. */
+  startFakeKanban(
+    reply: (
+      request: RecordedRequest,
+      count: number,
+    ) => FakeAnthropicReply | Promise<FakeAnthropicReply>,
+  ): Promise<FakeAnthropic>;
   /** What the owner's office API lists right now; with `dayStart`, also the departures since then. */
   officeSessions(dayStart?: Date): Promise<SessionDto[]>;
 }
@@ -117,6 +124,59 @@ export function useMacHarness(): MacHarness {
   afterEach(async () => {
     for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
   });
+
+  /**
+   * Starts a local HTTP server that records each request and answers what `reply` says.
+   * @param reply - Decides each answer.
+   * @param frame - "json" sends the body as JSON; "sse" puts it on an event-stream `data:` line.
+   * @returns Its address and the requests it received.
+   */
+  async function startFakeServer(
+    reply: (
+      request: RecordedRequest,
+      count: number,
+    ) => FakeAnthropicReply | Promise<FakeAnthropicReply>,
+    frame: "json" | "sse",
+  ): Promise<FakeAnthropic> {
+    const requests: RecordedRequest[] = [];
+    const server = createServer((request, response) => {
+      let text = "";
+      request.on("data", (chunk) => {
+        text += chunk;
+      });
+      request.on("end", async () => {
+        const recorded: RecordedRequest = {
+          method: request.method ?? "",
+          path: request.url ?? "",
+          headers: request.headers,
+          body: JSON.parse(text || "{}"),
+        };
+        requests.push(recorded);
+        const answer = await reply(recorded, requests.length);
+        const json = JSON.stringify(answer.body);
+        response.writeHead(answer.status, {
+          "content-type":
+            frame === "sse" ? "text/event-stream" : "application/json",
+        });
+        response.end(
+          frame === "sse" ? `event: message\ndata: ${json}\n\n` : json,
+        );
+      });
+    });
+    await new Promise<void>((resolve) =>
+      server.listen(0, "127.0.0.1", resolve),
+    );
+    cleanups.push(
+      () =>
+        new Promise<void>((resolve) => {
+          server.closeAllConnections();
+          server.close(() => resolve());
+        }),
+    );
+    const address = server.address();
+    const port = typeof address === "object" && address ? address.port : 0;
+    return { baseUrl: `http://127.0.0.1:${port}`, requests };
+  }
 
   return {
     async setUpMac(machineId, computerName, options) {
@@ -167,42 +227,8 @@ export function useMacHarness(): MacHarness {
       cleanups.push(() => agent.stop());
       return { fake, agent, terminal };
     },
-    async startFakeAnthropic(reply) {
-      const requests: RecordedRequest[] = [];
-      const server = createServer((request, response) => {
-        let text = "";
-        request.on("data", (chunk) => {
-          text += chunk;
-        });
-        request.on("end", async () => {
-          const recorded: RecordedRequest = {
-            method: request.method ?? "",
-            path: request.url ?? "",
-            headers: request.headers,
-            body: JSON.parse(text || "{}"),
-          };
-          requests.push(recorded);
-          const answer = await reply(recorded, requests.length);
-          response.writeHead(answer.status, {
-            "content-type": "application/json",
-          });
-          response.end(JSON.stringify(answer.body));
-        });
-      });
-      await new Promise<void>((resolve) =>
-        server.listen(0, "127.0.0.1", resolve),
-      );
-      cleanups.push(
-        () =>
-          new Promise<void>((resolve) => {
-            server.closeAllConnections();
-            server.close(() => resolve());
-          }),
-      );
-      const address = server.address();
-      const port = typeof address === "object" && address ? address.port : 0;
-      return { baseUrl: `http://127.0.0.1:${port}`, requests };
-    },
+    startFakeAnthropic: (reply) => startFakeServer(reply, "json"),
+    startFakeKanban: (reply) => startFakeServer(reply, "sse"),
     async officeSessions(dayStart) {
       const url = new URL("http://localhost:4710/api/office/changes");
       if (dayStart) url.searchParams.set("dayStart", dayStart.toISOString());

@@ -184,6 +184,32 @@ describe("connecting this Mac from the setup command", () => {
     expect(saved.anthropicApiKey).toBe("sk-test-keep-me");
   });
 
+  it("keeps the copied AI-Kanban login when it replaces the connection", async () => {
+    // Given a saved connection with the AI-Kanban login the agent copied in
+    const dir = join(fake.home, ".claude-office");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, "config.json"),
+      JSON.stringify({
+        mongodbUri: "mongodb://old",
+        mongodbDb: "old",
+        kanbanMcpUrl: "https://kanban.example/api/mcp",
+        kanbanAuthorization: "Basic a2VlcDptZQ==",
+      }),
+    );
+
+    // When setup runs again with reconnect
+    await run({ reconnect: true }).done;
+
+    // Then the connection is new and the login is still there
+    const saved = JSON.parse(readFileSync(join(dir, "config.json"), "utf8"));
+    expect(saved.mongodbDb).toBe(process.env.MONGODB_DB);
+    expect([saved.kanbanMcpUrl, saved.kanbanAuthorization]).toEqual([
+      "https://kanban.example/api/mcp",
+      "Basic a2VlcDptZQ==",
+    ]);
+  });
+
   it("keeps waiting while the owner has not clicked, and gives up with the old config untouched when the code expires", async () => {
     // Given an old config and an owner who never clicks
     const dir = join(fake.home, ".claude-office");

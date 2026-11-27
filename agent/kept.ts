@@ -92,6 +92,7 @@ interface SessionRowDocument {
   hadPrompt?: boolean;
   deskName?: string | null;
   description?: string;
+  descriptionFrom?: "summary" | "card";
   tags?: TagDoc[];
   notRunning?: boolean;
   stateSince?: Date;
@@ -108,8 +109,9 @@ export interface StoredKept {
   startedAt: Date;
   hadPrompt: boolean;
   deskName?: string;
-  /** What the session is about, for search. */
+  /** What the session is about, for search, and where that came from. */
   description?: string;
+  descriptionFrom?: "summary" | "card";
   tags: TagDoc[];
   /** Set when the desk was already showing "not running". */
   notRunning: boolean;
@@ -145,6 +147,7 @@ export async function loadKept(
     hadPrompt: row.hadPrompt === true,
     deskName: row.deskName ?? undefined,
     description: row.description,
+    descriptionFrom: row.descriptionFrom,
     tags: (row.tags ?? []).map(({ name, key, parent }) => ({
       name,
       key,
@@ -164,6 +167,9 @@ export interface StoredSession {
   startedAt: Date;
   hadPrompt: boolean;
   deskName?: string;
+  /** What the session is about, for search, and where that came from. */
+  description?: string;
+  descriptionFrom?: "summary" | "card";
   tags: TagDoc[];
 }
 
@@ -190,6 +196,8 @@ export async function loadSession(
     startedAt: row.startedAt,
     hadPrompt: row.hadPrompt === true,
     deskName: row.deskName ?? undefined,
+    description: row.description,
+    descriptionFrom: row.descriptionFrom,
     tags: (row.tags ?? []).map(({ name, key, parent }) => ({
       name,
       key,

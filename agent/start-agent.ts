@@ -23,6 +23,11 @@ import {
 import { type FolderDocument, FolderRecorder, refreshFolders } from "./folders";
 import { startHeartbeat } from "./heartbeat";
 import { errorText } from "./helpers";
+import {
+  copyKanbanAccess,
+  KanbanCards,
+  readKanbanAccess,
+} from "./kanban-cards";
 import { startKanbanWatch } from "./kanban-watch";
 import { cleanLaunchFiles, KeptDesks } from "./kept";
 import { readProcessStart } from "./process-start";
@@ -75,6 +80,8 @@ export interface AgentOptions {
   reorderMs?: number;
   /** How often the AI-Kanban folder is re-read, as a backstop for missed file events. */
   kanbanPollMs?: number;
+  /** Longest wait for one AI-Kanban answer; 10 s when absent. */
+  kanbanTimeoutMs?: number;
   maxOpsPerSecond?: number;
   /** How often running processes are checked against the registry. */
   reconcileMs?: number;
@@ -207,6 +214,8 @@ export async function startAgent(options: AgentOptions): Promise<RunningAgent> {
     },
   );
   const kept = new KeptDesks();
+  // Read once: the office's own copy of the AI-Kanban login, else Claude Code's, copied in
+  let kanbanAccess = readKanbanAccess(home) ?? copyKanbanAccess(home);
   const tracker = new SessionTracker({
     onKeptMoved: (fromId, toId) => kept.moveKept(fromId, toId),
     log,
@@ -225,6 +234,15 @@ export async function startAgent(options: AgentOptions): Promise<RunningAgent> {
           log,
         })
       : undefined,
+    kanbanCards: new KanbanCards({
+      access: () => kanbanAccess,
+      refresh: () => {
+        kanbanAccess = copyKanbanAccess(home) ?? kanbanAccess;
+        return kanbanAccess;
+      },
+      timeoutMs: options.kanbanTimeoutMs,
+      log,
+    }),
     folders: new FolderRecorder({
       folders: db.collection<FolderDocument>("folders"),
       machineId,

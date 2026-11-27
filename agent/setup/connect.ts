@@ -40,13 +40,21 @@ function saveConfig(
   const dir = officeDir(home);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   chmodSync(dir, 0o700);
-  // A reconnect replaces the connection only; the owner's key stays.
-  const anthropicApiKey = readValidConfig(home)?.anthropicApiKey;
+  // A reconnect replaces the connection only; the owner's key and the copied AI-Kanban login stay.
+  const previous = readValidConfig(home);
   writeFileAtomic(
     join(dir, "config.json"),
     JSON.stringify({
       ...config,
-      ...(anthropicApiKey ? { anthropicApiKey } : {}),
+      ...(previous?.anthropicApiKey
+        ? { anthropicApiKey: previous.anthropicApiKey }
+        : {}),
+      ...(previous?.kanbanMcpUrl && previous.kanbanAuthorization
+        ? {
+            kanbanMcpUrl: previous.kanbanMcpUrl,
+            kanbanAuthorization: previous.kanbanAuthorization,
+          }
+        : {}),
     }),
     0o600,
   );

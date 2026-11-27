@@ -10,6 +10,7 @@ import {
 import { type HookEvent, hookEventSchema } from "../src/shared/hook-events";
 import type { SessionState } from "../src/shared/session-state";
 import type { FolderRecorder } from "./folders";
+import type { KanbanCards } from "./kanban-cards";
 import type { KanbanCard } from "./kanban-watch";
 import type { StoredKept, StoredSession } from "./kept";
 import {
@@ -74,6 +75,7 @@ export interface SeedSession {
   request?: string;
   /** The description a previous run stored. */
   description?: string;
+  descriptionFrom?: "summary" | "card";
   hadPrompt: boolean;
   bridgeSessionId?: string;
   /** What the newest turn, already ended, left for the owner. */
@@ -110,6 +112,8 @@ export interface TrackerOptions {
   repos?: RepoResolver;
   /** Decides with Haiku whether a finished answer asks the owner to reply; absent when the owner set no Anthropic key. */
   turnClassifier?: TurnClassifier;
+  /** Fetches a session's AI-Kanban card for its description; absent in tests that do not need it. */
+  kanbanCards?: KanbanCards;
   /** Told when a kept window's mark moves to another conversation. */
   onKeptMoved?: (fromId: string, toId: string) => void;
   /** Receives one line for each session a reconcile pass ends; never a message or a folder. */
@@ -130,8 +134,12 @@ interface Tracked {
   firstMessage?: string;
   /** The original request: the typed first message, up to 2,000 characters. */
   request?: string;
-  /** What the session is about, for search: Claude Code's latest away summary. */
+  /** What the session is about, for search: Claude Code's latest away summary, else its card's text. */
   description?: string;
+  /** Where the description came from; an away summary is never replaced by card text. */
+  descriptionFrom?: "summary" | "card";
+  /** The card and pointer stamp last fetched, so each change of the card is fetched once. */
+  cardKey?: string;
   /** Where its transcript is, once found, so each prompt's read skips the folder search. */
   transcriptPath?: string;
   /** Undefined while unknown: a conversation resumed from an earlier agent run keeps the stored value. */
@@ -348,6 +356,7 @@ export class SessionTracker {
       tracked.firstMessage = seed.firstMessage;
       tracked.request = seed.request;
       tracked.description = seed.description;
+      tracked.descriptionFrom = seed.descriptionFrom;
       tracked.hadPrompt = seed.hadPrompt;
       tracked.bridgeSessionId = seed.bridgeSessionId;
       tracked.kept = seed.kept;
@@ -442,6 +451,7 @@ export class SessionTracker {
       tracked.tags = [...desk.tags];
       tracked.storedDeskName = desk.deskName;
       tracked.description = desk.description;
+      tracked.descriptionFrom = desk.descriptionFrom;
       this.seedFirstMessage(tracked, desk.sessionId);
       // The row's room time is when the window opened, since a launching desk's room never changes.
       if (desk.launchWait !== undefined) {
@@ -530,6 +540,8 @@ export class SessionTracker {
       tracked.hadPrompt = stored?.hadPrompt;
       tracked.tags = [...(stored?.tags ?? [])];
       tracked.storedDeskName = stored?.deskName;
+      tracked.description = stored?.description;
+      tracked.descriptionFrom = stored?.descriptionFrom;
       this.seedFirstMessage(tracked, wake.sessionId);
     }
     tracked.interactive = false;
@@ -835,7 +847,52 @@ export class SessionTracker {
     tracked.transcriptPath ??= transcriptPath(this.options.home, sessionId);
     if (!tracked.transcriptPath) return;
     const summary = readAwaySummary(tracked.transcriptPath);
-    if (summary) tracked.description = summary;
+    if (!summary) return;
+    tracked.description = summary;
+    tracked.descriptionFrom = "summary";
+  }
+
+  /**
+   * Fetches the session's card text as its description when the card changed and no away summary set one.
+   * @param sessionId - The session.
+   * @param tracked - Its state.
+   * @param card - Its card pointer, if any.
+   */
+  private refreshCardText(
+    sessionId: string,
+    tracked: Tracked,
+    card: KanbanCard | undefined,
+  ): void {
+    const { kanbanCards } = this.options;
+    // A session that lost its card loses the card's text
+    if (!card?.cardId && tracked.descriptionFrom === "card") {
+      tracked.description = undefined;
+      tracked.descriptionFrom = undefined;
+      tracked.cardKey = undefined;
+    }
+    if (!kanbanCards || !card?.cardId || tracked.descriptionFrom === "summary")
+      return;
+    // The tracking skill re-stamps the pointer after each progress note
+    const key = `${card.cardId}:${card.lastMirroredAt ?? ""}`;
+    if (tracked.cardKey === key) return;
+    tracked.cardKey = key;
+    const check: Promise<void> = kanbanCards
+      .cardText(card.cardId)
+      .then((result) => {
+        // A failed fetch, a newer card change or an away summary keeps what the desk has
+        if (
+          this.stopped ||
+          !result ||
+          tracked.cardKey !== key ||
+          tracked.descriptionFrom === "summary"
+        )
+          return;
+        tracked.description = result.text;
+        tracked.descriptionFrom = result.text ? "card" : undefined;
+        this.publish(sessionId, tracked);
+      })
+      .finally(() => this.checking.delete(check));
+    this.checking.add(check);
   }
 
   /**
@@ -979,6 +1036,7 @@ export class SessionTracker {
   stop(): void {
     this.stopped = true;
     this.options.turnClassifier?.stop();
+    this.options.kanbanCards?.stop();
     this.pending.clear();
     this.checking.clear();
     for (const tracked of this.sessions.values()) clearTimeout(tracked.timer);
@@ -1306,6 +1364,7 @@ export class SessionTracker {
     if (!tracked.cwd || tracked.startedAt === undefined) return;
     const { machineId, machineName, writer } = this.options;
     const card = this.cards.get(sessionId);
+    this.refreshCardText(sessionId, tracked, card);
     const deskName = resolveDeskName({
       cardTitle: card?.title,
       registryName: tracked.registryName ?? tracked.storedDeskName,
@@ -1339,6 +1398,9 @@ export class SessionTracker {
         ...(deskName ? { deskName } : {}),
         ...(tracked.request ? { request: tracked.request } : {}),
         ...(tracked.description ? { description: tracked.description } : {}),
+        ...(tracked.descriptionFrom
+          ? { descriptionFrom: tracked.descriptionFrom }
+          : {}),
         ...(tracked.registryName?.trim()
           ? { tabName: tracked.registryName }
           : {}),

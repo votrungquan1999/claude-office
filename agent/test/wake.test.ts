@@ -250,6 +250,35 @@ describe("waking an employee that is not open", () => {
     expect(mac.terminal.opened).toEqual([]);
   }, 60_000);
 
+  it("comes back with its stored description when an agent that restarted since it went home wakes it", async () => {
+    // Given a session whose description came from an away summary, which went home before the agent restarted
+    const first = await setUpMac("machine-air", "Air");
+    const folder = first.fake.makeFolder("app");
+    const sessionId = "00000000-0000-4000-8000-000000000001";
+    first.fake.addTranscript(sessionId, [
+      { type: "user", cwd: folder, message: { content: "Fix the login bug" } },
+      {
+        type: "system",
+        subtype: "away_summary",
+        cwd: folder,
+        content: "We're fixing the login redirect. (disable recaps in /config)",
+      },
+    ]);
+    await wentHome(first, folder, sessionId);
+    await first.agent.stop();
+    const second = await setUpMac("machine-air", "Air", { fake: first.fake });
+
+    // When the owner wakes it
+    await wake(second, sessionId);
+    await second.agent.flush();
+
+    // Then the woken desk has its description back before the owner types
+    const desk = (await officeSessions()).find(
+      (s) => s.sessionId === sessionId,
+    );
+    expect(desk?.description).toBe("We're fixing the login redirect.");
+  }, 60_000);
+
   it("resumes in the start folder it stored for the conversation, not the folder written in the order", async () => {
     // Given a went-home session that started in one folder, and a wake order that names another existing folder
     const mac = await setUpMac("machine-air", "Air");

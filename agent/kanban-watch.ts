@@ -5,11 +5,16 @@ import { z } from "zod";
 const kanbanCardSchema = z.object({
   summary: z.string().optional(),
   title: z.string().optional(),
+  cardId: z.string().optional(),
+  /** Re-stamped by the tracking skill after each progress note, so a new note reads as a change. */
+  lastMirroredAt: z.string().optional(),
 });
 
 export interface KanbanCard {
   summary?: string;
   title?: string;
+  cardId?: string;
+  lastMirroredAt?: string;
 }
 
 export interface KanbanWatchOptions {

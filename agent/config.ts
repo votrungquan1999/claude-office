@@ -17,6 +17,9 @@ const configSchema = z.object({
     .string()
     .optional()
     .transform((key) => key?.trim() || undefined),
+  /** The office's copy of the AI-Kanban MCP endpoint and login, for card descriptions. */
+  kanbanMcpUrl: z.string().min(1).optional(),
+  kanbanAuthorization: z.string().min(1).optional(),
 });
 
 export type AgentConfig = z.infer<typeof configSchema>;
