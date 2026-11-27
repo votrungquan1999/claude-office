@@ -5,6 +5,7 @@ import {
   seedOnlineMachine,
   seedSessions,
   signInAsOwner,
+  waitForTwoRefreshes,
   withE2eDb,
 } from "./helpers";
 
@@ -519,6 +520,48 @@ test("an employee that went home on an earlier day is found under Went home earl
     "aria-current",
     "page",
   );
+  await expect(page.getByTestId("details-panel")).toContainText("Sync old");
+});
+
+test("the card of an employee that went home on an earlier day stays open through the next refreshes", async ({
+  context,
+  page,
+}) => {
+  // Given an employee that went home three days ago and has not changed since, so no refresh brings it back
+  const today = new Date();
+  const earlier = new Date(
+    today.getFullYear(),
+    today.getMonth(),
+    today.getDate() - 3,
+    9,
+    5,
+  );
+  await seed([
+    {
+      sessionId: "old",
+      cwd: "/Users/q/personal/app",
+      startCwd: "/Users/q/personal/app",
+      deskName: "Sync old",
+      state: "wentHome",
+      hadPrompt: true,
+      endedAt: earlier,
+      changedAt: earlier,
+    },
+  ]);
+  await signInAsOwner(context);
+  await page.goto("/");
+  await expect(page.locator('[data-company-name="personal"]')).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+
+  // When the owner finds it under Went home earlier and opens it
+  await search(page, "sync");
+  await page.getByRole("option").filter({ hasText: "Sync old" }).click();
+  await expect(page.getByTestId("details-panel")).toContainText("Sync old");
+
+  // Then its card is still open after two refreshes, so the first one has been applied
+  await waitForTwoRefreshes(page);
   await expect(page.getByTestId("details-panel")).toContainText("Sync old");
 });
 

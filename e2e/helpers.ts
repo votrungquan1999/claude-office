@@ -15,6 +15,18 @@ import {
 } from "./constants";
 
 /**
+ * Waits for two refresh answers, so at least the first one has been applied to the page.
+ * @param page - The office page.
+ */
+export async function waitForTwoRefreshes(page: Page): Promise<void> {
+  for (let refresh = 0; refresh < 2; refresh++) {
+    await page.waitForResponse((response) =>
+      response.url().includes("/api/office/changes"),
+    );
+  }
+}
+
+/**
  * Puts the seeded owner's session cookie into the browser, so the context is signed in.
  * @param context - The Playwright browser context.
  */
@@ -206,6 +218,8 @@ export interface SeedSession {
   /** Repo tags as the agent sends them. */
   tags?: Array<{ name: string; key: string }>;
   endedAt?: Date;
+  /** When the row last changed; defaults to now, which a refresh treats as a fresh change. */
+  changedAt?: Date;
   /** Whether the session ever got a prompt; only prompted departures show under Went home. */
   hadPrompt?: boolean;
   /** Set while the owner keeps the employee at its desk. */

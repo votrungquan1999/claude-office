@@ -189,8 +189,15 @@ export function OfficeView() {
   // How far the server's clock is ahead of this browser's, from the latest answer.
   const [serverOffsetMs, setServerOffsetMs] = useState(0);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  /** The last earlier departure picked in the palette. */
+  /** The last earlier departure picked in a search. */
   const [pastPick, setPastPick] = useState<SessionDto | null>(null);
+  // The refresh runs from a callback that would see a stale pastPick
+  const pastPickRef = useRef<SessionDto | null>(null);
+  /** Remembers an earlier departure the owner picked, for its card and for the refresh. */
+  const pickPast = (session: SessionDto) => {
+    pastPickRef.current = session;
+    setPastPick(session);
+  };
   const seen = useSeenRows();
   // The employee last picked in the office; the list scrolls its row into view.
   const [reveal, setReveal] = useState<{ key: string; token: number } | null>(
@@ -274,8 +281,16 @@ export function OfficeView() {
       companyOf: overview.tree.companyOf,
     });
     setAgentIds(sceneSync.agentIds());
+    // An earlier day's departure is never in a refresh, so the one the owner picked stays open in its own company.
+    const past = pastPickRef.current;
+    const pastKey =
+      past && overview.tree.companyOf(past)?.companyKey === key
+        ? sessionKey(past)
+        : null;
     // A panel left open on a session outside the company would point at nobody on screen.
-    setSelectedKey((open) => (open && only.has(open) ? open : null));
+    setSelectedKey((open) =>
+      open && (only.has(open) || open === pastKey) ? open : null,
+    );
   };
 
   /**
@@ -749,7 +764,7 @@ export function OfficeView() {
   const showEmployee = (session: SessionDto) => {
     palette.closePalette();
     const key = sessionKey(session);
-    if (!sessions.has(key)) setPastPick(session);
+    if (!sessions.has(key)) pickPast(session);
     // Any company's employee opens like a Needs you copy
     selectNeedsYouRow(
       key,
