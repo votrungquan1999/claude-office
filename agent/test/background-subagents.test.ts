@@ -122,6 +122,29 @@ describe("a background sub-agent keeps the desk working after the turn ended", (
     expect(state).toBe("review");
   });
 
+  it("stays in Review when the hand-back tool's finish is stamped after the sub-agent's stop", async () => {
+    // Given a turn that ended in Review and a sub-agent handing back its report
+    const { send } = await endedTurn("Started it in the background.");
+    await send({
+      ...sub,
+      hook_event_name: "PreToolUse",
+      tool_name: "SubagentHandback",
+      tool_use_id: "t1",
+    });
+
+    // When its stop reaches the agent stamped before the hand-back tool's finish
+    await send({ ...sub, hook_event_name: "SubagentStop" });
+    const state = await send({
+      ...sub,
+      hook_event_name: "PostToolUse",
+      tool_name: "SubagentHandback",
+      tool_use_id: "t1",
+    });
+
+    // Then the desk stays in Review
+    expect(state).toBe("review");
+  });
+
   it("returns to Waiting for you when the turn asked the owner something", async () => {
     // Given a turn that ended with a question
     const { send } = await endedTurn("Want me to push?");

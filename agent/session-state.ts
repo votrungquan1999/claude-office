@@ -189,6 +189,13 @@ function reduceDialogOpen(memory: StateMemory, event: HookEvent): StateMemory {
 
 const CLOSED_KEPT = 50;
 
+/** Events that end something a sub-agent started; they never mean it runs. */
+const CLOSING_EVENTS = new Set([
+  "PostToolUse",
+  "PostToolUseFailure",
+  "PermissionDenied",
+]);
+
 /** Removes one dialog: the one naming `toolName`, else (when `orUnnamed`) one that names no tool. */
 function closeDialog(
   dialogs: StateMemory["dialogs"],
@@ -250,6 +257,15 @@ function reduceSubagent(memory: StateMemory, event: HookEvent): StateMemory {
   if (!agentId) return memory;
   if (event.hook_event_name === "SubagentStop") {
     return stopAgent(memory, agentId);
+  }
+  // A hook's stamp is taken after node starts, so a tool's finish can land after the stop that follows it; only a start wakes a sub-agent
+  if (
+    CLOSING_EVENTS.has(event.hook_event_name) &&
+    !memory.subagents.includes(agentId)
+  ) {
+    return memory.base === "waiting"
+      ? memory
+      : reduceSubagentTool(memory, event);
   }
   // A sub-agent stops to wait on its own background job and wakes when it ends, so a newer event means it runs again
   const tracked = trackAgent(memory, agentId);
