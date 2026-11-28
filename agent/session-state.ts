@@ -19,8 +19,6 @@ export interface StateMemory {
   dialogs: Array<{ toolName?: string }>;
   /** Ids of sub-agents that started (by SubagentStart or a first tool event) and have not stopped. */
   subagents: string[];
-  /** Recently stopped sub-agent ids, so a late event of a finished sub-agent is ignored. */
-  stoppedAgents: string[];
 }
 
 /** Notification types that mean a dialog is waiting for the owner. */
@@ -69,7 +67,6 @@ export function initialStateMemory(
     closed: [],
     dialogs: [],
     subagents: [],
-    stoppedAgents: [],
   });
 }
 
@@ -122,7 +119,6 @@ export function reduceState(
         closed: [],
         dialogs: [],
         subagents: memory.subagents,
-        stoppedAgents: memory.stoppedAgents,
       });
     case "PreToolUse":
       return derive({
@@ -130,7 +126,6 @@ export function reduceState(
         result: memory.result,
         closed: memory.closed,
         subagents: memory.subagents,
-        stoppedAgents: memory.stoppedAgents,
         inFlight: startTool(memory, id),
         // A tool starting does not answer a dialog that names another tool; AskUserQuestion is itself a dialog.
         dialogs:
@@ -164,7 +159,6 @@ function endedTurn(memory: StateMemory): StateMemory {
   return {
     ...initialStateMemory(),
     subagents: memory.subagents,
-    stoppedAgents: memory.stoppedAgents,
   };
 }
 
@@ -225,7 +219,6 @@ function reduceFinished(memory: StateMemory, event: HookEvent): StateMemory {
     base: "thinking",
     result: memory.result,
     subagents: memory.subagents,
-    stoppedAgents: memory.stoppedAgents,
     ...finishTool(memory, event.tool_use_id),
     dialogs: closeDialog(memory.dialogs, event.tool_name, false),
   });
@@ -237,15 +230,11 @@ function trackAgent(memory: StateMemory, agentId: string): StateMemory {
   return { ...memory, subagents: [...memory.subagents, agentId] };
 }
 
-/** Moves a sub-agent from running to stopped. */
+/** Takes a sub-agent off the running list; a newer event of it puts it back. */
 function stopAgent(memory: StateMemory, agentId: string): StateMemory {
   return derive({
     ...memory,
     subagents: memory.subagents.filter((id) => id !== agentId),
-    stoppedAgents: [
-      ...memory.stoppedAgents.filter((id) => id !== agentId),
-      agentId,
-    ].slice(-CLOSED_KEPT),
   });
 }
 
@@ -259,7 +248,7 @@ function reduceSubagent(memory: StateMemory, event: HookEvent): StateMemory {
   if (event.hook_event_name === "SubagentStop") {
     return stopAgent(memory, agentId);
   }
-  if (memory.stoppedAgents.includes(agentId)) return memory;
+  // A sub-agent stops to wait on its own background job and wakes when it ends, so a newer event means it runs again
   const tracked = trackAgent(memory, agentId);
   if (tracked.base === "waiting") return derive(tracked);
   return reduceSubagentTool(tracked, event);

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { useLiveProcesses } from "./live-process";
 import { useMacHarness } from "./mac-harness";
-import { runHook } from "./run-hook";
+import { pause, runHook, startHook } from "./run-hook";
 
 describe("a background sub-agent keeps the desk working after the turn ended", () => {
   const { setUpMac, officeSessions } = useMacHarness();
@@ -26,7 +26,7 @@ describe("a background sub-agent keeps the desk working after the turn ended", (
       hook_event_name: "Stop",
       last_assistant_message: lastMessage,
     });
-    return { send };
+    return { send, home: fake.home };
   }
 
   const sub = { agent_id: "sub1", agent_type: "general-purpose" };
@@ -64,24 +64,59 @@ describe("a background sub-agent keeps the desk working after the turn ended", (
     expect(done).toBe("review");
   });
 
-  it("ignores a stray event of a sub-agent that already stopped", async () => {
-    // Given a turn that ended in Review and a sub-agent that ran and stopped
+  it("works again when a sub-agent that stopped to wait on its own background job wakes up, until it stops again", async () => {
+    // Given a turn that ended in Review and a background sub-agent that stopped to wait on its own job
     const { send } = await endedTurn("Started it in the background.");
+    await send({ ...sub, hook_event_name: "SubagentStart" });
+    const paused = await send({ ...sub, hook_event_name: "SubagentStop" });
+
+    // When its job finishes and it runs tools again
+    const woke = await send({
+      ...sub,
+      hook_event_name: "PreToolUse",
+      tool_name: "Read",
+      tool_use_id: "t2",
+    });
+    const between = await send({
+      ...sub,
+      hook_event_name: "PostToolUse",
+      tool_name: "Read",
+      tool_use_id: "t2",
+    });
+
+    // Then the desk works from its first new event until it stops again
+    const done = await send({ ...sub, hook_event_name: "SubagentStop" });
+    expect([paused, woke, between, done]).toEqual([
+      "review",
+      "working",
+      "working",
+      "review",
+    ]);
+  });
+
+  it("ignores an event of a sub-agent stamped before its stop but delivered after it", async () => {
+    // Given a turn that ended in Review and a sub-agent running a tool
+    const { send, home } = await endedTurn("Started it in the background.");
     await send({
       ...sub,
       hook_event_name: "PreToolUse",
       tool_name: "Read",
       tool_use_id: "t1",
     });
-    await send({ ...sub, hook_event_name: "SubagentStop" });
 
-    // When a late event of that sub-agent arrives
-    const state = await send({
+    // When a tool start stamped before the sub-agent's stop reaches the agent only after the stop
+    const slowPre = startHook(home, {
       ...sub,
+      session_id: "s1",
+      cwd: "/work/app",
       hook_event_name: "PreToolUse",
       tool_name: "Read",
       tool_use_id: "t2",
     });
+    await pause(250);
+    await send({ ...sub, hook_event_name: "SubagentStop" });
+    await slowPre.finish();
+    const state = await send({ hook_event_name: "Notification" });
 
     // Then the desk stays in Review
     expect(state).toBe("review");
