@@ -101,6 +101,31 @@ describe("the hook's field allowlist", () => {
     expect(reducedPost).not.toHaveProperty("stop_hook_active");
   });
 
+  it("forwards a StopFailure's error name, never its details or its last answer", () => {
+    // Given a turn that stopped on the usage limit, with free text beside the error name
+    const failure = {
+      hook_event_name: "StopFailure",
+      session_id: "s1",
+      cwd: "/work",
+      error: "rate_limit",
+      error_details: SECRET,
+      last_assistant_message: SECRET,
+    };
+
+    // When the hook reduces it
+    const event = reduceEvent(failure, 1, {});
+
+    // Then only the error name is kept, and the agent's schema accepts it
+    expect(event).toEqual({
+      hookTs: 1,
+      hook_event_name: "StopFailure",
+      session_id: "s1",
+      cwd: "/work",
+      error: "rate_limit",
+    });
+    expect(hookEventSchema.parse(event).error).toBe("rate_limit");
+  });
+
   it("forwards the folder of a notebook edit and of a relative file path, resolved against the session folder", () => {
     // Given a NotebookEdit and a Read with a relative path
     const notebook = {

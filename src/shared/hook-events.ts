@@ -29,6 +29,8 @@ export const hookEventSchema = z.object({
   is_interrupt: z.boolean().optional(),
   notification_type: z.string().optional(),
   reason: z.string().optional(),
+  /** Why a StopFailure ended the turn, such as `rate_limit`; never its free-text details. */
+  error: z.string().optional(),
   source: z.string().optional(),
   agent_id: z.string().optional(),
   agent_type: z.string().optional(),

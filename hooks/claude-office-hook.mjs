@@ -130,9 +130,11 @@ export function reduceEvent(data, hookTs, env) {
   for (const field of STRING_FIELDS) {
     if (typeof data[field] === "string") event[field] = data[field];
   }
-  // Only SessionEnd's reason is a fixed vocabulary; other events may carry free text.
+  // Only SessionEnd's reason and StopFailure's error are fixed vocabularies; other fields may carry free text.
   if (data.hook_event_name === "SessionEnd" && typeof data.reason === "string")
     event.reason = data.reason;
+  if (data.hook_event_name === "StopFailure" && typeof data.error === "string")
+    event.error = data.error;
   if (typeof data.duration_ms === "number")
     event.duration_ms = data.duration_ms;
   if (typeof data.is_interrupt === "boolean")

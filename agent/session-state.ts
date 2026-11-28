@@ -1,7 +1,7 @@
 import { asks } from "../src/shared/asks";
 import type { HookEvent } from "../src/shared/hook-events";
 import type { SessionState } from "../src/shared/session-state";
-import { strongerResult, type TurnResult } from "./turn-result";
+import { failureResult, strongerResult, type TurnResult } from "./turn-result";
 
 /** What the reducer remembers about a session between events. */
 export interface StateMemory {
@@ -109,7 +109,10 @@ export function reduceState(
         ),
       });
     case "StopFailure":
-      return endedTurn(memory);
+      return derive({
+        ...endedTurn(memory),
+        result: failureResult(event.error),
+      });
     case "UserPromptSubmit":
       // A background sub-agent runs on into the new turn; only its own stop ends it.
       return derive({

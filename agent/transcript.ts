@@ -11,7 +11,7 @@ import { z } from "zod";
 import { asks } from "../src/shared/asks";
 import { firstRealMessage, requestOf } from "../src/shared/desk-name";
 import { cutText, DESCRIPTION_MAX } from "./description";
-import type { TurnResult } from "./turn-result";
+import { failureResult, type TurnResult } from "./turn-result";
 
 /** Transcripts reach hundreds of MB, so only their two ends are ever read. */
 const HEAD_BYTES = 256 * 1024;
@@ -25,6 +25,8 @@ const recordSchema = z.object({
   isMeta: z.boolean().optional(),
   isCompactSummary: z.boolean().optional(),
   isApiErrorMessage: z.boolean().optional(),
+  // An API error notice's error name, such as `rate_limit`
+  error: z.string().optional().catch(undefined),
   subtype: z.string().optional(),
   hasOutput: z.boolean().optional(),
   origin: z.unknown().optional(),
@@ -277,6 +279,11 @@ function endedSegments(tail: TranscriptRecord[]): TranscriptRecord[][] {
  * @returns Asks when any segment of the turn ends in a question, else reports when the turn ended on text, else nothing.
  */
 function turnResult(tail: TranscriptRecord[]): TurnResult {
+  // A turn that stopped on a usage limit or billing error waits for the owner
+  const records = tail.filter((record) => !record.isSidechain);
+  const ending = records.slice(records.findLastIndex(startsTurn) + 1).at(-1);
+  if (ending?.isApiErrorMessage && failureResult(ending.error) === "asks")
+    return "asks";
   const asked = endedSegments(tail).some((segment) => {
     const last = segment.findLast((record) => assistantText(record) !== "");
     return last ? asks(assistantText(last)) : false;
