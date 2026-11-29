@@ -230,6 +230,34 @@ describe("a background sub-agent keeps the desk working after the turn ended", (
     expect((await officeSessions())[0]?.state).toBe("review");
   }, 60_000);
 
+  it("stops working for a sub-agent that never reported its stop once the registry says only background shells run", async () => {
+    // Given a live session whose sub-agent runs on after the turn ended
+    const { fake, agent } = await setUpMac("machine-air", "Air");
+    const process_ = await processes.live();
+    fake.addSession({
+      sessionId: "s1",
+      cwd: "/work/app",
+      pid: process_.pid,
+      procStart: process_.procStart,
+    });
+    const send = (event: Record<string, unknown>) =>
+      runHook(fake.home, { session_id: "s1", cwd: "/work/app", ...event });
+    await send({ hook_event_name: "SessionStart", source: "startup" });
+    await send({ hook_event_name: "UserPromptSubmit", prompt: "go" });
+    await send({ hook_event_name: "Stop", last_assistant_message: "Done." });
+    await send({ ...sub, hook_event_name: "SubagentStart" });
+    await agent.flush();
+    expect((await officeSessions())[0]?.state).toBe("working");
+
+    // When the registry reports the turn over with background shells still open, with no SubagentStop
+    fake.updateSession("s1", { status: "shell", statusUpdatedAt: Date.now() });
+    await agent.reconcile();
+    await agent.flush();
+
+    // Then the desk shows the turn's result instead of Working
+    expect((await officeSessions())[0]?.state).toBe("review");
+  }, 60_000);
+
   it("keeps working through a new turn while the sub-agent still runs, and goes to Review when it stops", async () => {
     // Given a sub-agent running after the turn ended
     const { send } = await endedTurn("Started it in the background.");

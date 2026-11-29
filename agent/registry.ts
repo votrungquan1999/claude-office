@@ -16,7 +16,12 @@ const registryEntrySchema = z.object({
   entrypoint: lenient(z.string()),
   name: lenient(z.string()),
   cwd: lenient(z.string()),
-  status: lenient(z.enum(["idle", "busy", "waiting"])),
+  // "shell" is Claude Code's idle while background shells stay open; a running sub-agent keeps it "busy".
+  status: lenient(
+    z
+      .enum(["idle", "busy", "waiting", "shell"])
+      .transform((status) => (status === "shell" ? "idle" : status)),
+  ),
   /** Epoch ms. */
   startedAt: lenient(z.number()),
   /** Epoch ms of the last status change. */

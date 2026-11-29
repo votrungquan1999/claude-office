@@ -19,7 +19,7 @@ export interface FakeSession {
   pid?: number;
   /** `ps -o lstart` text of that process. */
   procStart?: string;
-  status?: "idle" | "busy" | "waiting";
+  status?: "idle" | "busy" | "waiting" | "shell";
   startedAt?: number;
   statusUpdatedAt?: number;
   /** Leaves `statusUpdatedAt` out of the entry, as an older Claude Code does. */
