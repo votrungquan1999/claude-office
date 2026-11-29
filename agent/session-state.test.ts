@@ -71,7 +71,7 @@ describe("session state rules", () => {
   });
 
   it("lets subagent tools keep the parent working, and a sub-agent still running when the turn ends keep it working", () => {
-    const sub = { agent_id: "sub1" };
+    const sub = { agent_id: "sub1", agent_type: "general-purpose" };
     expect(
       states([
         { hook_event_name: "UserPromptSubmit" },
@@ -270,7 +270,7 @@ describe("session state rules", () => {
   });
 
   it("moves the parent to needs permission when a subagent asks, and back when its tool finishes", () => {
-    const sub = { agent_id: "sub1" };
+    const sub = { agent_id: "sub1", agent_type: "general-purpose" };
     expect(
       states([
         { hook_event_name: "UserPromptSubmit" },
@@ -295,7 +295,7 @@ describe("session state rules", () => {
   });
 
   it("closes the dialog a subagent opened when its tool is denied or fails", () => {
-    const sub = { agent_id: "sub1" };
+    const sub = { agent_id: "sub1", agent_type: "general-purpose" };
     const open = [
       { hook_event_name: "UserPromptSubmit" },
       pre("p", { tool_name: "Agent" }),

@@ -145,6 +145,23 @@ describe("a background sub-agent keeps the desk working after the turn ended", (
     expect(state).toBe("review");
   });
 
+  it("stays in Review when Claude Code's hidden recap agent tries a tool after the turn ended", async () => {
+    // Given a turn that ended in Review
+    const { send } = await endedTurn("Started it in the background.");
+
+    // When the hidden agent writing the away summary, which has no agent type, starts a tool it is then denied
+    const state = await send({
+      agent_id: "fork1",
+      agent_type: "",
+      hook_event_name: "PreToolUse",
+      tool_name: "Bash",
+      tool_use_id: "t1",
+    });
+
+    // Then the desk stays in Review
+    expect(state).toBe("review");
+  });
+
   it("returns to Waiting for you when the turn asked the owner something", async () => {
     // Given a turn that ended with a question
     const { send } = await endedTurn("Want me to push?");

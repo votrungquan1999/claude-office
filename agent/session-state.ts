@@ -94,6 +94,8 @@ export function reduceState(
   event: HookEvent,
 ): StateMemory {
   const id = event.tool_use_id;
+  // Claude Code's hidden helpers (the away summary, prompt suggestions) carry no agent type and may end without a SubagentStop
+  if (event.agent_id && !event.agent_type) return memory;
   if (event.agent_id) return reduceSubagent(memory, event);
   switch (event.hook_event_name) {
     case "SessionStart":

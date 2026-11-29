@@ -203,6 +203,7 @@ describe("running Claude sessions appear in the office", () => {
       hook_event_name: "PreToolUse",
       session_id: "s1",
       agent_id: "sub1",
+      agent_type: "general-purpose",
       cwd: "/tmp/worktrees/sub1",
       tool_name: "Read",
       tool_use_id: "t1",
