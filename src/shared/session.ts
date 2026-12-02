@@ -72,7 +72,7 @@ export const sessionDtoSchema = z.object({
   stateSince: z.string().optional(),
   /** Set while the owner keeps the employee at its desk after hiring it; absent for every other session. */
   kept: z.enum(["hired", "woken"]).optional(),
-  /** A kept employee whose Terminal window closed: still at its desk, idle, with nothing running. Absent means running. */
+  /** The conversation's process ended without a dismiss: it sleeps at its desk until woken. Absent means running. */
   notRunning: z.literal(true).optional(),
   /** A hired or woken employee whose window is probably at the folder-trust question; the owner answers it at the Mac. */
   waitingAtMac: z.literal(true).optional(),
@@ -82,6 +82,17 @@ export const sessionDtoSchema = z.object({
 });
 
 export type SessionDto = z.infer<typeof sessionDtoSchema>;
+
+/**
+ * Tells a sleeper from a conversation that asked the owner something; both sit in Waiting for you.
+ * @param session - The session as the office API sends it.
+ * @returns Whether it waits to be woken rather than for a reply.
+ */
+export function isSleeping(
+  session: Pick<SessionDto, "state" | "notRunning">,
+): boolean {
+  return session.state === "waitingForYou" && session.notRunning === true;
+}
 
 /** A Mac's last sign of life, stamped by the database clock. */
 export const machineDtoSchema = z.object({

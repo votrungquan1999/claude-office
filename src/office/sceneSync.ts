@@ -1,7 +1,7 @@
 import type { CompanySessionInput, SessionCompany } from "@/shared/companies";
 import { folderName } from "@/shared/employee-name";
 import type { SessionDto } from "@/shared/session";
-import { sessionKey } from "@/shared/session";
+import { isSleeping, sessionKey } from "@/shared/session";
 import { tagLabels } from "@/shared/tag-labels";
 import { TILE_SIZE } from "./constants";
 import type { OfficeState } from "./engine/officeState";
@@ -175,7 +175,8 @@ export function createSceneSync(
   }
 
   /** Busy look and bubbles follow the state at once; only the walk between rooms is smoothed. */
-  function showState(id: number, state: SessionDto["state"]): void {
+  function showState(id: number, session: SessionDto): void {
+    const { state } = session;
     const busy =
       state !== "idle" &&
       state !== "waitingForYou" &&
@@ -187,8 +188,12 @@ export function createSceneSync(
     // Re-asserted on every sync: other renderer paths can clear the bubble.
     if (state === "needsPermission") office.showPermissionBubble(id);
     else office.clearPermissionBubble(id);
-    if (state === "waitingForYou") office.showStateBubble(id, "asks");
-    else office.clearStateBubble(id, "asks");
+    const asleep = isSleeping(session);
+    if (state === "waitingForYou" && !asleep) {
+      office.showStateBubble(id, "asks");
+    } else office.clearStateBubble(id, "asks");
+    if (asleep) office.showStateBubble(id, "asleep");
+    else office.clearStateBubble(id, "asleep");
     if (state === "review") office.showStateBubble(id, "review");
     else office.clearStateBubble(id, "review");
   }
@@ -274,13 +279,13 @@ export function createSceneSync(
           const { palette, hueShift } = lookOf(key);
           office.addAgent(id, palette, hueShift, seat, firstLoad, label);
           if (!seat) standInRoom(id, room, true);
-          showState(id, session.state);
+          showState(id, session);
           markOffline(id, session);
           continue;
         }
         const character = office.characters.get(employee.id);
         if (character) character.directoryName = label;
-        showState(employee.id, session.state);
+        showState(employee.id, session);
         markOffline(employee.id, session);
         if (room === employee.room) {
           employee.pending = undefined;

@@ -119,3 +119,53 @@ test("a desk whose window closed sleeps in the Waiting for you room and counts a
     await client.close();
   }
 });
+
+test("a sleeping desk shows a z bubble over its head instead of the dots of one waiting for an answer", async ({
+  context,
+  page,
+}) => {
+  // Given one employee asleep after its window closed and one waiting for the owner's answer
+  const client = new MongoClient(
+    readFileSync(E2E_MONGO_URI_FILE, "utf8").trim(),
+  );
+  await client.connect();
+  const sessions = client.db(E2E_DB).collection("sessions");
+  await seedSessions(sessions, [
+    {
+      sessionId: "asleep",
+      deskName: "Light the lantern",
+      cwd: "/Users/q/projects/lantern",
+      state: "waitingForYou",
+      notRunning: true,
+      hadPrompt: true,
+    },
+    {
+      sessionId: "asks",
+      deskName: "Pick a colour",
+      cwd: "/Users/q/projects/paint",
+      state: "waitingForYou",
+      hadPrompt: true,
+    },
+  ]);
+  await signInAsOwner(context);
+
+  try {
+    // When the owner opens the office
+    await page.goto("/");
+
+    // Then the sleeper has the z bubble and the other the dots
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          window.__officeTestHooks
+            ?.getCharacters()
+            .map((c) => c.bubbleType)
+            .sort(),
+        ),
+      )
+      .toEqual(["asks", "asleep"]);
+  } finally {
+    await sessions.deleteMany({});
+    await client.close();
+  }
+});

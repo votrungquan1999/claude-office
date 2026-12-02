@@ -6,6 +6,7 @@ import type { ColorValue } from "../types/color";
 import bubbleDotsData from "./bubble-dots.json";
 import bubblePermissionData from "./bubble-permission.json";
 import bubblePetData from "./bubble-pet.json";
+import bubbleSleepData from "./bubble-sleep.json";
 import bubbleWaitingData from "./bubble-waiting.json";
 
 // ── Speech Bubble Sprites ───────────────────────────────────────
@@ -27,15 +28,20 @@ export const BUBBLE_DOTS_SPRITE: SpriteData =
 export const BUBBLE_PERMISSION_SPRITE: SpriteData =
   resolveBubbleSprite(bubblePermissionData);
 
+/** Sleep bubble: white square with a blue "Z", and a tail pointer (11x13) */
+export const BUBBLE_SLEEP_SPRITE: SpriteData =
+  resolveBubbleSprite(bubbleSleepData);
+
 /** Waiting bubble: white square with green checkmark, and a tail pointer (11x13) */
 export const BUBBLE_WAITING_SPRITE: SpriteData =
   resolveBubbleSprite(bubbleWaitingData);
 
 /** The picture shown over an employee's head for each bubble kind. */
 export function bubbleSpriteFor(
-  type: "permission" | "waiting" | "asks" | "review",
+  type: "permission" | "waiting" | "asks" | "asleep" | "review",
 ): SpriteData {
   if (type === "permission") return BUBBLE_PERMISSION_SPRITE;
+  if (type === "asleep") return BUBBLE_SLEEP_SPRITE;
   return type === "asks" ? BUBBLE_DOTS_SPRITE : BUBBLE_WAITING_SPRITE;
 }
 

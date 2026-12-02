@@ -1059,8 +1059,8 @@ export class OfficeState {
     }
   }
 
-  /** Puts a bubble over the employee that stays until its state changes: "…" for Waiting for you, a checkmark for Review. */
-  showStateBubble(id: number, type: "asks" | "review"): void {
+  /** Puts a bubble over the employee that stays until its state changes: "…" for Waiting for you, "Z" for a desk asleep there, a checkmark for Review. */
+  showStateBubble(id: number, type: "asks" | "asleep" | "review"): void {
     const ch = this.characters.get(id);
     if (ch) {
       ch.bubbleType = type;
@@ -1068,7 +1068,7 @@ export class OfficeState {
     }
   }
 
-  clearStateBubble(id: number, type: "asks" | "review"): void {
+  clearStateBubble(id: number, type: "asks" | "asleep" | "review"): void {
     const ch = this.characters.get(id);
     if (ch && ch.bubbleType === type) {
       ch.bubbleType = null;
