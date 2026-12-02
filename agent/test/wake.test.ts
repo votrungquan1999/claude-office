@@ -421,7 +421,7 @@ describe("waking an employee that is not open", () => {
     expect(closed).toMatchObject({
       sessionId,
       kept: "woken",
-      state: "idle",
+      state: "waitingForYou",
       notRunning: true,
     });
     expect(closed).not.toHaveProperty("bridgeSessionId");

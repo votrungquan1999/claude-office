@@ -31,6 +31,7 @@ test("a kept employee whose window closed stays in the office, and its details s
       cwd: "/Users/q/projects/lantern",
       kept: "hired",
       bridgeSessionId: "bridge-closed",
+      state: "waitingForYou",
       notRunning: true,
       stateSince: new Date(Date.now() - 4 * 60_000),
     },
@@ -65,6 +66,54 @@ test("a kept employee whose window closed stays in the office, and its details s
     // And the went-home list does not hold it
     const list = await openWentHome(page);
     await expect(list.getByRole("listitem")).toHaveCount(0);
+  } finally {
+    await sessions.deleteMany({});
+    await client.close();
+  }
+});
+
+test("a desk whose window closed sleeps in the Waiting for you room and counts as needing the owner", async ({
+  context,
+  page,
+}) => {
+  // Given a hired employee whose window closed
+  const client = new MongoClient(
+    readFileSync(E2E_MONGO_URI_FILE, "utf8").trim(),
+  );
+  await client.connect();
+  const sessions = client.db(E2E_DB).collection("sessions");
+  await seedSessions(sessions, [
+    {
+      sessionId: "closed",
+      deskName: "Light the lantern",
+      cwd: "/Users/q/projects/lantern",
+      kept: "hired",
+      state: "waitingForYou",
+      notRunning: true,
+      hadPrompt: true,
+    },
+  ]);
+  await signInAsOwner(context);
+
+  try {
+    // When the owner opens the office
+    await page.goto("/");
+
+    // Then the employee sits in Waiting for you
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          window.__officeTestHooks?.getAgentSeats().map((s) => s.areaLabel),
+        ),
+      )
+      .toEqual(["waitingForYou"]);
+
+    // And it counts in Needs you and in the tab title
+    await expect(page.getByTestId("needs-count")).toHaveText("1");
+    await expect(
+      page.getByTestId("needs-you").getByTestId("needs-row-name"),
+    ).toHaveText(["Light the lantern"]);
+    await expect(page).toHaveTitle("(1) Claude Office");
   } finally {
     await sessions.deleteMany({});
     await client.close();

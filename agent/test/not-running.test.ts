@@ -10,7 +10,7 @@ describe("a hired employee whose Terminal window closed", () => {
   const { setUpMac, officeSessions } = useMacHarness();
   const processes = useLiveProcesses();
 
-  it("stays at its desk as idle and not running, with nothing running and no Remote Control link, when its process dies", async () => {
+  it("sleeps at its desk in Waiting for you, marked not running, with nothing running and no Remote Control link, when its process dies", async () => {
     // Given a hired employee that is working a tool, with a Remote Control link
     const mac = await setUpMac("machine-air", "Quan's MacBook Air");
     const { folder, sessionId } = await hireOnto(mac);
@@ -45,14 +45,14 @@ describe("a hired employee whose Terminal window closed", () => {
     await mac.agent.reconcile();
     await mac.agent.flush();
 
-    // Then the desk is still there: idle, marked not running, nothing running, no link, not gone home
+    // Then the desk is still there: waiting for the owner to wake it, marked not running, nothing running, no link, not gone home
     const desks = await officeSessions();
     expect(desks).toHaveLength(1);
     const [desk] = desks;
     expect(desk).toMatchObject({
       sessionId,
       kept: "hired",
-      state: "idle",
+      state: "waitingForYou",
       notRunning: true,
     });
     expect(desk).not.toHaveProperty("endedAt");
@@ -61,7 +61,7 @@ describe("a hired employee whose Terminal window closed", () => {
     expect(desk).not.toHaveProperty("currentTodo");
   }, 60_000);
 
-  it("stays an idle not-running desk when its end hook fires while the process is still listed", async () => {
+  it("sleeps in Waiting for you as a not-running desk when its end hook fires while the process is still listed", async () => {
     // Given a hired employee waiting on a permission dialog
     const mac = await setUpMac("machine-air", "Quan's MacBook Air");
     const { folder, sessionId } = await hireOnto(mac);
@@ -86,13 +86,13 @@ describe("a hired employee whose Terminal window closed", () => {
     await mac.agent.reconcile();
     await mac.agent.flush();
 
-    // Then the desk is idle and not running, never counted as needing the owner
+    // Then the desk waits for the owner to wake it, marked not running
     const desks = await officeSessions();
     expect(desks).toHaveLength(1);
     expect(desks[0]).toMatchObject({
       sessionId,
       kept: "hired",
-      state: "idle",
+      state: "waitingForYou",
       notRunning: true,
     });
     expect(desks[0]).not.toHaveProperty("endedAt");
@@ -144,7 +144,7 @@ describe("a hired employee whose Terminal window closed", () => {
     expect(desks[0]).toMatchObject({
       sessionId,
       kept: "hired",
-      state: "idle",
+      state: "waitingForYou",
       notRunning: true,
       deskName: "Login bug session",
       stateSince: stopped?.stateSince,

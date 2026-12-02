@@ -223,7 +223,7 @@ function roomOf(state: SessionState): string {
  * @param tracked - The desk's state.
  * @param launching - What a window the office opened is waiting on, when it has not registered yet.
  * @param notRunning - Whether a kept desk's process has ended.
- * @returns A window waiting at the Mac (Needs permission) or starting (Waiting for you), a kept desk that stopped, a went-home session, or the live state.
+ * @returns A window waiting at the Mac (Needs permission) or starting (Waiting for you), a kept desk that stopped (Waiting for you, until the owner wakes it), a went-home session, or the live state.
  */
 function publishedState(
   tracked: Tracked,
@@ -233,7 +233,7 @@ function publishedState(
   if (launching) {
     return launching === "waiting" ? "needsPermission" : "waitingForYou";
   }
-  if (notRunning) return "idle";
+  if (notRunning) return "waitingForYou";
   return tracked.endedAt === undefined ? tracked.memory.state : "wentHome";
 }
 

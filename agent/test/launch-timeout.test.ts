@@ -46,7 +46,7 @@ describe("a window the office opened that never starts Claude Code", () => {
       sessionId,
       kept: "hired",
       notRunning: true,
-      state: "idle",
+      state: "waitingForYou",
     });
     expect(desk).not.toHaveProperty("waitingAtMac");
   });
