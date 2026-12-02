@@ -5,7 +5,7 @@ import { remoteControlOf } from "@/office/remoteControl";
 import { lookOf } from "@/office/sceneSync";
 import { employeeName } from "@/shared/employee-name";
 import type { EmployeeMatch } from "@/shared/employee-search";
-import { type SessionDto, sessionKey } from "@/shared/session";
+import { isSleeping, type SessionDto, sessionKey } from "@/shared/session";
 import { formatElapsed } from "../elapsed";
 import { type BandKey, bandOf, contextLineOf } from "../rowText";
 import { useNow } from "../useNow";
@@ -239,7 +239,9 @@ export function ListRow({
         </span>
         {why && <MatchWhy match={why} />}
       </button>
-      {(session.state === "review" || session.state === "waitingForYou") && (
+      {/* A sleeping desk waits to be woken or dismissed, not read */}
+      {(session.state === "review" ||
+        (session.state === "waitingForYou" && !isSleeping(session))) && (
         <button
           type="button"
           aria-label="Move to Idle"

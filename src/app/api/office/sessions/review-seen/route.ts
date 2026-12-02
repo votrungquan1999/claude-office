@@ -32,6 +32,8 @@ export async function POST(request: NextRequest) {
               sessionId,
               state: { $in: ["review", "waitingForYou"] },
               stateSince: new Date(stateSince),
+              // A sleeper waits to be woken or dismissed, not read
+              notRunning: { $exists: false },
             },
             update: {
               $set: { reviewSeenAt: new Date(stateSince) },

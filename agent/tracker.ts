@@ -596,12 +596,22 @@ export class SessionTracker {
   }
 
   /**
+   * Whether a closed conversation sleeps at its desk; an office-opened desk can be both asleep and kept, so check `isKept` before treating it as one the office did not open.
+   * @param sessionId - The session.
+   * @returns True while it waits to be woken.
+   */
+  isAsleep(sessionId: string): boolean {
+    const tracked = this.sessions.get(sessionId);
+    return tracked?.asleep === true && tracked.endedAt !== undefined;
+  }
+
+  /**
    * Stops keeping a session at its desk: a desk with nothing running behind it goes home now, a running one when its process ends.
-   * @param sessionId - The kept session.
+   * @param sessionId - The kept or sleeping session.
    */
   clearKept(sessionId: string): void {
     const tracked = this.sessions.get(sessionId);
-    if (!tracked?.kept) return;
+    if (!tracked?.kept && !tracked?.asleep) return;
     const wasWoken = tracked.kept === "woken";
     tracked.kept = undefined;
     tracked.asleep = undefined;

@@ -589,6 +589,11 @@ export function createCommandPoller(
 
   const endAndClose = async (order: DismissOrder): Promise<OrderResult> => {
     const { sessionId } = order;
+    // A conversation the office never opened has no window of its own: it only goes home.
+    if (tracker.isAsleep(sessionId) && !tracker.isKept(sessionId)) {
+      tracker.clearKept(sessionId);
+      return {};
+    }
     // A second click that raced the first, or a session never kept, ends nothing.
     if (!tracker.isKept(sessionId)) return {};
     // Read before anything is signalled: a dead process has no children to list.

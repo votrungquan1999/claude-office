@@ -184,6 +184,44 @@ describe("moving a Review employee to Idle", () => {
     ]);
   });
 
+  it("marks nothing for a conversation asleep at its desk, which keeps waiting to be woken", async () => {
+    // Given a second employee asleep in Waiting for you after its window closed
+    await (await getDb()).collection("sessions").insertOne({
+      machineId: "m1",
+      machineName: "Mac",
+      sessionId: "s2",
+      cwd: "/work",
+      state: "waitingForYou",
+      notRunning: true,
+      stateSince: REVIEW_SINCE,
+      startedAt: REVIEW_SINCE,
+      changedAt: REVIEW_SINCE,
+    });
+
+    // When a Move to Idle for it reaches the server
+    const response = await POST(
+      post(
+        {
+          items: [
+            {
+              machineId: "m1",
+              sessionId: "s2",
+              stateSince: REVIEW_SINCE.toISOString(),
+            },
+          ],
+        },
+        ownerHeaders,
+      ),
+    );
+
+    // Then it was not marked and still sleeps in Waiting for you
+    expect(await response.json()).toEqual({ marked: 0 });
+    const asleep = (await changes()).sessions.find(
+      (session) => session.sessionId === "s2",
+    );
+    expect(asleep).toMatchObject({ state: "waitingForYou", notRunning: true });
+  });
+
   it("refuses a caller that is not the owner, and a body that names nothing or is malformed, and marks nothing", async () => {
     const item = {
       machineId: "m1",

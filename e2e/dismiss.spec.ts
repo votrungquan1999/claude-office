@@ -147,6 +147,77 @@ test("Dismiss is offered for a kept employee and not a plain one, sends one orde
   );
 });
 
+test("a conversation started by hand that sleeps at its desk offers Dismiss and no Move to Idle, and one click sends one order", async ({
+  context,
+  page,
+}) => {
+  // Given a conversation the owner started by hand, asleep after its window closed
+  await withE2eDb((db) =>
+    db.collection("sessions").insertOne({
+      sessionId: "s-asleep",
+      machineId: "m-up",
+      machineName: "Up Mac",
+      cwd: "/work/up",
+      startCwd: "/work/up",
+      deskName: "Asleep desk",
+      state: "waitingForYou",
+      notRunning: true,
+      hadPrompt: true,
+      startedAt: new Date(),
+      changedAt: new Date(),
+    }),
+  );
+  await signInAsOwner(context);
+  await page.goto("/");
+  await page.locator('[data-company-name="up"]').click();
+  await waitForEmployees(page, 4);
+  const panel = page.getByTestId("details-panel");
+
+  // Then neither its Everyone row nor its Needs you copy offers Move to Idle
+  const everyoneRow = page
+    .getByTestId("list-everyone")
+    .getByTestId("list-row")
+    .filter({ hasText: "Asleep desk" });
+  const needsRow = page
+    .getByTestId("needs-you")
+    .getByTestId("needs-row")
+    .filter({ hasText: "Asleep desk" });
+  await expect(everyoneRow).toBeVisible();
+  await expect(needsRow).toBeVisible();
+  await expect(
+    everyoneRow.getByRole("button", { name: "Move to Idle" }),
+  ).toHaveCount(0);
+  await expect(
+    needsRow.getByRole("button", { name: "Move to Idle" }),
+  ).toHaveCount(0);
+
+  // When the owner selects it
+  await clickEmployee(page, await employeeLabelled(page, "Asleep desk"));
+
+  // Then Dismiss is offered and Move to Idle is not
+  await expect(panel.getByRole("heading", { level: 2 })).toHaveText(
+    "Asleep desk",
+  );
+  await expect(panel.getByTestId("dismiss-button")).toBeEnabled();
+  await expect(panel.getByRole("button", { name: "Move to Idle" })).toHaveCount(
+    0,
+  );
+
+  // When the owner presses Dismiss
+  await panel.getByTestId("dismiss-button").click();
+
+  // Then one order goes out at once, with no pop-up and no leave to end a running conversation
+  await expect.poll(async () => (await readCommands()).length).toBe(1);
+  const [order] = await readCommands();
+  expect(order).toMatchObject({
+    kind: "dismiss",
+    machineId: "m-up",
+    sessionId: "s-asleep",
+  });
+  expect(order).not.toHaveProperty("endRunning");
+  await expect(page.getByTestId("dismiss-confirm")).toHaveCount(0);
+});
+
 test("a done dismiss with a note shows the note on the card after the employee stopped being kept, and offers no Dismiss button", async ({
   context,
   page,

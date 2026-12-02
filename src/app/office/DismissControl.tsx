@@ -20,7 +20,7 @@ const DISMISS_WORDS: OrderOutcomeWords = {
 };
 
 interface DismissControlProps {
-  /** Whether the employee is still kept; the button and its pop-up go with it, the order's outcome stays. */
+  /** Whether the employee is still kept or asleep at its desk; the button and its pop-up go with it, the order's outcome stays. */
   kept: boolean;
   /** Why the employee's Mac cannot take orders; absent when it can. */
   block?: MacBlock;

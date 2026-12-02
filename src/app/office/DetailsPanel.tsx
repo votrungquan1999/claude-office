@@ -4,7 +4,7 @@ import { remoteControlUrl } from "@/office/remoteControl";
 import { employeeName } from "@/shared/employee-name";
 import type { FolderDto } from "@/shared/folders";
 import { ordinal, type Place } from "@/shared/list-order";
-import { type SessionDto, sessionKey } from "@/shared/session";
+import { isSleeping, type SessionDto, sessionKey } from "@/shared/session";
 import { DismissControl } from "./DismissControl";
 import { formatElapsed } from "./elapsed";
 import { RenameEmployeeDialog } from "./RenameEmployeeDialog";
@@ -373,7 +373,9 @@ function Card({
               : "Starting on the Mac."}
           </p>
         )}
-        {(session.state === "review" || session.state === "waitingForYou") && (
+        {/* A sleeping desk waits to be woken or dismissed, not read */}
+        {(session.state === "review" ||
+          (session.state === "waitingForYou" && !isSleeping(session))) && (
           <div className="flex shrink-0 flex-col gap-1">
             <button
               type="button"
@@ -492,9 +494,9 @@ function Card({
           />
         )}
         {/* The agent stops keeping a desk before it marks the order done, so the outcome outlives the button. */}
-        {(session.kept || dismiss) && (
+        {(session.kept || session.notRunning || dismiss) && (
           <DismissControl
-            kept={session.kept !== undefined}
+            kept={session.kept !== undefined || session.notRunning === true}
             block={macBlock}
             dismiss={dismiss}
             onDismiss={onDismiss}
