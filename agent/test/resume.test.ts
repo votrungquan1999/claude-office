@@ -4,12 +4,12 @@ import { useLiveProcesses } from "./live-process";
 import { useMacHarness } from "./mac-harness";
 import { runHook } from "./run-hook";
 
-describe("a session resumed after going home", () => {
+describe("a session resumed after its process died", () => {
   const { setUpMac } = useMacHarness();
   const processes = useLiveProcesses();
 
-  it("stays in the office when a check runs before the new process is listed, and shows no step from before it went home", async () => {
-    // Given a session with a tool mid-run whose process died and was sent home
+  it("stays in the office when a check runs before the new process is listed, and shows no step from before its process died", async () => {
+    // Given a session with a tool mid-run whose process died, so it sleeps at its desk
     const { fake, agent } = await setUpMac("machine-air", "Quan's MacBook Air");
     const first = await processes.live();
     fake.addSession({
@@ -37,7 +37,10 @@ describe("a session resumed after going home", () => {
     await agent.flush();
     await first.kill();
     await agent.reconcile();
-    expect((await stored())?.state).toBe("wentHome");
+    expect(await stored()).toMatchObject({
+      state: "waitingForYou",
+      notRunning: true,
+    });
 
     // When it is resumed in a new process and a check runs before Claude Code lists that process
     fake.removeSession("s1");
@@ -51,7 +54,7 @@ describe("a session resumed after going home", () => {
     expect(resumed?.state).toBe("thinking");
     expect(resumed?.runningSteps).toEqual([]);
 
-    // When the new process is listed and later dies, the session goes home again
+    // When the new process is listed and later dies, the session sleeps again
     const second = await processes.live();
     fake.addSession({
       sessionId: "s1",
@@ -63,6 +66,9 @@ describe("a session resumed after going home", () => {
     expect((await stored())?.state).toBe("thinking");
     await second.kill();
     await agent.reconcile();
-    expect((await stored())?.state).toBe("wentHome");
+    expect(await stored()).toMatchObject({
+      state: "waitingForYou",
+      notRunning: true,
+    });
   }, 60_000);
 });

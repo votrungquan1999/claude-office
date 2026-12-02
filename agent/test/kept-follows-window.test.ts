@@ -79,8 +79,8 @@ describe("a kept window that switches to another conversation", () => {
     expect(desks[0]).not.toHaveProperty("notRunning");
   }, 60_000);
 
-  it("brings a conversation that had gone home back to its desk, marked hired, when the window resumes it", async () => {
-    // Given a hired employee, and an earlier conversation that already went home
+  it("brings a conversation whose window had closed back to its desk, marked hired, when the window resumes it", async () => {
+    // Given a hired employee, and an earlier conversation asleep after its window closed
     const { mac, folder, sessionId, send } = await hiredAndRunning();
     const gone = await processes.live();
     mac.fake.addSession({
@@ -110,7 +110,7 @@ describe("a kept window that switches to another conversation", () => {
           .collection("sessions")
           .findOne({ sessionId: "earlier" })
       )?.state,
-    ).toBe("wentHome");
+    ).toBe("waitingForYou");
 
     // When the hired window resumes that conversation
     mac.fake.removeSession("earlier");

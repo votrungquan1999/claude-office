@@ -239,7 +239,7 @@ describe("an employee whose Claude really ended", () => {
   const { setUpMac, officeSessions } = useMacHarness();
   const processes = useLiveProcesses();
 
-  it("stays home or Not running through later checks after its window closed, its pid was reused or its end hook fired while its process is still listed", async () => {
+  it("stays Not running through later checks after its window closed, its pid was reused or its end hook fired while its process is still listed", async () => {
     // Given a hired employee and three plain sessions, all with a prompt and seen alive by a check
     const mac = await setUpMac("machine-air", "Quan's MacBook Air");
     const { folder, sessionId: hired } = await hireOnto(mac);
@@ -299,13 +299,13 @@ describe("an employee whose Claude really ended", () => {
     for (let check = 0; check < 3; check++) await mac.agent.reconcile();
     await mac.agent.flush();
 
-    // Then the hired one is still Not running and the others are still home
+    // Then all four still sleep at their desks, Not running
     const desks = await officeSessions(new Date(0));
     const desk = (sessionId: string) =>
       desks.find((candidate) => candidate.sessionId === sessionId);
     expect(desk(hired)).toMatchObject({ kept: "hired", notRunning: true });
-    expect(desk("closed")).toMatchObject({ state: "wentHome" });
-    expect(desk("ending")).toMatchObject({ state: "wentHome" });
-    expect(desk("reused")).toMatchObject({ state: "wentHome" });
+    expect(desk("closed")).toMatchObject({ notRunning: true });
+    expect(desk("ending")).toMatchObject({ notRunning: true });
+    expect(desk("reused")).toMatchObject({ notRunning: true });
   }, 60_000);
 });

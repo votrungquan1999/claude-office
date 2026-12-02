@@ -48,7 +48,7 @@ describe("running steps are closed as stopped when their session stops under the
     ).toEqual(["stopped", "stopped"]);
   }, 60_000);
 
-  it("closes a running step as stopped when its session goes home because the process died", async () => {
+  it("closes a running step as stopped when its session falls asleep because the process died", async () => {
     // Given a session whose tool is still running
     const { fake, agent } = await setUpMac("machine-air", "Quan's MacBook Air");
     const claude = await processes.live();
@@ -76,11 +76,12 @@ describe("running steps are closed as stopped when their session stops under the
     await agent.reconcile();
     await agent.flush();
 
-    // Then the session is home and its step is listed as stopped, not running
+    // Then the session sleeps at its desk and its step is listed as stopped, not running
     const stored = await (await getDb())
       .collection("sessions")
       .findOne({ sessionId: "s1" });
-    expect(stored?.state).toBe("wentHome");
+    expect(stored?.state).toBe("waitingForYou");
+    expect(stored?.notRunning).toBe(true);
     expect(stored?.runningSteps).toEqual([]);
     expect(
       stored?.recentSteps.map((step: { text: string; status: string }) => [

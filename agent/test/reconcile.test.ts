@@ -317,7 +317,7 @@ describe("a session whose process is gone goes home", () => {
   }, 60_000);
 
   it("sends home a session that /clear replaced, when another registry entry took over its process", async () => {
-    // Given a running session
+    // Given a running session that had a prompt, so a plain close would leave it asleep at its desk
     const { fake, agent } = await setUpMac("machine-air", "Quan's MacBook Air");
     const live = await processes.live();
     fake.addSession({
@@ -331,6 +331,12 @@ describe("a session whose process is gone goes home", () => {
       session_id: "before-clear",
       cwd: "/work/clear",
       source: "startup",
+    });
+    await runHook(fake.home, {
+      hook_event_name: "UserPromptSubmit",
+      session_id: "before-clear",
+      cwd: "/work/clear",
+      prompt: "go",
     });
     await agent.flush();
 

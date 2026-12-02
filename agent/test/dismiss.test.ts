@@ -631,6 +631,38 @@ describe("dismissing a hired or woken employee", () => {
     expect(desk).not.toHaveProperty("kept");
   }, 60_000);
 
+  it("sends a desk dismissed while running home, not to sleep, when its window closes after one check wrongly ended it", async () => {
+    // Given a prompted hire the owner dismissed without ending it, so its conversation runs on
+    const mac = await setUpMac("machine-air", "Air");
+    const { folder, sessionId, conversation } = await runningHire(mac);
+    await runHook(mac.fake.home, {
+      session_id: sessionId,
+      cwd: folder,
+      hook_event_name: "UserPromptSubmit",
+      prompt: "go",
+    });
+    await dismiss(mac, sessionId, false);
+
+    // When one check misreads its registry entry and ends it, and the next check finds it running again
+    mac.fake.updateSession(sessionId, { sessionId: "other" });
+    await mac.agent.reconcile();
+    mac.fake.updateSession("other", { sessionId });
+    await mac.agent.reconcile();
+    await mac.agent.flush();
+    expect((await officeSessions())[0]).not.toHaveProperty("endedAt");
+
+    // And its window then closes
+    await conversation.kill();
+    mac.fake.removeSession(sessionId);
+    await mac.agent.reconcile();
+    await mac.agent.flush();
+
+    // Then it went home instead of sleeping at its desk
+    const [desk] = await officeSessions(new Date(0));
+    expect(desk).toMatchObject({ sessionId, state: "wentHome" });
+    expect(desk).not.toHaveProperty("notRunning");
+  }, 60_000);
+
   it("ends nothing when only the terminal device was recorded and the conversation runs on another device", async () => {
     // Given a hire with no window id on record whose conversation was resumed in a window the owner opened by hand
     const mac = await setUpMac("machine-air", "Air");

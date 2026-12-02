@@ -173,6 +173,10 @@ interface Tracked {
   tags: TagDoc[];
   /** Set while the owner keeps the session at its desk. */
   kept?: "hired" | "woken";
+  /** Set when the conversation closed without a dismiss: it waits at its desk for the owner to wake it. */
+  asleep?: true;
+  /** Set by a dismiss, so the conversation goes home when its process ends instead of sleeping. */
+  dismissed?: true;
   /** Set from the moment the office opens the window until Claude Code registers: whether it waits at the trust question or is just starting. */
   launchWait?: "waiting" | "starting";
   /** Set from the moment the office opens a window until the owner's first prompt in it, so Claude Code's start does not drop the desk to Idle. */
@@ -222,8 +226,8 @@ function roomOf(state: SessionState): string {
  * The state a desk publishes.
  * @param tracked - The desk's state.
  * @param launching - What a window the office opened is waiting on, when it has not registered yet.
- * @param notRunning - Whether a kept desk's process has ended.
- * @returns A window waiting at the Mac (Needs permission) or starting (Waiting for you), a kept desk that stopped (Waiting for you, until the owner wakes it), a went-home session, or the live state.
+ * @param notRunning - Whether a kept or sleeping desk's process has ended.
+ * @returns A window waiting at the Mac (Needs permission) or starting (Waiting for you), a desk that stopped without a dismiss (Waiting for you, until the owner wakes it), a went-home session, or the live state.
  */
 function publishedState(
   tracked: Tracked,
@@ -235,6 +239,15 @@ function publishedState(
   }
   if (notRunning) return "waitingForYou";
   return tracked.endedAt === undefined ? tracked.memory.state : "wentHome";
+}
+
+/**
+ * Whether a conversation that just closed sleeps at its desk; one that never got a prompt has nothing to wake into.
+ * @param tracked - The conversation's state.
+ * @returns True to keep it at its desk, undefined to send it home.
+ */
+function asleepOnClose(tracked: Tracked): true | undefined {
+  return tracked.hadPrompt === true && !tracked.dismissed ? true : undefined;
 }
 
 /**
@@ -590,6 +603,8 @@ export class SessionTracker {
     if (!tracked?.kept) return;
     const wasWoken = tracked.kept === "woken";
     tracked.kept = undefined;
+    tracked.asleep = undefined;
+    tracked.dismissed = true;
     const entry =
       tracked.launchWait !== undefined ? this.entryOf(sessionId) : undefined;
     if (
@@ -666,6 +681,7 @@ export class SessionTracker {
           tracked.endedAt = this.options.now();
           tracked.endedHookTs = this.options.now();
           tracked.endedBy = "reconcile";
+          tracked.asleep = asleepOnClose(tracked);
           this.publish(sessionId, tracked);
           continue;
         }
@@ -724,6 +740,8 @@ export class SessionTracker {
         tracked.endedAt = this.options.now();
         tracked.endedHookTs = this.options.now();
         tracked.endedBy = "reconcile";
+        // A /clear replaced the conversation while its window stayed open, so it goes home
+        tracked.asleep = replaced ? undefined : asleepOnClose(tracked);
         // The process judged gone (the one seen alive when the entry gave no pid), so a later check can tell when that same process is listed alive again.
         tracked.process =
           process?.pid !== undefined ? process : (recheck?.process ?? process);
@@ -919,7 +937,7 @@ export class SessionTracker {
   }
 
   /**
-   * Brings an ended desk back when a live shown registry entry has its id: a kept desk for another process (a resume), and any desk a check ended for the very process it judged gone (a wrong end).
+   * Brings an ended desk back when a live shown registry entry has its id: a kept or sleeping desk for another process (a resume, or an editor reopening it), and any desk a check ended for the very process it judged gone (a wrong end).
    * @param sessionId - The session.
    * @param tracked - Its state.
    * @param entries - The registry as it is now.
@@ -932,7 +950,8 @@ export class SessionTracker {
     isRunning: IsRunning,
   ): void {
     const endedByCheck = tracked.endedBy === "reconcile";
-    if (!tracked.kept && !endedByCheck) return;
+    const atDesk = tracked.kept !== undefined || tracked.asleep === true;
+    if (!atDesk && !endedByCheck) return;
     const entry = pickEntry(
       entries.filter(
         (candidate) =>
@@ -943,12 +962,18 @@ export class SessionTracker {
           (candidate.pid === tracked.process?.pid &&
           candidate.procStart === tracked.process?.procStart
             ? endedByCheck
-            : tracked.kept !== undefined),
+            : atDesk),
       ),
     );
     if (!entry) return;
+    const wrongEnd =
+      entry.pid === tracked.process?.pid &&
+      entry.procStart === tracked.process?.procStart;
+    const { dismissed } = tracked;
     this.adoptEntry(tracked, entry);
     this.reopen(tracked, entry.status ?? "idle");
+    // The same process never stopped, so the owner's dismiss still holds
+    if (wrongEnd) tracked.dismissed = dismissed;
     this.publish(sessionId, tracked);
   }
 
@@ -961,6 +986,8 @@ export class SessionTracker {
     tracked.endedAt = undefined;
     tracked.endedHookTs = undefined;
     tracked.endedBy = undefined;
+    tracked.asleep = undefined;
+    tracked.dismissed = undefined;
     tracked.memory = applyRegistryStatus(
       // A window the owner has not typed in yet still waits for that first prompt.
       initialStateMemory(tracked.awaitsPrompt ? "asks" : "nothing"),
@@ -1097,6 +1124,8 @@ export class SessionTracker {
       tracked.endedAt = undefined;
       tracked.endedHookTs = undefined;
       tracked.endedBy = undefined;
+      tracked.asleep = undefined;
+      tracked.dismissed = undefined;
       // A resume may run in a new process; the old pid is dead, so the new one is learned from the registry.
       const entry = this.entryOf(event.session_id);
       tracked.process = entry
@@ -1195,6 +1224,9 @@ export class SessionTracker {
       tracked.endedAt = this.options.now();
       tracked.endedHookTs = event.hookTs;
       tracked.endedBy = "endHook";
+      // A /clear replaced the conversation while its window stayed open, so it goes home
+      tracked.asleep =
+        event.reason === "clear" ? undefined : asleepOnClose(tracked);
     }
   }
 
@@ -1373,9 +1405,10 @@ export class SessionTracker {
     this.options.folders?.record(tracked.startCwd ?? tracked.cwd);
     const steps = tracked.unwritten;
     tracked.unwritten = [];
-    // A kept employee whose process ended stays at its desk instead of going home.
+    // A kept or sleeping employee whose process ended stays at its desk instead of going home.
     const notRunning =
-      tracked.endedAt !== undefined && tracked.kept !== undefined;
+      tracked.endedAt !== undefined &&
+      (tracked.kept !== undefined || tracked.asleep === true);
     // A window the office opened is not a session yet: it waits at the trust question or is still starting.
     const launching = tracked.interactive ? undefined : tracked.launchWait;
     // Compared on the published state: a went-home session keeps its memory state.

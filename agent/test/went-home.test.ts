@@ -3,7 +3,7 @@ import { getDb } from "@/db/mongo";
 import { useMacHarness } from "./mac-harness";
 import { pause, runHook } from "./run-hook";
 
-describe("a closed session goes home", () => {
+describe("a session that goes home", () => {
   const { setUpMac } = useMacHarness();
 
   it("records the end with a year's expiry, reopens on resume, and flags a session that never got a prompt; /clear sends the old one home and a new one arrives", async () => {
@@ -25,10 +25,10 @@ describe("a closed session goes home", () => {
         .findOne({ machineId: "machine-air", sessionId });
     };
 
-    // When the first session gets a prompt and ends
+    // When the first session gets a prompt and /clear ends it
     await send("s1", { hook_event_name: "SessionStart", source: "startup" });
     await send("s1", { hook_event_name: "UserPromptSubmit", prompt: "hi" });
-    await send("s1", { hook_event_name: "SessionEnd", reason: "other" });
+    await send("s1", { hook_event_name: "SessionEnd", reason: "clear" });
     const ended = await stored("s1");
 
     // Then it has gone home, stamped with an end time, expires in a year and had a prompt

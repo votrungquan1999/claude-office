@@ -82,8 +82,8 @@ describe("one-off and SDK-driven runs never show up as employees", () => {
     const db = await getDb();
     expect(await db.collection("sessions").countDocuments()).toBe(1);
   });
-  it("keeps a went-home desk home when a claude -p run resumes its conversation", async () => {
-    // Given a terminal session that was prompted and then went home
+  it("keeps a sleeping desk asleep when a claude -p run resumes its conversation", async () => {
+    // Given a terminal session that was prompted and then fell asleep when its window closed
     const mac = await setUpMac("machine-air", "Quan's MacBook Air");
     const folder = mac.fake.makeFolder("app");
     const first = await processes.live();
@@ -105,7 +105,8 @@ describe("one-off and SDK-driven runs never show up as employees", () => {
     await mac.agent.reconcile();
     await mac.agent.flush();
     expect((await officeSessions(DAY_START))[0]).toMatchObject({
-      state: "wentHome",
+      state: "waitingForYou",
+      notRunning: true,
     });
 
     // When a hidden claude -p run resumes the same conversation and its hooks fire
@@ -123,10 +124,11 @@ describe("one-off and SDK-driven runs never show up as employees", () => {
     await mac.agent.reconcile();
     await mac.agent.flush();
 
-    // Then the desk is still at home
+    // Then the desk is still asleep
     expect((await officeSessions(DAY_START))[0]).toMatchObject({
       sessionId: "s1",
-      state: "wentHome",
+      state: "waitingForYou",
+      notRunning: true,
     });
   });
 
