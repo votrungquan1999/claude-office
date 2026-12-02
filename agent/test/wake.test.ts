@@ -508,6 +508,53 @@ describe("waking an employee that is not open", () => {
     expect(desk).not.toHaveProperty("waitingAtMac");
     expect(desk).not.toHaveProperty("notRunning");
   });
+  it("wakes a conversation started by hand that sleeps at its desk, which comes back kept as woken", async () => {
+    // Given a conversation the owner started in Terminal and prompted, asleep after its window closed
+    const mac = await setUpMac("machine-air", "Air");
+    const folder = mac.fake.makeFolder("app");
+    mac.fake.trust(folder, true);
+    const sessionId = "00000000-0000-4000-8000-000000000007";
+    const old = await processes.live();
+    mac.fake.addSession({
+      sessionId,
+      cwd: folder,
+      pid: old.pid,
+      procStart: old.procStart,
+      name: "Sync the ledger",
+    });
+    await runHook(mac.fake.home, {
+      session_id: sessionId,
+      cwd: folder,
+      hook_event_name: "UserPromptSubmit",
+      prompt: "Sync it",
+    });
+    await mac.agent.reconcile();
+    await mac.agent.flush();
+    await old.kill();
+    mac.fake.removeSession(sessionId);
+    await mac.agent.reconcile();
+    await mac.agent.flush();
+    expect((await officeSessions())[0]).toMatchObject({
+      state: "waitingForYou",
+      notRunning: true,
+    });
+    mac.fake.addTranscript(sessionId, [{ type: "user" }]);
+
+    // When the owner wakes it
+    const order = await wake(mac, sessionId);
+    await mac.agent.flush();
+
+    // Then a window opened and the desk waits for Claude Code, kept as woken and no longer asleep
+    expect(order).toMatchObject({ status: "done" });
+    const [desk] = await officeSessions();
+    expect(desk).toMatchObject({
+      sessionId,
+      kept: "woken",
+      starting: true,
+      deskName: "Sync the ledger",
+    });
+    expect(desk).not.toHaveProperty("notRunning");
+  });
   it("keeps the wake script while only the old process's dead registry entry exists, and removes it once the new window registers", async () => {
     // Given a session that went home but whose dead registry entry stays on disk
     const mac = await setUpMac("machine-air", "Air");
