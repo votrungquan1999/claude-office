@@ -183,8 +183,8 @@ export interface SeedOptions {
 }
 
 /**
- * Publishes the sessions already running at start-up and sends home every stored session of this
- * Mac that the registry no longer lists.
+ * Publishes the sessions already running at start-up, keeps kept desks and prompted conversations the
+ * registry no longer lists at their desks as not running, and sends home every other stored session of this Mac.
  * @param options - Where to read, what to write and the clock.
  */
 export async function seedRunningSessions(options: SeedOptions): Promise<void> {
@@ -278,15 +278,21 @@ export async function seedRunningSessions(options: SeedOptions): Promise<void> {
   );
   // Sessions found dead ended no later than the last moment the Mac was known to be up.
   const endedAt = new Date(Math.min(now(), lastSeenAt?.getTime() ?? now()));
-  // A kept desk whose process is gone stays, shown as not running.
+  const registryReadable = isRegistryReadable(home);
+  // A kept desk or prompted conversation whose process is gone stays, shown as not running.
   tracker.seedKept(
-    keptDesks.filter((desk) => !aliveIds.has(desk.sessionId)),
+    keptDesks.filter(
+      (desk) =>
+        !aliveIds.has(desk.sessionId) &&
+        // Without a registry a conversation started by hand cannot be told apart from a running one, so its row stays as stored
+        (registryReadable || desk.kept !== undefined),
+    ),
     endedAt.getTime(),
   );
   // One batched write for every seeded session.
   await tracker.flush();
   // Without a readable registry nothing can be called missing, so stored sessions stay as they are.
-  if (!isRegistryReadable(home)) return;
+  if (!registryReadable) return;
   await sessions.updateMany(
     {
       machineId,

@@ -135,4 +135,62 @@ describe("a conversation started by hand that closes", () => {
       notRunning: true,
     });
   }, 60_000);
+
+  it("sleeps instead of going home when its Terminal closed while the agent was down, and stays asleep through the next agent restart", async () => {
+    // Given a conversation started by hand and prompted, then the agent stops
+    const first = await setUpMac("machine-air", "Quan's MacBook Air");
+    const running = await processes.live();
+    first.fake.addSession({
+      sessionId: "by-hand",
+      cwd: "/work/app",
+      pid: running.pid,
+      procStart: running.procStart,
+      name: "Fix the login bug",
+    });
+    const send = (event: Record<string, unknown>) =>
+      runHook(first.fake.home, {
+        session_id: "by-hand",
+        cwd: "/work/app",
+        ...event,
+      });
+    await send({ hook_event_name: "SessionStart", source: "startup" });
+    await send({ hook_event_name: "UserPromptSubmit", prompt: "go" });
+    await first.agent.reconcile();
+    await first.agent.flush();
+    await first.agent.stop();
+
+    // When its Terminal closes while the agent is down, as in a Mac restart, and the agent starts again
+    await running.kill();
+    first.fake.removeSession("by-hand");
+    const second = await setUpMac("machine-air", "Quan's MacBook Air", {
+      fake: first.fake,
+    });
+    await second.agent.flush();
+
+    // Then it sleeps at its desk with its name, waiting to be woken
+    const [asleep] = await officeSessions(new Date(0));
+    expect(asleep).toMatchObject({
+      sessionId: "by-hand",
+      state: "waitingForYou",
+      notRunning: true,
+      deskName: "Fix the login bug",
+    });
+    expect(asleep).not.toHaveProperty("endedAt");
+
+    // When the agent restarts once more
+    await second.agent.stop();
+    const third = await setUpMac("machine-air", "Quan's MacBook Air", {
+      fake: first.fake,
+    });
+    await third.agent.flush();
+
+    // Then it is still asleep, timed from when it first fell asleep
+    const [still] = await officeSessions(new Date(0));
+    expect(still).toMatchObject({
+      sessionId: "by-hand",
+      state: "waitingForYou",
+      notRunning: true,
+      stateSince: asleep?.stateSince,
+    });
+  }, 60_000);
 });

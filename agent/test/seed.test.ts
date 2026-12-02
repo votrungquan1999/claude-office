@@ -179,8 +179,8 @@ describe("an agent that starts while sessions are already running", () => {
     expect(session.startCwd).toBe("/work/start");
   }, 60_000);
 
-  it("dates the end of a session found dead after the Mac was off by the last time the Mac was seen alive", async () => {
-    // Given a stored session of a Mac that was last seen alive 20 hours ago
+  it("dates sessions found dead after the Mac was off by the last time the Mac was seen alive: a prompted one sleeps from then, an unprompted one went home then", async () => {
+    // Given two stored sessions of a Mac that was last seen alive 20 hours ago, one prompted and one not
     const db = await getDb();
     const lastSeenAt = new Date(Date.now() - 20 * 3_600_000);
     await db.collection("machines").insertOne({
@@ -188,31 +188,48 @@ describe("an agent that starts while sessions are already running", () => {
       machineName: "Quan's MacBook Air",
       lastSeenAt,
     });
-    await db.collection("sessions").insertOne({
-      machineId: "machine-air",
-      machineName: "Quan's MacBook Air",
-      sessionId: "overnight",
-      cwd: "/work/overnight",
-      state: "working",
-      startedAt: new Date(lastSeenAt.getTime() - 3_600_000),
-      changedAt: new Date(lastSeenAt),
-      lastSeenAt: new Date(lastSeenAt),
-      hadPrompt: true,
-    });
+    for (const [sessionId, hadPrompt] of [
+      ["overnight", true],
+      ["unprompted", false],
+    ] as const) {
+      await db.collection("sessions").insertOne({
+        machineId: "machine-air",
+        machineName: "Quan's MacBook Air",
+        sessionId,
+        cwd: `/work/${sessionId}`,
+        state: "working",
+        startedAt: new Date(lastSeenAt.getTime() - 3_600_000),
+        changedAt: new Date(lastSeenAt),
+        lastSeenAt: new Date(lastSeenAt),
+        hadPrompt,
+      });
+    }
 
-    // When the Mac starts again and its agent finds the session gone
-    await setUpMac("machine-air", "Quan's MacBook Air");
+    // When the Mac starts again and its agent finds both gone
+    const mac = await setUpMac("machine-air", "Quan's MacBook Air");
+    await mac.agent.flush();
 
-    // Then it ended when the Mac was last seen, and expires a year after that
-    const stored = await db
+    // Then the prompted one sleeps at its desk, timed from when the Mac was last seen
+    const asleep = await db
       .collection("sessions")
       .findOne({ sessionId: "overnight" });
-    expect(stored?.state).toBe("wentHome");
-    expect(stored?.endedAt).toEqual(lastSeenAt);
-    expect(stored?.expireAt).toEqual(
+    expect(asleep).toMatchObject({
+      state: "waitingForYou",
+      notRunning: true,
+      stateSince: lastSeenAt,
+    });
+    expect(asleep?.endedAt).toBeUndefined();
+
+    // And the unprompted one ended when the Mac was last seen, and expires a year after that
+    const home = await db
+      .collection("sessions")
+      .findOne({ sessionId: "unprompted" });
+    expect(home?.state).toBe("wentHome");
+    expect(home?.endedAt).toEqual(lastSeenAt);
+    expect(home?.expireAt).toEqual(
       new Date(lastSeenAt.getTime() + 365 * 86_400_000),
     );
-    expect(stored?.lastSeenAt).toBeUndefined();
+    expect(home?.lastSeenAt).toBeUndefined();
   }, 60_000);
 
   /** Stores `states` for sessions that run again with a finished-turn transcript, starts the agent and returns each session's state. */

@@ -111,3 +111,55 @@ describe("a window the office opened when the registry cannot be read", () => {
     expect((await officeSessions())[0]).toMatchObject({ waitingAtMac: true });
   });
 });
+
+describe("a conversation started by hand when the registry cannot be read", () => {
+  const { setUpMac, officeSessions } = useMacHarness();
+  const processes = useLiveProcesses();
+
+  it("stays asleep with its time when the agent starts while the registry cannot be read", async () => {
+    // Given a conversation started by hand that fell asleep when its process ended while the agent was down
+    const first = await setUpMac("machine-air", "Quan's MacBook Air");
+    const running = await processes.live();
+    first.fake.addSession({
+      sessionId: "by-hand",
+      cwd: "/work/app",
+      pid: running.pid,
+      procStart: running.procStart,
+    });
+    const send = (event: Record<string, unknown>) =>
+      runHook(first.fake.home, {
+        session_id: "by-hand",
+        cwd: "/work/app",
+        ...event,
+      });
+    await send({ hook_event_name: "SessionStart", source: "startup" });
+    await send({ hook_event_name: "UserPromptSubmit", prompt: "go" });
+    await first.agent.reconcile();
+    await first.agent.flush();
+    await first.agent.stop();
+    await running.kill();
+    first.fake.removeSession("by-hand");
+    const second = await setUpMac("machine-air", "Quan's MacBook Air", {
+      fake: first.fake,
+    });
+    await second.agent.flush();
+    const [asleep] = await officeSessions(new Date(0));
+    await second.agent.stop();
+
+    // When the agent starts again while ~/.claude/sessions cannot be listed
+    rmSync(join(first.fake.home, ".claude", "sessions"), { recursive: true });
+    const third = await setUpMac("machine-air", "Quan's MacBook Air", {
+      fake: first.fake,
+    });
+    await third.agent.flush();
+
+    // Then it still sleeps in Waiting for you, timed from when it fell asleep
+    const [still] = await officeSessions(new Date(0));
+    expect(still).toMatchObject({
+      sessionId: "by-hand",
+      state: "waitingForYou",
+      notRunning: true,
+      stateSince: asleep?.stateSince,
+    });
+  }, 60_000);
+});

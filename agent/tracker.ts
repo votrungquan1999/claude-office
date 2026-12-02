@@ -446,8 +446,8 @@ export class SessionTracker {
   }
 
   /**
-   * Restores kept desks that no live registry entry matches: closed windows as idle desks marked not running, and windows that never registered as waiting or starting again.
-   * @param desks - The stored kept desks.
+   * Restores desks that no live registry entry matches: closed windows as desks marked not running (a conversation started by hand sleeps), and windows that never registered as waiting or starting again.
+   * @param desks - The stored desks that stay when their process is gone.
    * @param endedAt - When their processes are taken to have ended, for desks not already marked.
    */
   seedKept(desks: StoredKept[], endedAt: number): void {
@@ -457,6 +457,7 @@ export class SessionTracker {
       tracked.interactive = desk.launchWait === undefined;
       tracked.launchWait = desk.launchWait;
       tracked.kept = desk.kept;
+      tracked.asleep = desk.kept === undefined ? true : undefined;
       tracked.cwd = desk.cwd;
       tracked.startCwd = desk.startCwd;
       tracked.startedAt = desk.startedAt.getTime();

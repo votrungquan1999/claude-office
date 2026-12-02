@@ -100,10 +100,11 @@ interface SessionRowDocument {
   starting?: boolean;
 }
 
-/** A kept desk of this Mac as stored on the previous run. */
+/** A desk of this Mac that stays when its process is gone, as stored on the previous run. */
 export interface StoredKept {
   sessionId: string;
-  kept: "hired" | "woken";
+  /** Absent for a conversation started by hand, which sleeps at its desk instead. */
+  kept?: "hired" | "woken";
   cwd: string;
   startCwd?: string;
   startedAt: Date;
@@ -121,10 +122,10 @@ export interface StoredKept {
 }
 
 /**
- * Reads this Mac's kept desks that have not gone home.
+ * Reads this Mac's desks that stay when their process is gone and have not gone home: kept desks, and conversations that had a prompt.
  * @param sessions - The sessions collection.
  * @param machineId - This Mac.
- * @returns One entry per kept desk.
+ * @returns One entry per desk.
  */
 export async function loadKept(
   sessions: Collection,
@@ -133,14 +134,13 @@ export async function loadKept(
   const rows = await sessions
     .find<SessionRowDocument>({
       machineId,
-      kept: { $exists: true },
+      $or: [{ kept: { $exists: true } }, { hadPrompt: true }],
       endedAt: { $exists: false },
     })
     .toArray();
   return rows.map((row) => ({
     sessionId: row.sessionId,
-    // The query only returns rows that carry the mark.
-    kept: row.kept as "hired" | "woken",
+    ...(row.kept ? { kept: row.kept } : {}),
     cwd: row.cwd,
     startCwd: row.startCwd,
     startedAt: row.startedAt,
