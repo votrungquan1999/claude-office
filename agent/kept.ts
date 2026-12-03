@@ -1,4 +1,5 @@
 import type { Collection } from "mongodb";
+import type { SessionState } from "../src/shared/session-state";
 import { removeLaunchFiles } from "./terminal-launch";
 import type { TagDoc } from "./tracker";
 
@@ -82,6 +83,12 @@ export function cleanLaunchFiles(
   }
 }
 
+/** A room a closed conversation comes back to when woken. */
+export type RestRoom = Extract<
+  SessionState,
+  "waitingForYou" | "review" | "idle"
+>;
+
 /** The fields of a stored session row that the kept-desk reads use. */
 interface SessionRowDocument {
   sessionId: string;
@@ -98,6 +105,7 @@ interface SessionRowDocument {
   stateSince?: Date;
   waitingAtMac?: boolean;
   starting?: boolean;
+  restRoom?: RestRoom;
 }
 
 /** A desk of this Mac that stays when its process is gone, as stored on the previous run. */
@@ -119,6 +127,8 @@ export interface StoredKept {
   stateSince?: Date;
   /** Set while Claude Code had not registered yet: what the desk showed. */
   launchWait?: "waiting" | "starting";
+  /** The room the conversation was in when it last closed; absent when it never closed, or was stored before rooms were kept. */
+  restRoom?: RestRoom;
 }
 
 /**
@@ -157,6 +167,7 @@ export async function loadKept(
     stateSince: row.stateSince,
     ...(row.waitingAtMac ? { launchWait: "waiting" as const } : {}),
     ...(row.starting ? { launchWait: "starting" as const } : {}),
+    ...(row.restRoom ? { restRoom: row.restRoom } : {}),
   }));
 }
 
@@ -171,6 +182,8 @@ export interface StoredSession {
   description?: string;
   descriptionFrom?: "summary" | "card";
   tags: TagDoc[];
+  /** The room the conversation was in when it last closed; absent on rows stored before rooms were kept. */
+  restRoom?: RestRoom;
 }
 
 /**
@@ -203,5 +216,6 @@ export async function loadSession(
       key,
       ...(parent !== undefined ? { parent } : {}),
     })),
+    ...(row.restRoom ? { restRoom: row.restRoom } : {}),
   };
 }

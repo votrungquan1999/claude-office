@@ -91,6 +91,72 @@ export const SESSION_EXPIRY_DAYS = 365;
 const STEP_EXPIRY_DAYS = 7;
 const RECENT_STEPS = 5;
 
+/** Whether a stored mark names the very room the row is in, as the office reads the owner's moves. */
+const marksRoom = (mark: string) => ({
+  $and: [mark, { $eq: [mark, "$stateSince"] }],
+});
+
+/**
+ * The room the office showed a conversation in, read from its stored row as it was before this write.
+ * Mirrors the owner's-move rule of `toDto` in src/lib/session-row.ts; change both together.
+ */
+export const REST_ROOM = {
+  $switch: {
+    branches: [
+      // Already asleep or gone home: it keeps the room it closed from
+      {
+        case: {
+          $or: [
+            { $eq: ["$notRunning", true] },
+            { $eq: ["$state", "wentHome"] },
+          ],
+        },
+        then: "$restRoom",
+      },
+      // A woken window that never finished opening keeps the room it was woken into
+      {
+        case: {
+          $or: [{ $eq: ["$waitingAtMac", true] }, { $eq: ["$starting", true] }],
+        },
+        then: { $ifNull: ["$restRoom", "waitingForYou"] },
+      },
+      // The owner moved this Review or question to Idle
+      {
+        case: {
+          $and: [
+            { $in: ["$state", ["review", "waitingForYou"]] },
+            marksRoom("$reviewSeenAt"),
+          ],
+        },
+        then: "idle",
+      },
+      // A Review, or an Idle the owner moved to Review
+      {
+        case: {
+          $or: [
+            { $eq: ["$state", "review"] },
+            {
+              $and: [{ $eq: ["$state", "idle"] }, marksRoom("$reviewRaisedAt")],
+            },
+          ],
+        },
+        then: "review",
+      },
+      // A question, or work cut off mid-way, waits for the owner
+      {
+        case: {
+          $in: [
+            "$state",
+            ["waitingForYou", "working", "thinking", "needsPermission"],
+          ],
+        },
+        then: "waitingForYou",
+      },
+    ],
+    default: "idle",
+  },
+};
+
 /**
  * Writes session snapshots with a per-session throttle (leading write, then at most one per
  * `flushMs`, never a restarting debounce) and a per-agent ops cap, batched into `bulkWrite`.
@@ -367,7 +433,7 @@ function failedIndexes(
  * Builds the upsert for one session snapshot.
  * @param doc - The snapshot.
  * @param steps - Finished steps to add to the session's recent steps.
- * @returns A plain update, or an aggregation-pipeline update when steps ride along so each step id is stored once.
+ * @returns A plain update, or an aggregation-pipeline update when steps ride along (so each step id is stored once) or the conversation closes (so its room is read from the stored row).
  */
 function toUpdate(doc: SessionDoc, steps: StepDoc[]): AnyBulkWriteOperation {
   const { machineId, sessionId, startedAt, endedAt, ...rest } = doc;
@@ -399,7 +465,9 @@ function toUpdate(doc: SessionDoc, steps: StepDoc[]): AnyBulkWriteOperation {
     ...(doc.waitingAtMac ? [] : ["waitingAtMac"]),
     ...(doc.starting ? [] : ["starting"]),
   ];
-  if (steps.length === 0) {
+  // The room a closing conversation was shown in is read from the stored row, where the owner's moves live.
+  const closing = doc.notRunning === true || doc.state === "wentHome";
+  if (steps.length === 0 && !closing) {
     return {
       updateOne: {
         filter,
@@ -421,6 +489,36 @@ function toUpdate(doc: SessionDoc, steps: StepDoc[]): AnyBulkWriteOperation {
     id: _id.toHexString(),
     ...step,
   }));
+  const recentSteps = {
+    $slice: [
+      {
+        // Sorted by start, not arrival: parallel steps finish out of order.
+        $sortArray: {
+          input: {
+            $concatArrays: [
+              {
+                // A step already stored (a retry after a lost reply) is replaced, not repeated.
+                $filter: {
+                  input: { $ifNull: ["$recentSteps", []] },
+                  cond: {
+                    $not: {
+                      $in: [
+                        "$$this.id",
+                        { $literal: added.map((step) => step.id) },
+                      ],
+                    },
+                  },
+                },
+              },
+              { $literal: added },
+            ],
+          },
+          sortBy: { startedAt: 1, id: 1 },
+        },
+      },
+      -RECENT_STEPS,
+    ],
+  };
   return {
     updateOne: {
       filter,
@@ -438,36 +536,8 @@ function toUpdate(doc: SessionDoc, steps: StepDoc[]): AnyBulkWriteOperation {
             changedAt: "$$NOW",
             ...(endedAt ? {} : { lastSeenAt: "$$NOW" }),
             // The session keeps its five latest-started finished steps so the office poll stays one query.
-            recentSteps: {
-              $slice: [
-                {
-                  // Sorted by start, not arrival: parallel steps finish out of order.
-                  $sortArray: {
-                    input: {
-                      $concatArrays: [
-                        {
-                          // A step already stored (a retry after a lost reply) is replaced, not repeated.
-                          $filter: {
-                            input: { $ifNull: ["$recentSteps", []] },
-                            cond: {
-                              $not: {
-                                $in: [
-                                  "$$this.id",
-                                  { $literal: added.map((step) => step.id) },
-                                ],
-                              },
-                            },
-                          },
-                        },
-                        { $literal: added },
-                      ],
-                    },
-                    sortBy: { startedAt: 1, id: 1 },
-                  },
-                },
-                -RECENT_STEPS,
-              ],
-            },
+            ...(steps.length ? { recentSteps } : {}),
+            ...(closing ? { restRoom: REST_ROOM } : {}),
           },
         },
         ...(absent.length ? [{ $unset: absent }] : []),

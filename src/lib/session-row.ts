@@ -47,6 +47,7 @@ export /**
  */
 function toDto(row: SessionRow): SessionDto {
   const live = !row.endedAt;
+  // The agent's REST_ROOM in agent/writer.ts reads these same marks; change both together.
   // The mark names the Review or Waiting for you it cleared; a later one has another time and shows again.
   const cleared =
     (row.state === "review" || row.state === "waitingForYou") &&
