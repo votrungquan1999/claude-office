@@ -1,6 +1,6 @@
 import { sortByListOrder } from "./list-order";
 import type { CompanyCounts } from "./overview";
-import type { SessionDto } from "./session";
+import { isSleeping, type SessionDto } from "./session";
 
 /** The states that ask something of the owner. */
 export const NEEDS_YOU_STATES = [
@@ -51,11 +51,14 @@ interface NeedsYouInput {
 /**
  * Puts the longest wait first, so nobody old is buried under new arrivals.
  * @param rows - One company's needing employees.
- * @returns A new array: oldest `stateSince` first, then rows without one; ties keep the owner's order.
+ * @returns A new array: running rows before sleepers; within each, oldest `stateSince` first, then rows without one; ties keep the owner's order.
  */
 function sortByWait(rows: SessionDto[]): SessionDto[] {
   // A stable sort keeps the owner's order among equal waits
   return sortByListOrder(rows).sort((a, b) => {
+    // A sleeper's wait runs from when it closed, so it would bury live questions
+    const sleeping = Number(isSleeping(a)) - Number(isSleeping(b));
+    if (sleeping !== 0) return sleeping;
     if (a.stateSince === b.stateSince) return 0;
     if (a.stateSince === undefined) return 1;
     if (b.stateSince === undefined) return -1;

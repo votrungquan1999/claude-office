@@ -109,6 +109,33 @@ describe("selecting who needs the owner", () => {
       "d",
     ]);
   });
+
+  it("lists conversations still running before sleeping ones, each longest wait first", () => {
+    // Given two sleepers that closed long ago and two running conversations that asked something later
+    const since = (time: string) => ({ stateSince: `2026-11-01T0${time}Z` });
+    const result = selectNeedsYou({
+      sessions: [
+        session("a", "waitingForYou", {
+          notRunning: true,
+          ...since("2:00:00.000"),
+        }),
+        session("b", "needsPermission", { ...since("4:00:00.000") }),
+        session("c", "waitingForYou", {
+          notRunning: true,
+          ...since("1:00:00.000"),
+        }),
+        session("d", "waitingForYou", { ...since("3:00:00.000") }),
+      ],
+      companyOf: () => ({ companyKey: "m1/home", companyName: "home" }),
+      viewedCompany: "m1/home",
+      companyOrder: ["m1/home"],
+      offlineMachineIds: new Set(),
+      includeOtherCompanies: true,
+    });
+
+    // Then the running ones lead, oldest first, and the sleepers follow, oldest first
+    expect(result.own.map((r) => r.sessionId)).toEqual(["d", "b", "c", "a"]);
+  });
 });
 
 describe("companies the strip does not list", () => {
