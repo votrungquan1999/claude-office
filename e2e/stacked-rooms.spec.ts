@@ -406,6 +406,32 @@ test.describe("the stacked rooms on a phone", () => {
     await expect(wentHome).toBeFocused();
   });
 
+  test("a sleeping desk's tile shows Z where one waiting for an answer shows …", async ({
+    page,
+  }) => {
+    // Given two employees in Waiting for you, one of them asleep after its window closed
+    await seed(sessions, [
+      ["w1", "waitingForYou", "Answer the question"],
+      ["s1", "waitingForYou", "Sleeping desk"],
+    ]);
+    await sessions.updateOne(
+      { sessionId: "s1" },
+      { $set: { notRunning: true } },
+    );
+
+    // When the owner opens the office on a phone
+    await page.goto("/");
+    const room = page.getByRole("region", { name: "Waiting for you" });
+
+    // Then the sleeping one shows Z and the other …
+    await expect(
+      room.getByRole("button", { name: /Sleeping desk/ }),
+    ).toContainText("Z");
+    await expect(
+      room.getByRole("button", { name: /Answer the question/ }),
+    ).toContainText("…");
+  });
+
   for (const [label, size] of [
     ["upright", { width: 393, height: 852 }],
     ["sideways", { width: 852, height: 393 }],

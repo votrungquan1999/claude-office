@@ -120,7 +120,7 @@ test("a desk whose window closed sleeps in the Waiting for you room and counts a
   }
 });
 
-test("a sleeping desk shows a z bubble over its head instead of the dots of one waiting for an answer", async ({
+test("a sleeping desk shows a z bubble over its head and on its Needs you copy instead of the dots of one waiting for an answer", async ({
   context,
   page,
 }) => {
@@ -164,6 +164,16 @@ test("a sleeping desk shows a z bubble over its head instead of the dots of one 
         ),
       )
       .toEqual(["asks", "asleep"]);
+
+    // And its Needs you copy carries Z where the other carries the dots
+    const badgeOf = (name: string) =>
+      page
+        .getByTestId("needs-you")
+        .getByTestId("needs-row")
+        .filter({ hasText: name })
+        .getByTestId("needs-row-badge");
+    await expect(badgeOf("Light the lantern")).toHaveText("Z");
+    await expect(badgeOf("Pick a colour")).toHaveText("…");
   } finally {
     await sessions.deleteMany({});
     await client.close();

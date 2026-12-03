@@ -30,6 +30,7 @@ import type { FolderDto } from "@/shared/folders";
 import { resolveSelection } from "@/shared/overview";
 import {
   type ChangesResponse,
+  isSleeping,
   type MachineDto,
   type SessionDto,
   sessionKey,
@@ -627,6 +628,7 @@ export function OfficeView() {
         task: employeeName(session),
         ...lookOf(key),
         state: session.state,
+        ...(isSleeping(session) ? { asleep: true as const } : {}),
         offline: offlineIds.has(session.machineId),
         since: Date.parse(session.stateSince ?? session.startedAt),
       },

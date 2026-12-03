@@ -16,6 +16,8 @@ export interface StackedTile {
   palette: number;
   hueShift: number;
   state: SessionState;
+  /** A sleeper in Waiting for you: it waits to be woken, not for a reply. */
+  asleep?: true;
   offline: boolean;
   /** When the employee entered its current room, in ms. */
   since: number;
@@ -208,7 +210,7 @@ export function StackedRooms({
                             aria-hidden="true"
                             className="border-2 border-bg bg-white px-5 text-xs font-bold text-bg"
                           >
-                            {BUBBLE[tile.state]}
+                            {tile.asleep ? "Z" : BUBBLE[tile.state]}
                           </span>
                         )}
                       </span>

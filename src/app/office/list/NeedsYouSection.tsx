@@ -209,9 +209,10 @@ function NeedsYouRow({
       <span aria-hidden="true" className="relative flex shrink-0">
         <CharacterMugShot {...lookOf(key)} />
         <span
+          data-testid="needs-row-badge"
           className={`absolute -top-6 -right-6 flex size-16 items-center justify-center border border-bg-dark text-xs font-bold text-bg-dark ${look.bar}`}
         >
-          {look.badge}
+          {isSleeping(session) ? "Z" : look.badge}
         </span>
       </span>
       <button
