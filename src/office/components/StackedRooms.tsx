@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import type { SessionState } from "@/shared/session-state";
 import {
   ROOM_COLORS,
@@ -27,6 +27,8 @@ interface StackedRoomsProps {
   tiles: StackedTile[];
   selectedKey: string | null;
   onSelect: (key: string) => void;
+  /** A control shown under a tile, beside its button rather than inside it. */
+  tileAction?: (tile: StackedTile) => ReactNode;
 }
 
 const REOPENS_ON_ARRIVAL: ReadonlySet<Room> = new Set([
@@ -118,6 +120,7 @@ export function StackedRooms({
   tiles,
   selectedKey,
   onSelect,
+  tileAction,
 }: StackedRoomsProps) {
   const idBase = useId();
   const tileRefs = useRef(new Map<string, HTMLButtonElement>());
@@ -189,56 +192,61 @@ export function StackedRooms({
                   }}
                 >
                   {inRoom.map((tile) => (
-                    <button
+                    <div
                       key={tile.key}
-                      ref={(el) => {
-                        if (el) tileRefs.current.set(tile.key, el);
-                        else tileRefs.current.delete(tile.key);
-                      }}
-                      type="button"
-                      aria-label={`${tile.task}, ${name}`}
-                      aria-current={
-                        tile.key === selectedKey ? "true" : undefined
-                      }
-                      onClick={() => onSelect(tile.key)}
-                      className="flex min-h-[44px] min-w-0 flex-col items-center gap-3 border-0 bg-transparent p-0 text-inherit aria-[current=true]:outline-2 aria-[current=true]:outline-offset-2 aria-[current=true]:outline-white"
-                      style={{ opacity: tile.offline ? 0.5 : 1 }}
+                      className="flex min-w-0 flex-col items-center gap-4"
                     >
-                      <span className="flex h-16 items-end">
-                        {BUBBLE[tile.state] && (
-                          <span
-                            aria-hidden="true"
-                            className="border-2 border-bg bg-white px-5 text-xs font-bold text-bg"
-                          >
-                            {tile.asleep ? "Z" : BUBBLE[tile.state]}
-                          </span>
-                        )}
-                      </span>
-                      <span
-                        aria-hidden="true"
-                        className="h-12 w-60 border-b-[3px]"
-                        style={{
-                          background: "#c8c8d0",
-                          borderColor: "#8a5a2b",
+                      <button
+                        ref={(el) => {
+                          if (el) tileRefs.current.set(tile.key, el);
+                          else tileRefs.current.delete(tile.key);
                         }}
-                      />
-                      <CharacterMugShot
-                        palette={tile.palette}
-                        hueShift={tile.hueShift}
-                      />
-                      <span
-                        className="w-full min-w-0 bg-bg/90 px-4 py-1 text-center text-xs"
-                        style={{
-                          display: "-webkit-box",
-                          WebkitLineClamp: 2,
-                          WebkitBoxOrient: "vertical",
-                          overflow: "hidden",
-                          overflowWrap: "anywhere",
-                        }}
+                        type="button"
+                        aria-label={`${tile.task}, ${name}`}
+                        aria-current={
+                          tile.key === selectedKey ? "true" : undefined
+                        }
+                        onClick={() => onSelect(tile.key)}
+                        className="flex min-h-[44px] min-w-0 flex-col items-center gap-3 border-0 bg-transparent p-0 text-inherit aria-[current=true]:outline-2 aria-[current=true]:outline-offset-2 aria-[current=true]:outline-white"
+                        style={{ opacity: tile.offline ? 0.5 : 1 }}
                       >
-                        {tile.task}
-                      </span>
-                    </button>
+                        <span className="flex h-16 items-end">
+                          {BUBBLE[tile.state] && (
+                            <span
+                              aria-hidden="true"
+                              className="border-2 border-bg bg-white px-5 text-xs font-bold text-bg"
+                            >
+                              {tile.asleep ? "Z" : BUBBLE[tile.state]}
+                            </span>
+                          )}
+                        </span>
+                        <span
+                          aria-hidden="true"
+                          className="h-12 w-60 border-b-[3px]"
+                          style={{
+                            background: "#c8c8d0",
+                            borderColor: "#8a5a2b",
+                          }}
+                        />
+                        <CharacterMugShot
+                          palette={tile.palette}
+                          hueShift={tile.hueShift}
+                        />
+                        <span
+                          className="w-full min-w-0 bg-bg/90 px-4 py-1 text-center text-xs"
+                          style={{
+                            display: "-webkit-box",
+                            WebkitLineClamp: 2,
+                            WebkitBoxOrient: "vertical",
+                            overflow: "hidden",
+                            overflowWrap: "anywhere",
+                          }}
+                        >
+                          {tile.task}
+                        </span>
+                      </button>
+                      {tileAction?.(tile)}
+                    </div>
                   ))}
                 </div>
               )

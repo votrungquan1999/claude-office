@@ -4,8 +4,10 @@ import { type Collection, MongoClient } from "mongodb";
 import { E2E_DB, E2E_MONGO_URI_FILE } from "./constants";
 import {
   bottomOf,
+  clearCommands,
   keepOneCompany,
   overlaps,
+  readCommands,
   seedOnlineMachine,
   showRooms,
   signInAsOwner,
@@ -430,6 +432,42 @@ test.describe("the stacked rooms on a phone", () => {
     await expect(
       room.getByRole("button", { name: /Answer the question/ }),
     ).toContainText("…");
+  });
+
+  test("a sleeping desk's tile has a Wake beside it that sends one wake order without opening its details", async ({
+    page,
+  }) => {
+    // Given a sleeper and an employee waiting for the owner's answer
+    await seed(sessions, [
+      ["w1", "waitingForYou", "Answer the question"],
+      ["s1", "waitingForYou", "Sleeping desk"],
+    ]);
+    await sessions.updateOne(
+      { sessionId: "s1" },
+      { $set: { notRunning: true, hadPrompt: true } },
+    );
+    await clearCommands();
+
+    // When the owner opens the office on a phone
+    await page.goto("/");
+    const room = page.getByRole("region", { name: "Waiting for you" });
+    await expect(
+      room.getByRole("button", { name: /Sleeping desk/ }),
+    ).toBeVisible();
+
+    // Then only the sleeper has a Wake
+    await expect(room.getByRole("button", { name: "Wake" })).toHaveCount(1);
+
+    // When the owner taps it
+    await room.getByRole("button", { name: "Wake" }).tap();
+
+    // Then one wake order goes out for the sleeper and no details sheet opens
+    await expect.poll(async () => (await readCommands()).length).toBe(1);
+    expect((await readCommands())[0]).toMatchObject({
+      kind: "wake",
+      sessionId: "s1",
+    });
+    await expect(page.getByTestId("details-panel")).toHaveCount(0);
   });
 
   for (const [label, size] of [

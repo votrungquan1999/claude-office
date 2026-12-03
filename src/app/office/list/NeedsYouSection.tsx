@@ -6,6 +6,7 @@ import { employeeName } from "@/shared/employee-name";
 import type { NeedsYou } from "@/shared/needs-you";
 import { isSleeping, type SessionDto, sessionKey } from "@/shared/session";
 import { formatElapsed } from "../elapsed";
+import { QuickWakeButton } from "../QuickWake";
 import { useNow } from "../useNow";
 
 /** Rows of one group shown before "and N more". */
@@ -237,6 +238,11 @@ function NeedsYouRow({
           )}
         </span>
       </button>
+      <QuickWakeButton
+        sessionKey={key}
+        asleep={isSleeping(session)}
+        phone={phone}
+      />
       {/* A sleeping desk waits to be woken or dismissed, not read */}
       {(session.state === "review" ||
         (session.state === "waitingForYou" && !isSleeping(session))) && (

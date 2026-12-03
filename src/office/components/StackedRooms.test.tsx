@@ -136,7 +136,7 @@ describe("the stacked rooms", () => {
       within(screen.getByRole("region", { name: "Working" })).getAllByRole(
         "button",
         { name: /, Working$/ },
-      )[0].parentElement?.id,
+      )[0].closest("[id]")?.id,
     );
 
     // When the owner taps the Working header

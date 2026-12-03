@@ -7,6 +7,7 @@ import { employeeName } from "@/shared/employee-name";
 import type { EmployeeMatch } from "@/shared/employee-search";
 import { isSleeping, type SessionDto, sessionKey } from "@/shared/session";
 import { formatElapsed } from "../elapsed";
+import { QuickWakeButton } from "../QuickWake";
 import { type BandKey, bandOf, contextLineOf } from "../rowText";
 import { useNow } from "../useNow";
 import { MatchWhy } from "./MatchWhy";
@@ -239,6 +240,11 @@ export function ListRow({
         </span>
         {why && <MatchWhy match={why} />}
       </button>
+      <QuickWakeButton
+        sessionKey={key}
+        asleep={isSleeping(session)}
+        phone={phone}
+      />
       {/* A sleeping desk waits to be woken or dismissed, not read */}
       {(session.state === "review" ||
         (session.state === "waitingForYou" && !isSleeping(session))) && (

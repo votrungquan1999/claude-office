@@ -74,6 +74,7 @@ import {
   settleOverrides,
 } from "./officeStore";
 import { PhoneOffice } from "./PhoneOffice";
+import { QuickWakeButton, QuickWakeProvider } from "./QuickWake";
 import { RoomSigns } from "./RoomSigns";
 import { settleReviewMoves } from "./reviewSeen";
 import { useDeviceSettings } from "./settings/deviceSettings";
@@ -691,13 +692,12 @@ export function OfficeView() {
     ? (sessions.get(selectedKey) ??
       (pastPick && sessionKey(pastPick) === selectedKey ? pastPick : null))
     : null;
-  const wakeSelected = async () => {
-    if (!selectedSession) return;
-    const key = sessionKey(selectedSession);
+  const wakeSession = async (session: SessionDto) => {
+    const key = sessionKey(session);
     setWakes((current) => new Map(current).set(key, { sending: true }));
     const result = await postWake({
-      machineId: selectedSession.machineId,
-      sessionId: selectedSession.sessionId,
+      machineId: session.machineId,
+      sessionId: session.sessionId,
     });
     setWakes((current) =>
       new Map(current).set(
@@ -844,279 +844,311 @@ export function OfficeView() {
     },
   };
 
+  // Rows and phone tiles wake a sleeper by the card's rules, sharing its wake state
+  const quickWake = {
+    stateOf: (key: string) => ({
+      block: macBlock(
+        machines.find(
+          (machine) => machine.machineId === sessions.get(key)?.machineId,
+        ),
+        serverNowIso,
+      ),
+      wake: wakes.get(key),
+    }),
+    onWake: (key: string) => {
+      const session = sessions.get(key);
+      if (session) void wakeSession(session);
+    },
+  };
+
   return (
-    <div className="flex h-full w-full flex-col">
-      <CompanyStrip
-        macs={overview.macs}
-        selectedKey={companyKey}
-        onSelect={selectCompany}
-        onOpenDrawer={toggleDrawer}
-        drawerButtonRef={drawerButtonRef}
-        {...settings.stripProps}
-        collapsedMacs={collapsedMacs}
-        onToggleMac={toggleMac}
-        onRename={(machineId, path, name) =>
-          void renameCompany(machineId, path, name)
-        }
-        renamable={hasMouse}
-        phone={isPhone}
-      />
-      <div className="flex min-h-0 w-full flex-1">
-        <div
-          ref={containerRef}
-          className="relative h-full min-w-0 flex-1 overflow-hidden"
-        >
-          {isPhone ? (
-            <PhoneOffice
-              topRow={{
-                tagFilter: {
-                  view: tagFilterView,
-                  onSelect: selectTag,
-                  covered: rightPanel !== null || selectedSession !== null,
-                },
-                status: {
-                  lastUpdatedAt,
-                  connectionLost,
-                  now: now.getTime(),
-                },
-              }}
-              view={phoneView}
-              answered={lastUpdatedAt !== null}
-              loaded={loaded}
-              list={{
-                ...sharedList,
-                onSelect: openDetails,
-                onSelectEarlier: showEmployee,
-                seenKeys: seen.seenKeys,
-                companyName: viewedCompany?.name ?? "",
-                search: {
-                  ...searchPool,
-                  departures,
-                  dayStart: dayStartOf(now).toISOString(),
-                },
-              }}
-              rooms={{ tiles, selectedKey, onSelect: openDetails }}
-              bar={{
-                shown:
-                  !drawerOpen &&
-                  !settings.open &&
-                  !wentHomeOpen &&
-                  !selectedSession,
-                wentHomeCount: departures.length,
-                onWentHome: openWentHome,
-                wentHomeRef: phoneWentHomeRef,
-                onHire: () => setHireOpen(true),
-              }}
-            />
-          ) : (
-            <>
-              <OfficeCanvas
-                officeState={officeState}
-                onClick={(id) =>
-                  selectEmployee(sceneSync.sessionKeyOf(id) ?? null, "office")
-                }
-                zoom={zoom}
-                onZoomChange={(next) => {
-                  userZoomed.current = true;
-                  setZoom(next);
+    <QuickWakeProvider value={quickWake}>
+      <div className="flex h-full w-full flex-col">
+        <CompanyStrip
+          macs={overview.macs}
+          selectedKey={companyKey}
+          onSelect={selectCompany}
+          onOpenDrawer={toggleDrawer}
+          drawerButtonRef={drawerButtonRef}
+          {...settings.stripProps}
+          collapsedMacs={collapsedMacs}
+          onToggleMac={toggleMac}
+          onRename={(machineId, path, name) =>
+            void renameCompany(machineId, path, name)
+          }
+          renamable={hasMouse}
+          phone={isPhone}
+        />
+        <div className="flex min-h-0 w-full flex-1">
+          <div
+            ref={containerRef}
+            className="relative h-full min-w-0 flex-1 overflow-hidden"
+          >
+            {isPhone ? (
+              <PhoneOffice
+                topRow={{
+                  tagFilter: {
+                    view: tagFilterView,
+                    onSelect: selectTag,
+                    covered: rightPanel !== null || selectedSession !== null,
+                  },
+                  status: {
+                    lastUpdatedAt,
+                    connectionLost,
+                    now: now.getTime(),
+                  },
                 }}
-                panRef={panRef}
-                showAreas={false}
+                view={phoneView}
+                answered={lastUpdatedAt !== null}
+                loaded={loaded}
+                list={{
+                  ...sharedList,
+                  onSelect: openDetails,
+                  onSelectEarlier: showEmployee,
+                  seenKeys: seen.seenKeys,
+                  companyName: viewedCompany?.name ?? "",
+                  search: {
+                    ...searchPool,
+                    departures,
+                    dayStart: dayStartOf(now).toISOString(),
+                  },
+                }}
+                rooms={{
+                  tiles,
+                  selectedKey,
+                  onSelect: openDetails,
+                  tileAction: (tile) => (
+                    <QuickWakeButton
+                      sessionKey={tile.key}
+                      asleep={tile.asleep === true}
+                      phone
+                    />
+                  ),
+                }}
+                bar={{
+                  shown:
+                    !drawerOpen &&
+                    !settings.open &&
+                    !wentHomeOpen &&
+                    !selectedSession,
+                  wentHomeCount: departures.length,
+                  onWentHome: openWentHome,
+                  wentHomeRef: phoneWentHomeRef,
+                  onHire: () => setHireOpen(true),
+                }}
               />
-              {loaded && (
-                <>
-                  <RoomSigns
-                    officeState={officeState}
-                    containerRef={containerRef}
-                    zoom={zoom}
-                    panRef={panRef}
-                    roomCounts={() => sceneSync.roomCounts()}
-                  />
-                  <ToolOverlay
-                    officeState={officeState}
-                    agents={agentIds}
-                    activity={activity}
-                    containerRef={containerRef}
-                    zoom={zoom}
-                    panRef={panRef}
-                  />
-                </>
-              )}
-            </>
-          )}
-          {/* Above the details card (z-60) so the pill stays pressable while a card is open. */}
-          {!isPhone && (
-            <div className="absolute top-2 left-2 z-[65]">
-              <TagFilter
-                view={tagFilterView}
-                onSelect={selectTag}
-                sheet={isMobile}
-                covered={rightPanel !== null || selectedSession !== null}
-              />
-            </div>
-          )}
-          {!isPhone && (
-            <ConnectionStatus
-              lastUpdatedAt={lastUpdatedAt}
-              connectionLost={connectionLost}
-              now={now.getTime()}
-              besideDrawer={drawerOpen && !isMobile}
-            />
-          )}
-          {/* Over the office below the bar, so it takes no layout height; the drawer shows its own copy in the row. */}
-          {renameError && !drawerOpen && (
-            <p
-              role="alert"
-              data-testid="rename-error"
-              className="absolute top-2 left-1/2 z-[66] -translate-x-1/2 border-2 border-warning bg-bg px-10 py-6 text-xs font-bold text-warning"
-            >
-              {renameError.message}
-            </p>
-          )}
-          {drawerOpen && (
-            <CompanyDrawer
-              overview={overview}
-              selectedKey={companyKey}
-              sheet={isMobile}
-              onSelect={(key) => {
-                selectCompany(key);
-                closeDrawer();
-              }}
-              error={switchError}
-              renameError={renameError}
-              onSetCompanyMode={(machineId, path, mode) =>
-                void setCompanyMode(machineId, path, mode)
-              }
-              onRename={(machineId, path, name) =>
-                void renameCompany(machineId, path, name)
-              }
-              onClose={closeDrawer}
-            />
-          )}
-          {settings.open && (
-            <SettingsSheet
-              phone={isPhone}
-              machines={machines}
-              serverNow={serverNowIso}
-              restarts={agentRestarts}
-              onClose={settings.close}
-            />
-          )}
-          {/* Not on a phone (the bottom bar has its own Hire); hidden while a right panel or a details sheet is open, so it never sits over or beside them. */}
-          {!isPhone &&
-            !drawerOpen &&
-            !(isMobile && selectedSession) &&
-            hireButton}
-          {hireOpen && (
-            <HireDialog
-              macs={hireMacs}
-              folders={folders}
-              initialMachineId={viewedCompany?.machineId ?? null}
-              initialFolder={viewedCompany?.path ?? null}
-              onClose={() => setHireOpen(false)}
-            />
-          )}
-          {wentHomeOpen && (
-            <WentHomeDrawer
-              companyName={viewedCompany?.name ?? ""}
-              rows={wentHomeRows}
-              detailsOpen={cardOverWentHome && selectedKey !== null}
-              onSelect={openDetails}
-              onCloseDetails={closeDetails}
-              onClose={closeWentHome}
-            />
-          )}
-          <DetailsPanel
-            raised={wentHomeOpen}
-            session={selectedSession}
-            serverOffsetMs={serverOffsetMs}
-            project={
-              selectedSession
-                ? overview.tree.companyOf(selectedSession)?.project
-                : undefined
-            }
-            tagLabels={tagFilterView.labels}
-            offlineMachineIds={offlineIds}
-            folders={folders}
-            macBlock={
-              selectedSession
-                ? macBlock(
-                    machines.find(
-                      (machine) =>
-                        machine.machineId === selectedSession.machineId,
-                    ),
-                    serverNowIso,
-                  )
-                : undefined
-            }
-            wake={selectedKey ? wakes.get(selectedKey) : undefined}
-            onWake={() => void wakeSelected()}
-            dismissClosesWindow={dismissClosesWindow(
-              machines.find(
-                (machine) => machine.machineId === selectedSession?.machineId,
-              )?.agentVersion,
+            ) : (
+              <>
+                <OfficeCanvas
+                  officeState={officeState}
+                  onClick={(id) =>
+                    selectEmployee(sceneSync.sessionKeyOf(id) ?? null, "office")
+                  }
+                  zoom={zoom}
+                  onZoomChange={(next) => {
+                    userZoomed.current = true;
+                    setZoom(next);
+                  }}
+                  panRef={panRef}
+                  showAreas={false}
+                />
+                {loaded && (
+                  <>
+                    <RoomSigns
+                      officeState={officeState}
+                      containerRef={containerRef}
+                      zoom={zoom}
+                      panRef={panRef}
+                      roomCounts={() => sceneSync.roomCounts()}
+                    />
+                    <ToolOverlay
+                      officeState={officeState}
+                      agents={agentIds}
+                      activity={activity}
+                      containerRef={containerRef}
+                      zoom={zoom}
+                      panRef={panRef}
+                    />
+                  </>
+                )}
+              </>
             )}
-            dismiss={selectedKey ? dismisses.get(selectedKey) : undefined}
-            onDismiss={(endRunning) => void dismissSelected(endRunning)}
-            onRename={(name) =>
-              selectedKey
-                ? renameEmployee(selectedKey, name)
-                : Promise.resolve(false)
-            }
-            onMoveToIdle={() =>
-              selectedKey ? moveToIdle(selectedKey) : undefined
-            }
-            moveToIdleError={
-              selectedKey &&
-              refused.to === "idle" &&
-              refused.keys.has(selectedKey)
-                ? "Could not move to Idle. Try again."
-                : undefined
-            }
-            onMoveToReview={() =>
-              selectedKey ? moveIdleToReview(selectedKey) : undefined
-            }
-            moveToReviewError={
-              selectedKey &&
-              refused.to === "review" &&
-              refused.keys.has(selectedKey)
-                ? "Could not move to Review. Try again."
-                : undefined
-            }
-            place={selectedPlace ?? undefined}
-            placeError={placeError}
-            onMoveToTop={() =>
-              selectedKey && void moveToEnd(selectedKey, "top")
-            }
-            onMoveToBottom={() =>
-              selectedKey && void moveToEnd(selectedKey, "bottom")
-            }
-            sheet={isMobile}
-            onClose={closeDetails}
-          />
+            {/* Above the details card (z-60) so the pill stays pressable while a card is open. */}
+            {!isPhone && (
+              <div className="absolute top-2 left-2 z-[65]">
+                <TagFilter
+                  view={tagFilterView}
+                  onSelect={selectTag}
+                  sheet={isMobile}
+                  covered={rightPanel !== null || selectedSession !== null}
+                />
+              </div>
+            )}
+            {!isPhone && (
+              <ConnectionStatus
+                lastUpdatedAt={lastUpdatedAt}
+                connectionLost={connectionLost}
+                now={now.getTime()}
+                besideDrawer={drawerOpen && !isMobile}
+              />
+            )}
+            {/* Over the office below the bar, so it takes no layout height; the drawer shows its own copy in the row. */}
+            {renameError && !drawerOpen && (
+              <p
+                role="alert"
+                data-testid="rename-error"
+                className="absolute top-2 left-1/2 z-[66] -translate-x-1/2 border-2 border-warning bg-bg px-10 py-6 text-xs font-bold text-warning"
+              >
+                {renameError.message}
+              </p>
+            )}
+            {drawerOpen && (
+              <CompanyDrawer
+                overview={overview}
+                selectedKey={companyKey}
+                sheet={isMobile}
+                onSelect={(key) => {
+                  selectCompany(key);
+                  closeDrawer();
+                }}
+                error={switchError}
+                renameError={renameError}
+                onSetCompanyMode={(machineId, path, mode) =>
+                  void setCompanyMode(machineId, path, mode)
+                }
+                onRename={(machineId, path, name) =>
+                  void renameCompany(machineId, path, name)
+                }
+                onClose={closeDrawer}
+              />
+            )}
+            {settings.open && (
+              <SettingsSheet
+                phone={isPhone}
+                machines={machines}
+                serverNow={serverNowIso}
+                restarts={agentRestarts}
+                onClose={settings.close}
+              />
+            )}
+            {/* Not on a phone (the bottom bar has its own Hire); hidden while a right panel or a details sheet is open, so it never sits over or beside them. */}
+            {!isPhone &&
+              !drawerOpen &&
+              !(isMobile && selectedSession) &&
+              hireButton}
+            {hireOpen && (
+              <HireDialog
+                macs={hireMacs}
+                folders={folders}
+                initialMachineId={viewedCompany?.machineId ?? null}
+                initialFolder={viewedCompany?.path ?? null}
+                onClose={() => setHireOpen(false)}
+              />
+            )}
+            {wentHomeOpen && (
+              <WentHomeDrawer
+                companyName={viewedCompany?.name ?? ""}
+                rows={wentHomeRows}
+                detailsOpen={cardOverWentHome && selectedKey !== null}
+                onSelect={openDetails}
+                onCloseDetails={closeDetails}
+                onClose={closeWentHome}
+              />
+            )}
+            <DetailsPanel
+              raised={wentHomeOpen}
+              session={selectedSession}
+              serverOffsetMs={serverOffsetMs}
+              project={
+                selectedSession
+                  ? overview.tree.companyOf(selectedSession)?.project
+                  : undefined
+              }
+              tagLabels={tagFilterView.labels}
+              offlineMachineIds={offlineIds}
+              folders={folders}
+              macBlock={
+                selectedSession
+                  ? macBlock(
+                      machines.find(
+                        (machine) =>
+                          machine.machineId === selectedSession.machineId,
+                      ),
+                      serverNowIso,
+                    )
+                  : undefined
+              }
+              wake={selectedKey ? wakes.get(selectedKey) : undefined}
+              onWake={() =>
+                selectedSession && void wakeSession(selectedSession)
+              }
+              dismissClosesWindow={dismissClosesWindow(
+                machines.find(
+                  (machine) => machine.machineId === selectedSession?.machineId,
+                )?.agentVersion,
+              )}
+              dismiss={selectedKey ? dismisses.get(selectedKey) : undefined}
+              onDismiss={(endRunning) => void dismissSelected(endRunning)}
+              onRename={(name) =>
+                selectedKey
+                  ? renameEmployee(selectedKey, name)
+                  : Promise.resolve(false)
+              }
+              onMoveToIdle={() =>
+                selectedKey ? moveToIdle(selectedKey) : undefined
+              }
+              moveToIdleError={
+                selectedKey &&
+                refused.to === "idle" &&
+                refused.keys.has(selectedKey)
+                  ? "Could not move to Idle. Try again."
+                  : undefined
+              }
+              onMoveToReview={() =>
+                selectedKey ? moveIdleToReview(selectedKey) : undefined
+              }
+              moveToReviewError={
+                selectedKey &&
+                refused.to === "review" &&
+                refused.keys.has(selectedKey)
+                  ? "Could not move to Review. Try again."
+                  : undefined
+              }
+              place={selectedPlace ?? undefined}
+              placeError={placeError}
+              onMoveToTop={() =>
+                selectedKey && void moveToEnd(selectedKey, "top")
+              }
+              onMoveToBottom={() =>
+                selectedKey && void moveToEnd(selectedKey, "bottom")
+              }
+              sheet={isMobile}
+              onClose={closeDetails}
+            />
+          </div>
+          {!isPhone && (
+            <ListPanel
+              {...sharedList}
+              companyName={viewedCompany?.name ?? ""}
+              seenKeys={seen.seenKeys}
+              reveal={reveal}
+              onSearch={palette.openPalette}
+              touch={!hasMouse}
+              onRename={renameEmployee}
+            />
+          )}
         </div>
-        {!isPhone && (
-          <ListPanel
-            {...sharedList}
-            companyName={viewedCompany?.name ?? ""}
-            seenKeys={seen.seenKeys}
-            reveal={reveal}
-            onSearch={palette.openPalette}
-            touch={!hasMouse}
-            onRename={renameEmployee}
+        {palette.open && (
+          <SearchPalette
+            sessions={searchableSessions([...sessions.values()], now)}
+            dayStart={dayStartOf(now).toISOString()}
+            companyNameOf={(s) => overview.tree.companyOf(s)?.companyName ?? ""}
+            offlineMachineIds={offlineIds}
+            onShow={showEmployee}
+            onClose={palette.closePalette}
           />
         )}
       </div>
-      {palette.open && (
-        <SearchPalette
-          sessions={searchableSessions([...sessions.values()], now)}
-          dayStart={dayStartOf(now).toISOString()}
-          companyNameOf={(s) => overview.tree.companyOf(s)?.companyName ?? ""}
-          offlineMachineIds={offlineIds}
-          onShow={showEmployee}
-          onClose={palette.closePalette}
-        />
-      )}
-    </div>
+    </QuickWakeProvider>
   );
 }
