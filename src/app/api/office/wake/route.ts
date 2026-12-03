@@ -3,25 +3,12 @@ import { getDb } from "@/db/mongo";
 import { insertOrder } from "@/lib/insert-order";
 import { refuseUnlessMacOnline } from "@/lib/require-online-mac";
 import { requireOwner } from "@/lib/require-owner";
+import { checkWake } from "@/lib/wake-check";
 import {
-  type CommandDocument,
   CommandKind,
-  CommandStatus,
-  NOT_SENT_AFTER_MS,
   type OrderResponse,
   wakeRequestSchema,
 } from "@/shared/commands";
-
-interface SessionRow {
-  machineId: string;
-  sessionId: string;
-  state: string;
-  cwd: string;
-  startCwd?: string;
-  notRunning?: true;
-  waitingAtMac?: true;
-  starting?: true;
-}
 
 /**
  * The owner wakes an employee that went home or is not running: an order for its Mac's agent to resume the conversation.
@@ -42,49 +29,15 @@ export async function POST(request: NextRequest) {
   const refusal = await refuseUnlessMacOnline(machineId);
   if (refusal) return refusal;
   const db = await getDb();
-  const row = await db
-    .collection<SessionRow>("sessions")
-    .findOne({ machineId, sessionId });
-  // The agent's own check is the real gate; this one keeps orders off sessions that plainly run.
-  const wakeable =
-    row &&
-    !row.waitingAtMac &&
-    !row.starting &&
-    (row.state === "wentHome" || row.notRunning === true);
-  if (!wakeable) {
-    return Response.json(
-      { error: "that employee cannot be woken" },
-      { status: 400 },
-    );
-  }
-  const orders = db.collection<CommandDocument>("commands");
-  // A pending order older than the pickup window never runs, so it no longer blocks a new wake.
-  const onItsWay = await orders.countDocuments({
-    machineId,
-    sessionId,
-    kind: CommandKind.Wake,
-    $or: [
-      { status: CommandStatus.Claimed },
-      {
-        status: CommandStatus.Pending,
-        $expr: {
-          $gte: ["$createdAt", { $subtract: ["$$NOW", NOT_SENT_AFTER_MS] }],
-        },
-      },
-    ],
-  });
-  if (onItsWay > 0) {
-    return Response.json(
-      { error: "a wake for this employee is already on its way" },
-      { status: 409 },
-    );
+  const check = await checkWake(db, machineId, sessionId);
+  if ("error" in check) {
+    return Response.json({ error: check.error }, { status: check.status });
   }
   const orderId = await insertOrder(db, {
     machineId,
     kind: CommandKind.Wake,
     sessionId,
-    // `--resume` finds the transcript under the folder the session started in.
-    folder: row.startCwd ?? row.cwd,
+    folder: check.folder,
   });
   const answer: OrderResponse = { orderId, sessionId };
   return Response.json(answer);

@@ -153,3 +153,188 @@ test("a sleeper's Wake is off on a Mac whose agent is out of date, and sends not
   ).toBeDisabled();
   expect(await readCommands()).toEqual([]);
 });
+
+test("Wake all in the Needs you header wakes the viewed company's sleepers with one request, and is absent when none sleeps", async ({
+  context,
+  page,
+}) => {
+  // Given a second sleeper on the Up Mac
+  await withE2eDb((db) =>
+    db.collection("sessions").insertOne({
+      sessionId: "s-second",
+      machineId: "m-up",
+      machineName: "Up Mac",
+      cwd: "/work/up",
+      startCwd: "/work/up",
+      deskName: "Second asleep",
+      state: "waitingForYou",
+      notRunning: true,
+      hadPrompt: true,
+      startedAt: new Date(),
+      changedAt: new Date(),
+    }),
+  );
+  const wakeAllRequests: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().includes("/api/office/wake")) {
+      wakeAllRequests.push(request.url());
+    }
+  });
+  await signInAsOwner(context);
+  await page.goto("/");
+  await page.locator('[data-company-name="up"]').click();
+  await waitForEmployees(page, 3);
+  const wakeAll = page
+    .getByTestId("needs-you")
+    .getByRole("button", { name: "Wake all (2)" });
+
+  // When the owner presses Wake all
+  await wakeAll.click();
+
+  // Then one request carried both sleepers and an order went out for each
+  await expect.poll(async () => (await readCommands()).length).toBe(2);
+  expect(wakeAllRequests).toHaveLength(1);
+  expect(wakeAllRequests[0]).toContain("/api/office/wake-all");
+  expect(
+    (await readCommands()).map((order) => order.sessionId as string).sort(),
+  ).toEqual(["s-m-up", "s-second"]);
+
+  // When the sleepers are awake again
+  await withE2eDb((db) =>
+    db
+      .collection("sessions")
+      .updateMany(
+        { machineId: "m-up" },
+        { $unset: { notRunning: "" }, $set: { changedAt: new Date() } },
+      ),
+  );
+
+  // Then Wake all is gone
+  await expect(
+    page.getByTestId("needs-you").getByRole("button", { name: /Wake all/ }),
+  ).toHaveCount(0);
+});
+
+test("Wake all leaves out sleepers whose wake is on its way, so a second press cannot send them again", async ({
+  context,
+  page,
+}) => {
+  // Given a second sleeper on the Up Mac
+  await withE2eDb((db) =>
+    db.collection("sessions").insertOne({
+      sessionId: "s-second",
+      machineId: "m-up",
+      machineName: "Up Mac",
+      cwd: "/work/up",
+      startCwd: "/work/up",
+      deskName: "Second asleep",
+      state: "waitingForYou",
+      notRunning: true,
+      hadPrompt: true,
+      startedAt: new Date(),
+      changedAt: new Date(),
+    }),
+  );
+  await signInAsOwner(context);
+  await page.goto("/");
+  await page.locator('[data-company-name="up"]').click();
+  await waitForEmployees(page, 3);
+  const needsYou = page.getByTestId("needs-you");
+
+  // When the owner presses Wake all and both orders wait for the Mac to pick them up
+  await needsYou.getByRole("button", { name: "Wake all (2)" }).click();
+  await expect.poll(async () => (await readCommands()).length).toBe(2);
+
+  // Then Wake all is gone while both sleepers still show asleep
+  await expect(needsYou.getByRole("button", { name: /Wake all/ })).toHaveCount(
+    0,
+  );
+  await expect(
+    needsYou.getByTestId("needs-row").filter({ hasText: "Second asleep" }),
+  ).toBeVisible();
+  expect(await readCommands()).toHaveLength(2);
+});
+
+test("a Wake all refusal shows on the card of the sleeper it names, and the other card follows its own order", async ({
+  context,
+  page,
+}) => {
+  // Given a second sleeper whose wake another device already sent
+  await withE2eDb(async (db) => {
+    await db.collection("sessions").insertOne({
+      sessionId: "s-second",
+      machineId: "m-up",
+      machineName: "Up Mac",
+      cwd: "/work/up",
+      startCwd: "/work/up",
+      deskName: "Second asleep",
+      state: "waitingForYou",
+      notRunning: true,
+      hadPrompt: true,
+      startedAt: new Date(),
+      changedAt: new Date(),
+    });
+    await db.collection("commands").insertOne({
+      _id: "earlier-wake" as never,
+      machineId: "m-up",
+      kind: "wake",
+      status: "pending",
+      sessionId: "s-second",
+      folder: "/work/up",
+      createdAt: new Date(),
+      expireAt: new Date(Date.now() + 86_400_000),
+    });
+  });
+  await signInAsOwner(context);
+  await page.goto("/");
+  await page.locator('[data-company-name="up"]').click();
+  await waitForEmployees(page, 3);
+
+  // When the owner presses Wake all for both
+  await page
+    .getByTestId("needs-you")
+    .getByRole("button", { name: "Wake all (2)" })
+    .click();
+  await expect.poll(async () => (await readCommands()).length).toBe(2);
+
+  // Then the refused sleeper's card says why, and the other card shows its wake on its way
+  const rowOf = (name: string) =>
+    page
+      .getByTestId("list-everyone")
+      .getByTestId("list-row")
+      .filter({ hasText: name })
+      .getByRole("button")
+      .first();
+  const outcome = page.getByTestId("details-panel").getByTestId("wake-outcome");
+  await rowOf("Second asleep").click();
+  await expect(outcome).toHaveText("That employee is already being woken.");
+  await rowOf("Asleep on Up Mac").click();
+  await expect(outcome).toHaveText("Waking…");
+});
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 393, height: 852 }, hasTouch: true });
+
+  test("the phone list's Needs you header offers Wake all, which sends one order per sleeper", async ({
+    context,
+    page,
+  }) => {
+    // Given the owner on a phone looking at the Up Mac's company in the list
+    await signInAsOwner(context);
+    await page.goto("/");
+    await page.locator('[data-company-name="up"]').tap();
+
+    // When the owner taps Wake all in Needs you
+    await page
+      .getByTestId("needs-you")
+      .getByRole("button", { name: "Wake all (1)" })
+      .tap();
+
+    // Then one wake order goes out for the sleeper
+    await expect.poll(async () => (await readCommands()).length).toBe(1);
+    expect((await readCommands())[0]).toMatchObject({
+      kind: "wake",
+      sessionId: "s-m-up",
+    });
+  });
+});

@@ -22,6 +22,18 @@ const REFUSALS: Record<MacBlock, string> = {
 export async function refuseUnlessMacOnline(
   machineId: string,
 ): Promise<Response | undefined> {
+  const reason = await macRefusal(machineId);
+  return reason ? Response.json({ error: reason }, { status: 409 }) : undefined;
+}
+
+/**
+ * Why a Mac cannot take orders, in the words the owner reads.
+ * @param machineId - The Mac.
+ * @returns The reason, or undefined when the Mac can take orders.
+ */
+export async function macRefusal(
+  machineId: string,
+): Promise<string | undefined> {
   const row = await (await getDb())
     .collection<MachineRow>("machines")
     .findOne({ machineId });
@@ -34,6 +46,5 @@ export async function refuseUnlessMacOnline(
       }
     : undefined;
   const block = macBlock(machine, new Date().toISOString());
-  if (!block) return undefined;
-  return Response.json({ error: REFUSALS[block] }, { status: 409 });
+  return block ? REFUSALS[block] : undefined;
 }

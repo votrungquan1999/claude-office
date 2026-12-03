@@ -83,8 +83,9 @@ import { useAgentRestarts } from "./settings/useAgentRestarts";
 import { useSettingsPanel } from "./settings/useSettingsPanel";
 import { TagFilter } from "./TagFilter";
 import { useOfficeChanges } from "./useOfficeChanges";
+import { useOrderPhases } from "./useOrderStatus";
 import { WentHomeDrawer } from "./WentHomeDrawer";
-import { postWake } from "./wake";
+import { postWake, postWakeAll, wakeRefusalText } from "./wake";
 
 const COMPANY_STORAGE_KEY = "claude-office.company";
 
@@ -182,6 +183,10 @@ export function OfficeView() {
   };
   // Wake orders by session, so selecting another employee and back shows the same pending order and outcome.
   const [wakes, setWakes] = useState<Map<string, OrderClickState>>(new Map());
+  // One poll per wake order for every row, tile and Wake all, instead of one per button
+  const wakePhases = useOrderPhases(
+    [...wakes.values()].flatMap((wake) => (wake.orderId ? [wake.orderId] : [])),
+  );
   // Dismiss orders by session, kept apart from wakes for the same reason.
   const [dismisses, setDismisses] = useState<Map<string, OrderClickState>>(
     new Map(),
@@ -706,6 +711,46 @@ export function OfficeView() {
       ),
     );
   };
+  // One request for every sleeper; each one's outcome then shows on its card as a single wake's would
+  const wakeAll = async (keys: string[]) => {
+    const items = keys.flatMap((key) => {
+      const session = sessions.get(key);
+      return session
+        ? [{ machineId: session.machineId, sessionId: session.sessionId }]
+        : [];
+    });
+    if (items.length === 0) return;
+    // A card already following an order keeps it when the server refuses a second wake
+    const before = wakes;
+    setWakes((current) => {
+      const next = new Map(current);
+      for (const item of items) next.set(sessionKey(item), { sending: true });
+      return next;
+    });
+    const result = await postWakeAll({ items });
+    setWakes((current) => {
+      const next = new Map(current);
+      if (!result.ok) {
+        for (const item of items)
+          next.set(sessionKey(item), { error: result.error });
+        return next;
+      }
+      for (const sent of result.order.sent) {
+        next.set(sessionKey(sent), { orderId: sent.orderId });
+      }
+      for (const refused of result.order.refused) {
+        const key = sessionKey(refused);
+        const earlier = before.get(key);
+        next.set(
+          key,
+          earlier?.orderId
+            ? earlier
+            : { error: wakeRefusalText(refused.error) },
+        );
+      }
+      return next;
+    });
+  };
   const dismissSelected = async (endRunning: boolean) => {
     if (!selectedSession) return;
     const key = sessionKey(selectedSession);
@@ -854,11 +899,16 @@ export function OfficeView() {
         serverNowIso,
       ),
       wake: wakes.get(key),
+      phase: (() => {
+        const orderId = wakes.get(key)?.orderId;
+        return orderId ? wakePhases.get(orderId) : undefined;
+      })(),
     }),
     onWake: (key: string) => {
       const session = sessions.get(key);
       if (session) void wakeSession(session);
     },
+    onWakeAll: (keys: string[]) => void wakeAll(keys),
   };
 
   return (

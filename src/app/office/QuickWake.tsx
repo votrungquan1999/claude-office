@@ -2,16 +2,20 @@
 
 import { createContext, useContext } from "react";
 import type { MacBlock } from "@/office/offline";
+import { WAKE_ALL_MAX } from "@/shared/commands";
 import type { OrderClickState } from "./DetailsPanel";
-import { useOrderStatus } from "./useOrderStatus";
+import type { OrderPhase } from "./useOrderStatus";
 
 interface QuickWakeActions {
-  /** Why the session's Mac cannot take orders, and the wake the owner already gave it. */
+  /** Why the session's Mac cannot take orders, the wake the owner already gave it, and how that order is doing. */
   stateOf: (key: string) => {
     block?: MacBlock;
     wake?: OrderClickState;
+    phase?: OrderPhase;
   };
   onWake: (key: string) => void;
+  /** Wakes the conversations with one request. */
+  onWakeAll: (keys: string[]) => void;
 }
 
 interface QuickWakeButtonProps {
@@ -23,7 +27,25 @@ interface QuickWakeButtonProps {
   phone?: boolean;
 }
 
+interface WakeAllButtonProps {
+  /** The keys of the viewed company's sleepers. */
+  sessionKeys: string[];
+  phone?: boolean;
+}
+
 const QuickWakeContext = createContext<QuickWakeActions | null>(null);
+
+/**
+ * Whether the owner's wake of a sleeper may still wake it, so Wake all must not send another.
+ * @param state - The sleeper's wake and how its order is doing.
+ * @returns False with no wake, a refused one, or an order that ended without waking it.
+ */
+function wakeUnderWay(state: ReturnType<QuickWakeActions["stateOf"]>): boolean {
+  if (state.wake?.sending) return true;
+  if (!state.wake?.orderId) return false;
+  const phase = state.phase?.phase ?? "pending";
+  return phase !== "failed" && phase !== "notSent";
+}
 
 /** Lets every row and tile below it wake a sleeper with one click. */
 export const QuickWakeProvider = QuickWakeContext.Provider;
@@ -40,9 +62,9 @@ export function QuickWakeButton({
 }: QuickWakeButtonProps) {
   const actions = useContext(QuickWakeContext);
   const state = actions?.stateOf(sessionKey);
-  const phase = useOrderStatus(state?.wake?.orderId ?? null);
   if (!actions || !state || !asleep) return null;
-  const sending = state.wake?.sending === true || phase.phase === "pending";
+  const sending =
+    state.wake?.sending === true || state.phase?.phase === "pending";
   return (
     <button
       type="button"
@@ -52,6 +74,33 @@ export function QuickWakeButton({
       className={`shrink-0 border-2 border-bg-dark bg-accent px-8 text-xs font-bold hover:bg-accent-bright disabled:opacity-50 ${phone ? "h-44 min-w-44" : "h-30"}`}
     >
       Wake
+    </button>
+  );
+}
+
+/**
+ * "Wake all (N)" for the viewed company's sleepers whose Mac can take orders; one click sends one request.
+ * @param props - The sleepers' keys and the size.
+ * @returns The button, or nothing when no sleeper can be woken.
+ */
+export function WakeAllButton({ sessionKeys, phone }: WakeAllButtonProps) {
+  const actions = useContext(QuickWakeContext);
+  if (!actions) return null;
+  // One request carries at most the route's limit; a later click wakes the rest
+  const wakeable = sessionKeys
+    .filter((key) => {
+      const state = actions.stateOf(key);
+      return state.block === undefined && !wakeUnderWay(state);
+    })
+    .slice(0, WAKE_ALL_MAX);
+  if (wakeable.length === 0) return null;
+  return (
+    <button
+      type="button"
+      onClick={() => actions.onWakeAll(wakeable)}
+      className={`ml-auto shrink-0 border-2 border-bg-dark bg-accent px-8 text-xs font-bold hover:bg-accent-bright ${phone ? "h-44 min-w-44" : "h-30"}`}
+    >
+      Wake all ({wakeable.length})
     </button>
   );
 }

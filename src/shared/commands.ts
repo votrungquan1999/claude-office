@@ -87,6 +87,25 @@ export const wakeRequestSchema = z.object({
 
 export type WakeRequest = z.infer<typeof wakeRequestSchema>;
 
+/** The most conversations one Wake all may carry. */
+export const WAKE_ALL_MAX = 50;
+
+/** The owner's request to wake several sleepers at once: one request, one order per conversation that can be woken. */
+export const wakeAllRequestSchema = z.object({
+  items: z
+    .array(wakeRequestSchema)
+    .min(1)
+    .max(WAKE_ALL_MAX)
+    .refine(
+      (items) =>
+        new Set(items.map((i) => `${i.machineId}/${i.sessionId}`)).size ===
+        items.length,
+      { message: "a conversation appears twice" },
+    ),
+});
+
+export type WakeAllRequest = z.infer<typeof wakeAllRequestSchema>;
+
 /** The owner's request to dismiss a hired or woken employee. */
 export const dismissRequestSchema = z.object({
   machineId: z.string().min(1),
@@ -104,6 +123,20 @@ export const orderResponseSchema = z.object({
 });
 
 export type OrderResponse = z.infer<typeof orderResponseSchema>;
+
+/** What Wake all answers: the orders it wrote, and the conversations it did not wake with the reason. */
+export const wakeAllResponseSchema = z.object({
+  sent: z.array(orderResponseSchema.extend({ machineId: z.string() })),
+  refused: z.array(
+    z.object({
+      machineId: z.string(),
+      sessionId: z.string(),
+      error: z.string(),
+    }),
+  ),
+});
+
+export type WakeAllResponse = z.infer<typeof wakeAllResponseSchema>;
 
 /** What the owner may read of an order; never the message. */
 export const orderStatusSchema = z.object({

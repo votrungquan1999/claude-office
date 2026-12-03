@@ -6,7 +6,7 @@ import { employeeName } from "@/shared/employee-name";
 import type { NeedsYou } from "@/shared/needs-you";
 import { isSleeping, type SessionDto, sessionKey } from "@/shared/session";
 import { formatElapsed } from "../elapsed";
-import { QuickWakeButton } from "../QuickWake";
+import { QuickWakeButton, WakeAllButton } from "../QuickWake";
 import { useNow } from "../useNow";
 
 /** Rows of one group shown before "and N more". */
@@ -149,6 +149,12 @@ export function NeedsYouSection({
         >
           {count}
         </span>
+        {!others && (
+          <WakeAllButton
+            sessionKeys={needsYou.own.filter(isSleeping).map(sessionKey)}
+            phone={phone}
+          />
+        )}
       </div>
       <ul
         id={`${prefix}-rows`}

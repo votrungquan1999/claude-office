@@ -1,7 +1,10 @@
 import {
   type OrderResponse,
   orderResponseSchema,
+  type WakeAllRequest,
+  type WakeAllResponse,
   type WakeRequest,
+  wakeAllResponseSchema,
 } from "@/shared/commands";
 import { type OrderResult, postOrder } from "./post-order";
 
@@ -31,4 +34,30 @@ export async function postWake(request: WakeRequest): Promise<WakeResult> {
     REFUSAL_TEXT,
     "Could not wake.",
   );
+}
+
+/**
+ * Sends one Wake all to the server: one request carrying every conversation to wake.
+ * @param request - The conversations.
+ * @returns The orders written and the conversations refused, or the refusal's text.
+ */
+export async function postWakeAll(
+  request: WakeAllRequest,
+): Promise<OrderResult<WakeAllResponse>> {
+  return postOrder(
+    "/api/office/wake-all",
+    request,
+    wakeAllResponseSchema,
+    REFUSAL_TEXT,
+    "Could not wake.",
+  );
+}
+
+/**
+ * A Wake all refusal of one conversation in the words the card shows.
+ * @param error - The server's reason.
+ * @returns The sentence.
+ */
+export function wakeRefusalText(error: string): string {
+  return REFUSAL_TEXT[error] ?? error;
 }
