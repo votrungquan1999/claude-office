@@ -54,7 +54,6 @@ import {
 } from "./terminal-launch";
 import { SessionTracker } from "./tracker";
 import { readTrustMap } from "./trust";
-import { TurnClassifier } from "./turn-classifier";
 import { createWriteWatchdog } from "./write-watchdog";
 import { SessionWriter } from "./writer";
 
@@ -91,12 +90,6 @@ export interface AgentOptions {
   staleWriteMs?: number;
   /** Called once when the agent has gone stale; the default exits the process. */
   onStale?: () => void;
-  /** The owner's Anthropic key; finished turns are sorted by Haiku only when it is set. */
-  anthropicApiKey?: string;
-  /** Where the Anthropic API lives; tests point it at a local fake. */
-  anthropicBaseUrl?: string;
-  /** Longest wait for one turn-end check; 10 s when absent. */
-  anthropicTimeoutMs?: number;
   /** Opens a script in a Terminal window; tests pass a recording fake. */
   terminalOpener?: TerminalOpener;
   /** How long the Terminal opener may take before the order fails; 30 s when absent. */
@@ -129,7 +122,7 @@ export interface AgentOptions {
 export interface RunningAgent {
   port: number;
   flush(): Promise<void>;
-  /** Applies buffered events and writes, without waiting for turn-end checks still with Anthropic. */
+  /** Applies buffered events and writes, without waiting for card-text lookups still running. */
   applyEvents(): Promise<void>;
   /** Checks every tracked session against the registry and the process table now. */
   reconcile(): Promise<void>;
@@ -226,14 +219,6 @@ export async function startAgent(options: AgentOptions): Promise<RunningAgent> {
     now,
     writer,
     repos: createRepoResolver(),
-    turnClassifier: options.anthropicApiKey
-      ? new TurnClassifier({
-          apiKey: options.anthropicApiKey,
-          baseUrl: options.anthropicBaseUrl ?? "https://api.anthropic.com",
-          timeoutMs: options.anthropicTimeoutMs,
-          log,
-        })
-      : undefined,
     kanbanCards: new KanbanCards({
       access: () => kanbanAccess,
       refresh: () => {

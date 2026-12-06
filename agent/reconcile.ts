@@ -259,8 +259,6 @@ export async function seedRunningSessions(options: SeedOptions): Promise<void> {
           : stored.find((doc) => doc.sessionId === entry.sessionId)
               ?.descriptionFrom,
         hadPrompt: transcript.hadPrompt,
-        result: transcript.result,
-        answer: transcript.answer,
         stepDirs: transcript.stepDirs,
         tags: stored
           .find((doc) => doc.sessionId === entry.sessionId)

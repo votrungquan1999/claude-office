@@ -41,7 +41,7 @@ const post = (
 });
 
 describe("session state rules", () => {
-  it("ends a turn whose last message is only whitespace in Idle, whether or not it is a Stop-hook follow-up", () => {
+  it("ends a turn whose last message is only whitespace in Waiting for you, whether or not it is a Stop-hook follow-up", () => {
     // Given a turn, then a Stop with a blank message, then another turn ended by a follow-up Stop with a blank message
     const blank = "  \n\t ";
     const turn = { hook_event_name: "UserPromptSubmit" };
@@ -53,9 +53,9 @@ describe("session state rules", () => {
       { last_assistant_message: blank, stop_hook_active: true },
     ]);
 
-    // Then neither has a result to review
-    expect(plain).toEqual(["thinking", "idle"]);
-    expect(followUp).toEqual(["thinking", "idle"]);
+    // Then both wait for the owner
+    expect(plain).toEqual(["thinking", "waitingForYou"]);
+    expect(followUp).toEqual(["thinking", "waitingForYou"]);
   });
 
   it("stays working until the last of several parallel tools finishes", () => {
@@ -155,7 +155,7 @@ describe("session state rules", () => {
     ).toEqual(["thinking", "needsPermission", "thinking"]);
   });
 
-  it("goes back to thinking after a failed tool, and to idle after an interrupt or a failed turn", () => {
+  it("goes back to thinking after a failed tool, and to Waiting for you after an interrupt or a failed turn", () => {
     const turn = { hook_event_name: "UserPromptSubmit" };
     const failure = (id: string, extra: Partial<HookEvent> = {}) =>
       post(id, { hook_event_name: "PostToolUseFailure", ...extra });
@@ -166,10 +166,10 @@ describe("session state rules", () => {
     ]);
     expect(
       states([turn, pre("a"), pre("b"), failure("a", { is_interrupt: true })]),
-    ).toEqual(["thinking", "working", "working", "idle"]);
+    ).toEqual(["thinking", "working", "working", "waitingForYou"]);
     expect(
       states([turn, pre("a"), { hook_event_name: "StopFailure" }]),
-    ).toEqual(["thinking", "working", "idle"]);
+    ).toEqual(["thinking", "working", "waitingForYou"]);
   });
 
   it("ignores a Pre that arrives after its Post, and a late idle prompt once a new turn started", () => {
@@ -185,8 +185,8 @@ describe("session state rules", () => {
       "thinking",
     ]);
     expect(states([{ hook_event_name: "Stop" }, idle, turn, idle])).toEqual([
-      "idle",
-      "idle",
+      "waitingForYou",
+      "waitingForYou",
       "thinking",
       "thinking",
     ]);

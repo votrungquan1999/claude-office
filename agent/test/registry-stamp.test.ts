@@ -85,10 +85,10 @@ describe("a registry status against the stamps of the hook events", () => {
     // Then the hooks keep thinking
     expect(lastState()).toBe("thinking");
 
-    // And a registry idle one tick later does win
+    // And a registry idle one tick later does win, ending the turn
     fake.updateSession("s1", { status: "idle", statusUpdatedAt: 101 });
     await reconcile();
-    expect(lastState()).toBe("idle");
+    expect(lastState()).toBe("waitingForYou");
     tracker.stop();
     fake.remove();
   });

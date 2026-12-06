@@ -110,8 +110,8 @@ describe("a session whose process is gone goes home", () => {
     });
     await agent.reconcile();
 
-    // Then the interrupted one is idle, the one asking needs permission, and the others keep what the hooks said
-    expect(await state("interrupted")).toBe("idle");
+    // Then the interrupted one waits for the owner, the one asking needs permission, and the others keep what the hooks said
+    expect(await state("interrupted")).toBe("waitingForYou");
     expect(await state("asks")).toBe("needsPermission");
     expect(await state("busy")).toBe("working");
     expect(await state("stale")).toBe("thinking");
@@ -228,11 +228,11 @@ describe("a session whose process is gone goes home", () => {
     await agent.reconcile();
     await agent.flush();
 
-    // Then the session is idle, not Working forever
-    expect((await officeSessions())[0]?.state).toBe("idle");
+    // Then the session waits for the owner, not Working forever
+    expect((await officeSessions())[0]?.state).toBe("waitingForYou");
   }, 60_000);
 
-  it("drops a permission dialog the registry reported once the registry says idle, on a turn that did not ask", async () => {
+  it("drops a permission dialog the registry reported once the registry says idle", async () => {
     // Given a Mac with a running session whose turn ended with a plain answer
     const { fake, agent } = await setUpMac("machine-air", "Quan's MacBook Air");
     const process_ = await processes.live();
@@ -280,8 +280,8 @@ describe("a session whose process is gone goes home", () => {
     await agent.reconcile();
     await agent.flush();
 
-    // Then the session is back in Review, not stuck on Needs permission
-    expect(await stored()).toBe("review");
+    // Then the session waits for the owner again, not stuck on Needs permission
+    expect(await stored()).toBe("waitingForYou");
   }, 60_000);
 
   it("shows a session whose registry entry only appeared after its hooks, on the next periodic check", async () => {

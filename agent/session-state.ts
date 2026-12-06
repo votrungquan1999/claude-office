@@ -1,7 +1,6 @@
-import { asks } from "../src/shared/asks";
 import type { HookEvent } from "../src/shared/hook-events";
 import type { SessionState } from "../src/shared/session-state";
-import { failureResult, strongerResult, type TurnResult } from "./turn-result";
+import type { TurnResult } from "./turn-result";
 
 /** What the reducer remembers about a session between events. */
 export interface StateMemory {
@@ -28,12 +27,6 @@ const OWNER_DIALOGS = new Set([
   "elicitation_url_dialog",
   "agent_needs_input",
 ]);
-
-/** What a Stop's last message leaves: a question, any other text as a result, or nothing without text. */
-function stopResult(message: string | undefined): TurnResult {
-  if (asks(message)) return "asks";
-  return message?.trim() ? "reports" : "nothing";
-}
 
 function derive(memory: Omit<StateMemory, "state">): StateMemory {
   const state: SessionState =
@@ -101,20 +94,10 @@ export function reduceState(
     case "SessionStart":
       // Auto-compaction happens mid-turn; the turn carries on as it was.
       return event.source === "compact" ? memory : initialStateMemory();
+    // Every finished turn waits for the owner, whatever its answer said or however it failed
     case "Stop":
-      // A follow-up Stop (a Stop hook ran another turn) keeps the stronger result of the earlier Stop.
-      return derive({
-        ...endedTurn(memory),
-        result: strongerResult(
-          stopResult(event.last_assistant_message),
-          event.stop_hook_active === true ? memory.result : "nothing",
-        ),
-      });
     case "StopFailure":
-      return derive({
-        ...endedTurn(memory),
-        result: failureResult(event.error),
-      });
+      return derive({ ...endedTurn(memory), result: "asks" });
     case "UserPromptSubmit":
       // A background sub-agent runs on into the new turn; only its own stop ends it.
       return derive({
@@ -150,7 +133,7 @@ export function reduceState(
       });
     case "PostToolUseFailure":
       // An interrupt ends the turn with no Stop event, so nothing else will say it is over.
-      if (event.is_interrupt) return initialStateMemory();
+      if (event.is_interrupt) return initialStateMemory("asks");
       return reduceFinished(memory, event);
     case "PostToolUse":
       return reduceFinished(memory, event);

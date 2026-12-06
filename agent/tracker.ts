@@ -45,8 +45,7 @@ import {
   readTranscriptSeed,
   transcriptPath,
 } from "./transcript";
-import type { TurnClassifier } from "./turn-classifier";
-import { strongerResult, type TurnResult } from "./turn-result";
+import type { TurnResult } from "./turn-result";
 import type { SessionWriter, StepDoc } from "./writer";
 
 /** What the registry and the transcript know about a session that was running before the agent started. */
@@ -78,10 +77,6 @@ export interface SeedSession {
   descriptionFrom?: "summary" | "card";
   hadPrompt: boolean;
   bridgeSessionId?: string;
-  /** What the newest turn, already ended, left for the owner. */
-  result?: TurnResult;
-  /** That turn's last answer, checked with Haiku when the owner set a key. */
-  answer?: string;
   process?: { pid?: number; procStart?: string };
   /** Repos the session worked in, as stored on a previous run (never shrinks). */
   tags?: TagDoc[];
@@ -110,8 +105,6 @@ export interface TrackerOptions {
   folders?: FolderRecorder;
   /** Finds the repo of a step folder; absent in tests that do not need tags. */
   repos?: RepoResolver;
-  /** Decides with Haiku whether a finished answer asks the owner to reply; absent when the owner set no Anthropic key. */
-  turnClassifier?: TurnClassifier;
   /** Fetches a session's AI-Kanban card for its description; absent in tests that do not need it. */
   kanbanCards?: KanbanCards;
   /** Told when a kept window's mark moves to another conversation. */
@@ -155,10 +148,6 @@ interface Tracked {
   endedBy?: EndedBy;
   /** Wall-clock time of the newest event received, for evicting held sessions. */
   lastActivityAt: number;
-  /** Counts every change to the turn state except an idle status after the turn already ended, so a late Haiku verdict can tell its turn is still the current one. */
-  epoch: number;
-  /** What the plain rule found for the turn's Stops, before the classifier downgrade; a follow-up Stop carries it. */
-  plainResult: TurnResult;
   /** `hookTs` of the newest event applied, to tell stragglers. */
   lastHookTs: number;
   /** `hookTs` of the newest event that changed the state; a registry status only overrides hooks older than itself. */
@@ -318,7 +307,7 @@ export class SessionTracker {
   private readonly cards = new Map<string, KanbanCard>();
   /** Repo lookups still running; `flush` waits for them and `stop` drops them. */
   private readonly pending = new Set<Promise<void>>();
-  /** Turn-end checks still waiting for Haiku. */
+  /** Card-text lookups still running. */
   private readonly checking = new Set<Promise<void>>();
   private stopped = false;
   /** The liveness check of the latest reconcile pass, so lookups outside it also prefer a live entry. */
@@ -385,26 +374,17 @@ export class SessionTracker {
       tracked.kept = seed.kept;
       // A result only counts for a session the registry calls idle; busy and waiting say the turn goes on.
       const idle = (seed.status ?? "idle") === "idle";
-      // A turn that already ended before this run keeps its stored state; only a turn that was still going gets sorted now.
+      // A turn that already ended before this run keeps its stored state; any other conversation with a turn waits for the owner.
       const storedTurn = idle ? storedResult(seed) : undefined;
       tracked.memory = applyRegistryStatus(
         initialStateMemory(
           idle
-            ? (storedTurn ?? this.firstResult(seed.result ?? "nothing"))
+            ? (storedTurn ?? (seed.hadPrompt ? "asks" : "nothing"))
             : "nothing",
         ),
         seed.status ?? "idle",
       );
       tracked.tags = [...(seed.tags ?? [])];
-      if (idle && storedTurn === undefined) {
-        this.checkTurnEnd(
-          seed.sessionId,
-          tracked,
-          seed.answer,
-          seed.result ?? "nothing",
-          "nothing",
-        );
-      }
       // A restart keeps the registry's own time in the status, so long-running sessions do not read 0s.
       tracked.publishedRoom = roomOf(tracked.memory.state);
       const sameRoom =
@@ -587,8 +567,6 @@ export class SessionTracker {
   private awaitPrompt(tracked: Tracked, result: TurnResult): void {
     tracked.memory = initialStateMemory(result);
     tracked.launchResult = result;
-    // A Haiku verdict still pending for the old window's last turn must not replace the wait.
-    tracked.epoch += 1;
   }
 
   /**
@@ -781,29 +759,13 @@ export class SessionTracker {
         (entry.statusUpdatedAt ?? -Infinity) >
           Math.max(tracked.stateHookTs, tracked.statusTs)
       ) {
-        // Idle after a turn the hooks never saw end: the transcript tail sorts how it ended.
+        // Idle after a turn the hooks never saw end: the turn is over, so it waits for the owner.
         const turnEnded =
           entry.status === "idle" && tracked.memory.base === "thinking";
-        const ended = turnEnded
-          ? readTranscriptSeed(this.options.home, sessionId)
-          : undefined;
-        // Idle after a turn that already ended starts nothing new, so a pending Haiku answer for that turn still applies.
-        if (entry.status !== "idle" || tracked.memory.base !== "waiting") {
-          tracked.epoch += 1;
-        }
         tracked.statusTs = entry.statusUpdatedAt ?? -Infinity;
-        tracked.memory = ended
-          ? initialStateMemory(this.firstResult(ended.result))
+        tracked.memory = turnEnded
+          ? initialStateMemory("asks")
           : applyRegistryStatus(tracked.memory, entry.status);
-        if (ended) {
-          this.checkTurnEnd(
-            sessionId,
-            tracked,
-            ended.answer,
-            ended.result,
-            "nothing",
-          );
-        }
         // The registry knows when the status changed; publish() would stamp the room with now.
         const room = roomOf(tracked.memory.state);
         if (tracked.endedAt === undefined && tracked.publishedRoom !== room) {
@@ -1077,7 +1039,7 @@ export class SessionTracker {
     await this.options.writer.flush();
   }
 
-  /** Waits for every turn-end check, then publishes and writes what they decided. */
+  /** Waits for every card-text lookup, then publishes and writes what they found. */
   async settleChecks(): Promise<void> {
     while (this.checking.size > 0) {
       await Promise.all([...this.checking]);
@@ -1087,7 +1049,6 @@ export class SessionTracker {
 
   stop(): void {
     this.stopped = true;
-    this.options.turnClassifier?.stop();
     this.options.kanbanCards?.stop();
     this.pending.clear();
     this.checking.clear();
@@ -1100,8 +1061,6 @@ export class SessionTracker {
       tracked = {
         buffer: [],
         lastActivityAt: this.options.now(),
-        epoch: 0,
-        plainResult: "nothing",
         lastHookTs: -Infinity,
         stateHookTs: -Infinity,
         statusTs: -Infinity,
@@ -1211,14 +1170,12 @@ export class SessionTracker {
     if (starting && tracked.launchResult) {
       next = setTurnResult(next, tracked.launchResult);
     }
-    if (!late && !event.agent_id) tracked.epoch += 1;
     // A new prompt starts a new turn, so an earlier turn's result no longer carries, nor does a launch's wait.
     if (
       !late &&
       !event.agent_id &&
       event.hook_event_name === "UserPromptSubmit"
     ) {
-      tracked.plainResult = "nothing";
       tracked.launchResult = undefined;
     }
     // An event that left the memory untouched (an idle prompt) must not outrank a newer registry status.
@@ -1228,24 +1185,6 @@ export class SessionTracker {
       tracked.statusTs = -Infinity;
     }
     tracked.memory = next;
-    if (!late && !event.agent_id && event.hook_event_name === "Stop") {
-      // A follow-up Stop keeps an earlier result of the turn, outside the first-result downgrade.
-      const carried: TurnResult =
-        event.stop_hook_active === true ? tracked.plainResult : "nothing";
-      tracked.plainResult = strongerResult(tracked.memory.result, carried);
-      // With a classifier, Idle shows first and its REPORTS answer promotes the desk to Review.
-      tracked.memory = setTurnResult(
-        tracked.memory,
-        strongerResult(this.firstResult(tracked.memory.result), carried),
-      );
-      this.checkTurnEnd(
-        event.session_id,
-        tracked,
-        event.last_assistant_message,
-        tracked.plainResult,
-        carried,
-      );
-    }
     this.addSteps(tracked, event.session_id, reduceSteps(tracked.steps, event));
     if (event.hook_event_name === "SessionEnd") {
       tracked.endedAt = this.options.now();
@@ -1255,56 +1194,6 @@ export class SessionTracker {
       tracked.asleep =
         event.reason === "clear" ? undefined : asleepOnClose(tracked);
     }
-  }
-
-  /**
-   * The result a desk shows before Haiku has answered.
-   * @param result - What the plain rule found.
-   * @returns With a classifier, a plain result shows as nothing (Idle) and Haiku promotes it; without one it stands.
-   */
-  private firstResult(result: TurnResult): TurnResult {
-    return this.options.turnClassifier && result === "reports"
-      ? "nothing"
-      : result;
-  }
-
-  /**
-   * Asks Haiku what the ended turn left for the owner and corrects the desk when it answers.
-   * The desk is already published with its first result (with a key, a plain answer shows as Idle); a failed call falls back to the plain rule's result, and no key or a newer event leaves it as it is.
-   * @param sessionId - The session.
-   * @param tracked - Its state, whose turn has just ended.
-   * @param answer - The turn's last answer.
-   * @param plain - What the plain rule found for the turn.
-   * @param carried - The result of an earlier Stop of the same turn; a follow-up Stop keeps it when it is stronger.
-   */
-  private checkTurnEnd(
-    sessionId: string,
-    tracked: Tracked,
-    answer: string | undefined,
-    plain: TurnResult,
-    carried: TurnResult,
-  ): void {
-    const { turnClassifier } = this.options;
-    if (!turnClassifier || !answer?.trim()) return;
-    const epoch = tracked.epoch;
-    const check: Promise<void> = turnClassifier
-      .classify(sessionId, answer)
-      .then((verdict) => {
-        if (
-          this.stopped ||
-          tracked.epoch !== epoch ||
-          tracked.endedAt !== undefined
-        ) {
-          return;
-        }
-        // An outage or a bad answer must not hide finished work, so the plain rule stands in.
-        const result = strongerResult(verdict ?? plain, carried);
-        if (result === tracked.memory.result) return;
-        tracked.memory = setTurnResult(tracked.memory, result);
-        this.publish(sessionId, tracked);
-      })
-      .finally(() => this.checking.delete(check));
-    this.checking.add(check);
   }
 
   /**

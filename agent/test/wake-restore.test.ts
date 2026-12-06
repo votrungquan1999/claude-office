@@ -91,18 +91,45 @@ describe("a woken conversation comes back to the room it was in when it closed",
     await mac.agent.flush();
   }
 
-  it("comes back Idle when its turn had ended with nothing to show", async () => {
-    // Given a conversation whose turn ended Idle, then its window closed
+  /**
+   * The owner moves the desk's finished turn to Idle, as the office shows it.
+   * @param sessionId - The conversation.
+   */
+  async function ownerMovesToIdle(sessionId: string) {
+    const [shown] = await officeSessions();
+    expect(shown).toMatchObject({ state: "waitingForYou" });
+    await moveToIdle(sessionId, shown?.stateSince ?? "");
+    expect((await officeSessions())[0]).toMatchObject({ state: "idle" });
+  }
+
+  /**
+   * Leaves the desk's row in Review, as an agent that still sorted finished turns stored it.
+   * @param sessionId - The conversation.
+   */
+  async function storedInReview(sessionId: string) {
+    await (await getDb())
+      .collection("sessions")
+      .updateOne({ sessionId }, { $set: { state: "review" } });
+    expect((await officeSessions())[0]).toMatchObject({ state: "review" });
+  }
+
+  it("comes back to Waiting for you when its turn had ended with nothing to show", async () => {
+    // Given a conversation whose turn ended with no text, waiting for the owner, then its window closed
     const mac = await setUpMac("machine-air", "Air");
     const desk = await startedByHand(mac, [{ hook_event_name: "Stop" }]);
-    expect((await officeSessions())[0]).toMatchObject({ state: "idle" });
+    expect((await officeSessions())[0]).toMatchObject({
+      state: "waitingForYou",
+    });
 
     // When the owner wakes it and Claude Code registers in the new window
     await closeThenWake(mac, desk);
 
-    // Then it is Idle again, not waiting for a first prompt
+    // Then it waits for the owner again, no longer starting or asleep
     const [woken] = await officeSessions();
-    expect(woken).toMatchObject({ sessionId: desk.sessionId, state: "idle" });
+    expect(woken).toMatchObject({
+      sessionId: desk.sessionId,
+      state: "waitingForYou",
+    });
     expect(woken).not.toHaveProperty("starting");
     expect(woken).not.toHaveProperty("notRunning");
   }, 60_000);
@@ -129,12 +156,12 @@ describe("a woken conversation comes back to the room it was in when it closed",
   }, 60_000);
 
   it("comes back to Review after an agent restart while its new window was still opening", async () => {
-    // Given a conversation whose turn ended with a result, then its window closed
+    // Given a conversation stored in Review, then its window closed
     const first = await setUpMac("machine-air", "Air");
     const desk = await startedByHand(first, [
       { hook_event_name: "Stop", last_assistant_message: "Done." },
     ]);
-    expect((await officeSessions())[0]).toMatchObject({ state: "review" });
+    await storedInReview(desk.sessionId);
     await desk.running.kill();
     first.fake.removeSession(desk.sessionId);
     await first.agent.reconcile();
@@ -168,9 +195,10 @@ describe("a woken conversation comes back to the room it was in when it closed",
   }, 60_000);
 
   it("comes back Idle after the agent restarted while it slept", async () => {
-    // Given a conversation whose turn ended Idle, then its window closed
+    // Given a conversation the owner moved to Idle, then its window closed
     const first = await setUpMac("machine-air", "Air");
     const desk = await startedByHand(first, [{ hook_event_name: "Stop" }]);
+    await ownerMovesToIdle(desk.sessionId);
     await desk.running.kill();
     first.fake.removeSession(desk.sessionId);
     await first.agent.reconcile();
@@ -201,12 +229,12 @@ describe("a woken conversation comes back to the room it was in when it closed",
   }, 60_000);
 
   it("comes back to Review when it had gone home from Review", async () => {
-    // Given a conversation whose turn ended with a result
+    // Given a conversation stored in Review
     const mac = await setUpMac("machine-air", "Air");
     const desk = await startedByHand(mac, [
       { hook_event_name: "Stop", last_assistant_message: "Done." },
     ]);
-    expect((await officeSessions())[0]).toMatchObject({ state: "review" });
+    await storedInReview(desk.sessionId);
 
     // When /clear sends it home
     await runHook(mac.fake.home, {
@@ -248,9 +276,10 @@ describe("a woken conversation comes back to the room it was in when it closed",
   }, 60_000);
 
   it("keeps its room when the owner dismisses it while its new window still waits at the Mac", async () => {
-    // Given a conversation whose turn ended Idle in a folder Claude Code does not trust yet, then its window closed
+    // Given a conversation the owner moved to Idle in a folder Claude Code does not trust yet, then its window closed
     const mac = await setUpMac("machine-air", "Air");
     const desk = await startedByHand(mac, [{ hook_event_name: "Stop" }]);
+    await ownerMovesToIdle(desk.sessionId);
     mac.fake.trust(desk.folder, false);
     await desk.running.kill();
     mac.fake.removeSession(desk.sessionId);

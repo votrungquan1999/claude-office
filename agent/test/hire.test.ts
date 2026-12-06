@@ -10,14 +10,12 @@ import { useMacHarness } from "./mac-harness";
 const MESSAGE = "Fix the login bug\nand $HOME -- stay calm";
 
 describe("hiring an employee from the office", () => {
-  const { setUpMac, officeSessions, startFakeAnthropic } = useMacHarness();
+  const { setUpMac, officeSessions } = useMacHarness();
   const processes = useLiveProcesses();
 
   /** A Mac that can take orders, with an existing folder it has already shown the office. */
-  async function onlineMac(anthropic?: { baseUrl: string; apiKey: string }) {
-    const mac = await setUpMac("machine-air", "Quan's MacBook Air", {
-      anthropic,
-    });
+  async function onlineMac() {
+    const mac = await setUpMac("machine-air", "Quan's MacBook Air");
     const folder = mac.fake.makeFolder("app with 'quote");
     const db = await getDb();
     await db.collection("folders").insertOne({
@@ -29,19 +27,9 @@ describe("hiring an employee from the office", () => {
     return { ...mac, folder };
   }
 
-  it("names a hired employee from its first message until Claude Code names it, asks Haiku for no name, and keeps that message as its request", async () => {
-    // Given an online keyed Mac and a fake Anthropic
-    const anthropic = await startFakeAnthropic(() => ({
-      status: 200,
-      body: {
-        stop_reason: "end_turn",
-        content: [{ type: "text", text: "Fix login bug" }],
-      },
-    }));
-    const mac = await onlineMac({
-      baseUrl: anthropic.baseUrl,
-      apiKey: "sk-test-fake-key",
-    });
+  it("names a hired employee from its first message until Claude Code names it, and keeps that message as its request", async () => {
+    // Given an online Mac
+    const mac = await onlineMac();
 
     // When the owner hires and the agent picks the order up
     const { response } = await postHire("machine-air", mac.folder, MESSAGE);
@@ -49,8 +37,7 @@ describe("hiring an employee from the office", () => {
     await mac.agent.pollCommands();
     await mac.agent.flush();
 
-    // Then Haiku was not asked, and the desk shows the message's first line and the request
-    expect(anthropic.requests).toHaveLength(0);
+    // Then the desk shows the message's first line and the request
     const [desk] = await officeSessions();
     expect(desk.deskName).toBe("Fix the login bug and $HOME -- stay calm");
     expect(desk.request).toBe(MESSAGE);

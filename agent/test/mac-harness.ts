@@ -17,7 +17,7 @@ const OWNER = "owner@example.com";
 // Large windows: nothing flushes on its own; each test calls flush() instead of waiting.
 const IDLE_MS = 600_000;
 
-/** One request the fake Anthropic server received. */
+/** One request a fake server received. */
 export interface RecordedRequest {
   method: string;
   path: string;
@@ -25,14 +25,14 @@ export interface RecordedRequest {
   body: Record<string, unknown>;
 }
 
-/** What the fake Anthropic server answers: a status and a JSON body. */
-export interface FakeAnthropicReply {
+/** What a fake server answers: a status and a JSON body. */
+export interface FakeReply {
   status: number;
   body: unknown;
 }
 
-/** A local stand-in for the Anthropic API, so no test ever reaches the real one. */
-export interface FakeAnthropic {
+/** A local stand-in for an outside service, so no test ever reaches the real one. */
+export interface FakeServer {
   baseUrl: string;
   requests: RecordedRequest[];
 }
@@ -46,12 +46,6 @@ export interface MacHarness {
       beforeStart?: (fake: FakeHome) => void | Promise<void>;
       /** The Mac's clock; real time when absent. */
       now?: () => number;
-      /** Points the agent at a fake Anthropic server with this key. */
-      anthropic?: {
-        baseUrl: string;
-        apiKey?: string;
-        timeoutMs?: number;
-      };
       /** Restarts an agent on a home that already exists (the harness does not delete it twice). */
       fake?: FakeHome;
       /** Replaces the recording fake Terminal; the real one is never used in tests. */
@@ -83,20 +77,13 @@ export interface MacHarness {
     /** Records what the agent opened and plays the part of the started Claude Code. */
     terminal: FakeTerminal;
   }>;
-  /** Starts a fake Anthropic server on a free port; `reply` decides each answer. */
-  startFakeAnthropic(
-    reply: (
-      request: RecordedRequest,
-      count: number,
-    ) => FakeAnthropicReply | Promise<FakeAnthropicReply>,
-  ): Promise<FakeAnthropic>;
   /** Starts a fake AI-Kanban MCP server on a free port; `reply` decides each answer, sent on an event-stream `data:` line as the real one does. */
   startFakeKanban(
     reply: (
       request: RecordedRequest,
       count: number,
-    ) => FakeAnthropicReply | Promise<FakeAnthropicReply>,
-  ): Promise<FakeAnthropic>;
+    ) => FakeReply | Promise<FakeReply>,
+  ): Promise<FakeServer>;
   /** What the owner's office API lists right now; with `dayStart`, also the departures since then. */
   officeSessions(dayStart?: Date): Promise<SessionDto[]>;
 }
@@ -126,18 +113,16 @@ export function useMacHarness(): MacHarness {
   });
 
   /**
-   * Starts a local HTTP server that records each request and answers what `reply` says.
+   * Starts a local HTTP server that records each request and answers what `reply` says, on an event-stream `data:` line.
    * @param reply - Decides each answer.
-   * @param frame - "json" sends the body as JSON; "sse" puts it on an event-stream `data:` line.
    * @returns Its address and the requests it received.
    */
   async function startFakeServer(
     reply: (
       request: RecordedRequest,
       count: number,
-    ) => FakeAnthropicReply | Promise<FakeAnthropicReply>,
-    frame: "json" | "sse",
-  ): Promise<FakeAnthropic> {
+    ) => FakeReply | Promise<FakeReply>,
+  ): Promise<FakeServer> {
     const requests: RecordedRequest[] = [];
     const server = createServer((request, response) => {
       let text = "";
@@ -155,12 +140,9 @@ export function useMacHarness(): MacHarness {
         const answer = await reply(recorded, requests.length);
         const json = JSON.stringify(answer.body);
         response.writeHead(answer.status, {
-          "content-type":
-            frame === "sse" ? "text/event-stream" : "application/json",
+          "content-type": "text/event-stream",
         });
-        response.end(
-          frame === "sse" ? `event: message\ndata: ${json}\n\n` : json,
-        );
+        response.end(`event: message\ndata: ${json}\n\n`);
       });
     });
     await new Promise<void>((resolve) =>
@@ -215,9 +197,6 @@ export function useMacHarness(): MacHarness {
         },
         kanbanPollMs: 50,
         now: options?.now,
-        anthropicApiKey: options?.anthropic?.apiKey,
-        anthropicBaseUrl: options?.anthropic?.baseUrl,
-        anthropicTimeoutMs: options?.anthropic?.timeoutMs,
         log: options?.log,
         repoDir: options?.repoDir,
         runByLaunchd: options?.runByLaunchd ?? false,
@@ -227,8 +206,7 @@ export function useMacHarness(): MacHarness {
       cleanups.push(() => agent.stop());
       return { fake, agent, terminal };
     },
-    startFakeAnthropic: (reply) => startFakeServer(reply, "json"),
-    startFakeKanban: (reply) => startFakeServer(reply, "sse"),
+    startFakeKanban: (reply) => startFakeServer(reply),
     async officeSessions(dayStart) {
       const url = new URL("http://localhost:4710/api/office/changes");
       if (dayStart) url.searchParams.set("dayStart", dayStart.toISOString());

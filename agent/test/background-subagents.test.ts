@@ -60,12 +60,12 @@ describe("a background sub-agent keeps the desk working after the turn ended", (
     // When the sub-agent stops
     const done = await send({ ...sub, hook_event_name: "SubagentStop" });
 
-    // Then the desk is back in Review
-    expect(done).toBe("review");
+    // Then the desk is back in Waiting for you
+    expect(done).toBe("waitingForYou");
   });
 
   it("works again when a sub-agent that stopped to wait on its own background job wakes up, until it stops again", async () => {
-    // Given a turn that ended in Review and a background sub-agent that stopped to wait on its own job
+    // Given a turn that ended in Waiting for you and a background sub-agent that stopped to wait on its own job
     const { send } = await endedTurn("Started it in the background.");
     await send({ ...sub, hook_event_name: "SubagentStart" });
     const paused = await send({ ...sub, hook_event_name: "SubagentStop" });
@@ -87,15 +87,15 @@ describe("a background sub-agent keeps the desk working after the turn ended", (
     // Then the desk works from its first new event until it stops again
     const done = await send({ ...sub, hook_event_name: "SubagentStop" });
     expect([paused, woke, between, done]).toEqual([
-      "review",
+      "waitingForYou",
       "working",
       "working",
-      "review",
+      "waitingForYou",
     ]);
   });
 
   it("ignores an event of a sub-agent stamped before its stop but delivered after it", async () => {
-    // Given a turn that ended in Review and a sub-agent running a tool
+    // Given a turn that ended in Waiting for you and a sub-agent running a tool
     const { send, home } = await endedTurn("Started it in the background.");
     await send({
       ...sub,
@@ -118,12 +118,12 @@ describe("a background sub-agent keeps the desk working after the turn ended", (
     await slowPre.finish();
     const state = await send({ hook_event_name: "Notification" });
 
-    // Then the desk stays in Review
-    expect(state).toBe("review");
+    // Then the desk stays in Waiting for you
+    expect(state).toBe("waitingForYou");
   });
 
-  it("stays in Review when the hand-back tool's finish is stamped after the sub-agent's stop", async () => {
-    // Given a turn that ended in Review and a sub-agent handing back its report
+  it("stays in Waiting for you when the hand-back tool's finish is stamped after the sub-agent's stop", async () => {
+    // Given a turn that ended in Waiting for you and a sub-agent handing back its report
     const { send } = await endedTurn("Started it in the background.");
     await send({
       ...sub,
@@ -141,12 +141,12 @@ describe("a background sub-agent keeps the desk working after the turn ended", (
       tool_use_id: "t1",
     });
 
-    // Then the desk stays in Review
-    expect(state).toBe("review");
+    // Then the desk stays in Waiting for you
+    expect(state).toBe("waitingForYou");
   });
 
-  it("stays in Review when Claude Code's hidden recap agent tries a tool after the turn ended", async () => {
-    // Given a turn that ended in Review
+  it("stays in Waiting for you when Claude Code's hidden recap agent tries a tool after the turn ended", async () => {
+    // Given a turn that ended in Waiting for you
     const { send } = await endedTurn("Started it in the background.");
 
     // When the hidden agent writing the away summary, which has no agent type, starts a tool it is then denied
@@ -158,20 +158,8 @@ describe("a background sub-agent keeps the desk working after the turn ended", (
       tool_use_id: "t1",
     });
 
-    // Then the desk stays in Review
-    expect(state).toBe("review");
-  });
-
-  it("returns to Waiting for you when the turn asked the owner something", async () => {
-    // Given a turn that ended with a question
-    const { send } = await endedTurn("Want me to push?");
-
-    // When a sub-agent starts and then stops
-    const working = await send({ ...sub, hook_event_name: "SubagentStart" });
-    const done = await send({ ...sub, hook_event_name: "SubagentStop" });
-
-    // Then the desk worked, then waits for the owner again
-    expect([working, done]).toEqual(["working", "waitingForYou"]);
+    // Then the desk stays in Waiting for you
+    expect(state).toBe("waitingForYou");
   });
 
   it("keeps working after the turn ends for a sub-agent seen only through its tools", async () => {
@@ -199,7 +187,7 @@ describe("a background sub-agent keeps the desk working after the turn ended", (
 
     // Then the desk keeps working until the sub-agent stops
     const done = await send({ ...sub, hook_event_name: "SubagentStop" });
-    expect([ended, done]).toEqual(["working", "review"]);
+    expect([ended, done]).toEqual(["working", "waitingForYou"]);
   });
 
   it("stops working for a sub-agent that never reported its stop once the registry says idle", async () => {
@@ -227,7 +215,7 @@ describe("a background sub-agent keeps the desk working after the turn ended", (
     await agent.flush();
 
     // Then the desk shows the turn's result instead of Working
-    expect((await officeSessions())[0]?.state).toBe("review");
+    expect((await officeSessions())[0]?.state).toBe("waitingForYou");
   }, 60_000);
 
   it("stops working for a sub-agent that never reported its stop once the registry says only background shells run", async () => {
@@ -255,10 +243,10 @@ describe("a background sub-agent keeps the desk working after the turn ended", (
     await agent.flush();
 
     // Then the desk shows the turn's result instead of Working
-    expect((await officeSessions())[0]?.state).toBe("review");
+    expect((await officeSessions())[0]?.state).toBe("waitingForYou");
   }, 60_000);
 
-  it("keeps working through a new turn while the sub-agent still runs, and goes to Review when it stops", async () => {
+  it("keeps working through a new turn while the sub-agent still runs, and goes to Waiting for you when it stops", async () => {
     // Given a sub-agent running after the turn ended
     const { send } = await endedTurn("Started it in the background.");
     await send({ ...sub, hook_event_name: "SubagentStart" });
@@ -280,6 +268,6 @@ describe("a background sub-agent keeps the desk working after the turn ended", (
     const done = await send({ ...sub, hook_event_name: "SubagentStop" });
 
     // Then the desk shows the new turn's result
-    expect(done).toBe("review");
+    expect(done).toBe("waitingForYou");
   });
 });

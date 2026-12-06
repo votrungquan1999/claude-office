@@ -167,8 +167,8 @@ describe("a Review the owner moved to Idle, when the same conversation finishes 
       (await sessionHeadersFor("owner@example.com")) ?? new Headers();
   });
 
-  it("shows Review again for a later turn that ends with a result, as a finishing background sub-agent does", async () => {
-    // Given a Review the owner moved to Idle, on an agent with no key
+  it("shows Waiting for you again for a later turn that ends, as a finishing background sub-agent does", async () => {
+    // Given a finished turn the owner moved to Idle
     const { fake, agent } = await setUpMac("machine-air", "Air");
     fake.addSession({ sessionId: "s1", cwd: "/work/app" });
     const send = async (event: Record<string, unknown>) => {
@@ -186,7 +186,7 @@ describe("a Review the owner moved to Idle, when the same conversation finishes 
       hook_event_name: "Stop",
       last_assistant_message: "Done, all tests pass.",
     });
-    expect(first).toBe("review");
+    expect(first).toBe("waitingForYou");
     const row = await (await getDb())
       .collection("sessions")
       .findOne({ sessionId: "s1" });
@@ -217,7 +217,7 @@ describe("a Review the owner moved to Idle, when the same conversation finishes 
       last_assistant_message: "The background run finished, all green.",
     });
 
-    // Then the employee is in Review again
-    expect(later).toBe("review");
+    // Then the employee waits for the owner again
+    expect(later).toBe("waitingForYou");
   }, 60_000);
 });

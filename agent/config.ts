@@ -12,7 +12,7 @@ import { z } from "zod";
 const configSchema = z.object({
   mongodbUri: z.string().min(1),
   mongodbDb: z.string().min(1),
-  /** The owner's optional Anthropic key for sorting finished turns; blank counts as absent. */
+  /** An Anthropic key a config file may hold; the agent does not use it, and blank counts as absent. */
   anthropicApiKey: z
     .string()
     .optional()

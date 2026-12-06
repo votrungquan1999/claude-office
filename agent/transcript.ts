@@ -8,10 +8,8 @@ import {
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { z } from "zod";
-import { asks } from "../src/shared/asks";
 import { firstRealMessage, requestOf } from "../src/shared/desk-name";
 import { cutText, DESCRIPTION_MAX } from "./description";
-import { failureResult, type TurnResult } from "./turn-result";
 
 /** Transcripts reach hundreds of MB, so only their two ends are ever read. */
 const HEAD_BYTES = 256 * 1024;
@@ -70,10 +68,6 @@ export interface TranscriptSeed {
   /** The folder of the newest record. */
   cwd?: string;
   bridgeSessionId?: string;
-  /** What the newest ended turn left for the owner. */
-  result: TurnResult;
-  /** The newest ended turn's last answer, for the Haiku check; empty when the turn did not end on text. */
-  answer: string;
   /** Folders its tool calls and records worked in; kept only to find their repos. */
   stepDirs: string[];
   /** The newest away summary in the tail, when the owner came back recently. */
@@ -206,104 +200,6 @@ function humanTexts(record: TranscriptRecord): string[] {
   );
 }
 
-/** Whether a record starts a turn: any user prompt, human or background-task, that is not a tool result or injected text. */
-function startsTurn(record: TranscriptRecord): boolean {
-  if (record.type !== "user" || record.isSidechain) return false;
-  if (record.isMeta || record.isCompactSummary) return false;
-  const content = record.message?.content;
-  return !(
-    Array.isArray(content) && content.some((b) => b.type === "tool_result")
-  );
-}
-
-/** The text blocks of an assistant record, joined; empty when it has none or is an API error notice. */
-function assistantText(record: TranscriptRecord): string {
-  if (record.type !== "assistant" || record.isApiErrorMessage) return "";
-  const content = record.message?.content;
-  if (typeof content === "string") return content;
-  return (content ?? [])
-    .flatMap((block) =>
-      block.type === "text" && block.text !== undefined ? [block.text] : [],
-    )
-    .join("\n");
-}
-
-/** Whether an assistant record runs a tool, which means the turn was still going. */
-function runsTool(record: TranscriptRecord): boolean {
-  const content = record.message?.content;
-  return (
-    record.type === "assistant" &&
-    Array.isArray(content) &&
-    content.some((block) => block.type === "tool_use")
-  );
-}
-
-/**
- * The newest turn's records split at each Stop-hook summary, or none when the turn did not end on text.
- * @param tail - The records of the transcript's last bytes.
- * @returns One list of records per Stop-hook segment; empty when the turn is still running or has no text.
- */
-function endedSegments(tail: TranscriptRecord[]): TranscriptRecord[][] {
-  const records = tail.filter((record) => !record.isSidechain);
-  // The turn starts at the last prompt, including a background-task notification
-  const lastPrompt = records.findLastIndex(startsTurn);
-  const turn = records.slice(lastPrompt + 1);
-  const lastText = turn.findLastIndex((record) => assistantText(record) !== "");
-  if (lastText < 0) return [];
-  // A user record (tool result), a tool call or an API error after the last text means the turn did not end on it
-  if (
-    turn
-      .slice(lastText + 1)
-      .some(
-        (record) =>
-          record.type === "user" ||
-          runsTool(record) ||
-          record.isApiErrorMessage,
-      )
-  ) {
-    return [];
-  }
-  // Each Stop hook that produced a follow-up leaves a summary; every segment's last answer counts
-  const segments: TranscriptRecord[][] = [[]];
-  for (const record of turn) {
-    segments.at(-1)?.push(record);
-    if (record.type === "system" && record.subtype === "stop_hook_summary")
-      segments.push([]);
-  }
-  return segments;
-}
-
-/**
- * What the newest ended turn left for the owner, by the same rule and segments as the live Stop path.
- * @param tail - The records of the transcript's last bytes.
- * @returns Asks when any segment of the turn ends in a question, else reports when the turn ended on text, else nothing.
- */
-function turnResult(tail: TranscriptRecord[]): TurnResult {
-  // A turn that stopped on a usage limit or billing error waits for the owner
-  const records = tail.filter((record) => !record.isSidechain);
-  const ending = records.slice(records.findLastIndex(startsTurn) + 1).at(-1);
-  if (ending?.isApiErrorMessage && failureResult(ending.error) === "asks")
-    return "asks";
-  const asked = endedSegments(tail).some((segment) => {
-    const last = segment.findLast((record) => assistantText(record) !== "");
-    return last ? asks(assistantText(last)) : false;
-  });
-  if (asked) return "asks";
-  return turnAnswer(tail).trim() ? "reports" : "nothing";
-}
-
-/**
- * The last answer of the newest ended turn.
- * @param tail - The records of the transcript's last bytes.
- * @returns The answer's text, or an empty string when the turn did not end on text.
- */
-function turnAnswer(tail: TranscriptRecord[]): string {
-  const last = endedSegments(tail)
-    .flat()
-    .findLast((record) => assistantText(record) !== "");
-  return last ? assistantText(last) : "";
-}
-
 /**
  * The distinct folders a session's records and file tool calls point at.
  * @param records - Records of the transcript's two ends.
@@ -335,8 +231,7 @@ export function readTranscriptSeed(
   sessionId: string,
 ): TranscriptSeed {
   const path = transcriptPath(home, sessionId);
-  if (!path)
-    return { hadPrompt: false, result: "nothing", answer: "", stepDirs: [] };
+  if (!path) return { hadPrompt: false, stepDirs: [] };
   let head: TranscriptRecord[];
   let tail: TranscriptRecord[];
   try {
@@ -344,15 +239,13 @@ export function readTranscriptSeed(
     tail = readRecords(path, true);
   } catch {
     // Error boundary: an unreadable transcript only costs the desk name and folder hints, never the session.
-    return { hadPrompt: false, result: "nothing", answer: "", stepDirs: [] };
+    return { hadPrompt: false, stepDirs: [] };
   }
   const prompts = head.flatMap(humanTexts);
   const firstPrompt = prompts.find(
     (text) => firstRealMessage(text) !== undefined,
   );
   return {
-    result: turnResult(tail),
-    answer: turnAnswer(tail),
     stepDirs: stepDirsOf([...head, ...tail]),
     awaySummary: latestAwaySummary(tail),
     firstMessage: prompts
