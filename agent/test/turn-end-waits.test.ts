@@ -1,4 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { NextRequest } from "next/server";
+import { beforeAll, describe, expect, it } from "vitest";
+import { POST as moveToIdle } from "@/app/api/office/sessions/review-seen/route";
+import { sessionHeadersFor } from "@/test/owner-session";
 import { useLiveProcesses } from "./live-process";
 import { useMacHarness } from "./mac-harness";
 import { runHook } from "./run-hook";
@@ -118,5 +121,96 @@ describe("a finished turn waits for the owner", () => {
 
     // Then the desk waits for the owner
     expect(state).toBe("waitingForYou");
+  }, 60_000);
+});
+
+describe("a /compact between turns", () => {
+  const { setUpMac, officeSessions } = useMacHarness();
+  let ownerHeaders: Headers;
+
+  beforeAll(async () => {
+    ownerHeaders =
+      (await sessionHeadersFor("owner@example.com")) ?? new Headers();
+  });
+
+  it("puts a desk the owner moved to Idle back in Waiting for you, timed from the compaction", async () => {
+    // Given a finished turn the owner moved to Idle
+    const { fake, agent } = await setUpMac("machine-air", "Air");
+    fake.addSession({ sessionId: "s1", cwd: "/work/app" });
+    const send = async (event: Record<string, unknown>) => {
+      await runHook(fake.home, {
+        session_id: "s1",
+        cwd: "/work/app",
+        ...event,
+      });
+      await agent.flush();
+      return (await officeSessions())[0];
+    };
+    await send({ hook_event_name: "SessionStart", source: "startup" });
+    await send({ hook_event_name: "UserPromptSubmit", prompt: "plan it" });
+    const ended = await send({
+      hook_event_name: "Stop",
+      last_assistant_message: "Done.",
+    });
+    const headers = new Headers(ownerHeaders);
+    headers.set("content-type", "application/json");
+    await moveToIdle(
+      new NextRequest("http://localhost:4710/api/office/sessions/review-seen", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          items: [
+            {
+              machineId: "machine-air",
+              sessionId: "s1",
+              stateSince: ended?.stateSince,
+            },
+          ],
+        }),
+      }),
+    );
+    expect((await officeSessions())[0]?.state).toBe("idle");
+
+    // When the owner runs /compact in that conversation
+    const compacted = await send({
+      hook_event_name: "SessionStart",
+      source: "compact",
+    });
+
+    // Then the desk waits for the owner again, with a new time in the room
+    expect(compacted?.state).toBe("waitingForYou");
+    expect(compacted?.stateSince).not.toBe(ended?.stateSince);
+  }, 60_000);
+
+  it("leaves a turn that Claude Code compacts on its own still working, with its time in the room", async () => {
+    // Given a session running a tool
+    const { fake, agent } = await setUpMac("machine-air", "Air");
+    fake.addSession({ sessionId: "s1", cwd: "/work/app" });
+    const send = async (event: Record<string, unknown>) => {
+      await runHook(fake.home, {
+        session_id: "s1",
+        cwd: "/work/app",
+        ...event,
+      });
+      await agent.flush();
+      return (await officeSessions())[0];
+    };
+    await send({ hook_event_name: "SessionStart", source: "startup" });
+    await send({ hook_event_name: "UserPromptSubmit", prompt: "plan it" });
+    const running = await send({
+      hook_event_name: "PreToolUse",
+      tool_name: "Bash",
+      tool_use_id: "t1",
+    });
+
+    // When Claude Code compacts the conversation in the middle of the turn
+    const compacted = await send({
+      hook_event_name: "SessionStart",
+      source: "compact",
+    });
+
+    // Then the turn goes on, timed as before
+    expect(compacted?.state).toBe("working");
+    expect(compacted?.stateSince).toBe(running?.stateSince);
   }, 60_000);
 });

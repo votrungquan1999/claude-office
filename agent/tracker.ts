@@ -1170,6 +1170,17 @@ export class SessionTracker {
     if (starting && tracked.launchResult) {
       next = setTurnResult(next, tracked.launchResult);
     }
+    // A /compact between turns counts as finished work: it waits for the owner, timed afresh so an earlier move to Idle or Review no longer applies
+    if (
+      !late &&
+      !event.agent_id &&
+      starting &&
+      event.source === "compact" &&
+      tracked.memory.base === "waiting"
+    ) {
+      next = setTurnResult(next, "asks");
+      tracked.publishedRoom = undefined;
+    }
     // A new prompt starts a new turn, so an earlier turn's result no longer carries, nor does a launch's wait.
     if (
       !late &&
