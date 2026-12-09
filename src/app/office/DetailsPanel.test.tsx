@@ -1490,3 +1490,25 @@ describe("the original request", () => {
     expect(screen.queryByTestId("list-place")).toBeNull();
   });
 });
+
+describe("the help list", () => {
+  afterEach(cleanup);
+
+  it("opens the commands for dropped MCP servers from a ? beside Open Remote Control, and closes with Escape", () => {
+    // Given a card whose conversation has Remote Control
+    open(session({ bridgeSessionId: "cse_abc" }));
+    const help = screen.getByRole("button", { name: "Show help" });
+
+    // When the owner opens the help
+    fireEvent.click(help);
+
+    // Then it lists both reconnect commands to type in the conversation
+    const dialog = screen.getByRole("dialog", { name: "Help" });
+    expect(dialog.textContent).toContain("/mcp reconnect all");
+    expect(dialog.textContent).toContain("/mcp reconnect <name>");
+
+    // And Escape closes it
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});
