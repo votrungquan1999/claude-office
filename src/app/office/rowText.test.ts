@@ -39,9 +39,8 @@ describe("a row's state word and context line", () => {
         false,
       ],
       [session({ state: "working" }), false],
-      [session({ state: "thinking" }), false],
       [
-        session({ state: "thinking", recentSteps: [finished("Read d.ts")] }),
+        session({ state: "working", recentSteps: [finished("Read d.ts")] }),
         false,
       ],
       [
@@ -86,8 +85,7 @@ describe("a row's state word and context line", () => {
     expect(text).toEqual([
       ["Working", "Edit b.ts"],
       ["Working", "working…"],
-      ["Thinking", null],
-      ["Thinking", "Read d.ts"],
+      ["Working", "Read d.ts"],
       ["Needs permission", "wants to run: Bash ls"],
       ["Needs permission", "wants to run"],
       ["Waiting for you", "waiting for your reply"],

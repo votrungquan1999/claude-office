@@ -36,9 +36,6 @@ export function bandOf(
     return { text: "Waiting at the Mac", key: "waitingAtMac" };
   if (session.starting) return { text: "Starting", key: "starting" };
   if (offline) return { text: "Mac offline", key: "offline" };
-  // Thinking shares the Working room but keeps its own wording.
-  if (session.state === "thinking")
-    return { text: "Thinking", key: "thinking" };
   if (session.state === "needsPermission" && short)
     return { text: "Needs you", key: "needsPermission" };
   if (session.state === "review") return { text: "Review", key: "review" };
@@ -75,8 +72,6 @@ export function contextLineOf(
   switch (session.state) {
     case "working":
       return lastStepOf(session)?.text ?? "working…";
-    case "thinking":
-      return lastStepOf(session)?.text ?? null;
     case "needsPermission":
       // With several steps running nothing says which one asks.
       return running.length === 1

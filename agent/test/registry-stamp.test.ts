@@ -73,7 +73,7 @@ describe("a registry status against the stamps of the hook events", () => {
   });
 
   it("lets the hooks keep a state when the registry status is stamped at the same moment as the last event", async () => {
-    // Given a session left thinking by an event stamped T=100
+    // Given a session left mid-turn by an event stamped T=100
     const { fake, tracker, send, reconcile, lastState } = setUp();
     await send({ hook_event_name: "SessionStart", source: "startup" }, 10);
     await send({ hook_event_name: "UserPromptSubmit", prompt: "go" }, 100);
@@ -82,8 +82,8 @@ describe("a registry status against the stamps of the hook events", () => {
     fake.updateSession("s1", { status: "idle", statusUpdatedAt: 100 });
     await reconcile();
 
-    // Then the hooks keep thinking
-    expect(lastState()).toBe("thinking");
+    // Then the hooks keep it working
+    expect(lastState()).toBe("working");
 
     // And a registry idle one tick later does win, ending the turn
     fake.updateSession("s1", { status: "idle", statusUpdatedAt: 101 });

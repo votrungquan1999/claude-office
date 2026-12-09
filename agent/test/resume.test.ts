@@ -51,7 +51,7 @@ describe("a session resumed after its process died", () => {
 
     // Then it is working again with no leftover running step
     const resumed = await stored();
-    expect(resumed?.state).toBe("thinking");
+    expect(resumed?.state).toBe("working");
     expect(resumed?.runningSteps).toEqual([]);
 
     // When the new process is listed and later dies, the session sleeps again
@@ -63,7 +63,7 @@ describe("a session resumed after its process died", () => {
       procStart: second.procStart,
     });
     await agent.reconcile();
-    expect((await stored())?.state).toBe("thinking");
+    expect((await stored())?.state).toBe("working");
     await second.kill();
     await agent.reconcile();
     expect(await stored()).toMatchObject({

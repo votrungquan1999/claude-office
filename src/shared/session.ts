@@ -68,7 +68,7 @@ export const sessionDtoSchema = z.object({
   tags: z.array(tagDtoSchema).optional(),
   /** Whether the session ever got a prompt; one that never did is left out of the went-home list. */
   hadPrompt: z.boolean().optional(),
-  /** When the session entered its current room (Working and Thinking count as one), by the Mac's clock; absent on older rows. */
+  /** When the session entered its current room, by the Mac's clock; absent on older rows. */
   stateSince: z.string().optional(),
   /** Set while the owner keeps the employee at its desk after hiring it; absent for every other session. */
   kept: z.enum(["hired", "woken"]).optional(),

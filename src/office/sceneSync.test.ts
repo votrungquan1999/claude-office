@@ -318,7 +318,6 @@ describe("scene sync", () => {
       const sync = createSceneSync(office, { now: () => now });
       const states = [
         "working",
-        "thinking",
         "needsPermission",
         "waitingForYou",
         "review",
@@ -342,7 +341,7 @@ describe("scene sync", () => {
 
       // Then every employee sits in the room of its state
       expect(office.getCharacters().map((_ch, i) => roomOf(office, i))).toEqual(
-        sessions.map((s) => (s.state === "thinking" ? "working" : s.state)),
+        sessions.map((s) => s.state),
       );
 
       // When the first session flips to idle and the poll repeats after 1 s
@@ -622,7 +621,7 @@ describe("scene sync", () => {
       ).toBe(3);
     });
 
-    it("shows the state on the employee: busy while working or thinking, a permission bubble that stays until the dialog closes, idle when the turn is done", () => {
+    it("shows the state on the employee: busy while working, a permission bubble that stays until the dialog closes, idle when the turn is done", () => {
       // Given one employee
       const office = loadOffice();
       const sync = createSceneSync(office, { smoothMs: 0 });
@@ -639,10 +638,8 @@ describe("scene sync", () => {
       sync.apply([at("idle", 0)], { firstLoad: true });
       expect(employee().isActive).toBe(false);
 
-      // When it works and then thinks, it is busy
+      // When it works, it is busy
       sync.apply([at("working", 1)]);
-      expect(employee().isActive).toBe(true);
-      sync.apply([at("thinking", 2)]);
       expect(employee().isActive).toBe(true);
 
       // When it needs permission, it shows the bubble, and a poll puts it back if something cleared it
@@ -840,7 +837,7 @@ describe("scene sync", () => {
 
       // When the first session is resumed right after going home
       sync.apply([
-        { ...a, state: "thinking", changedAt: "2026-11-08T12:00:00.000Z" },
+        { ...a, state: "working", changedAt: "2026-11-08T12:00:00.000Z" },
       ]);
 
       // Then it is an employee again

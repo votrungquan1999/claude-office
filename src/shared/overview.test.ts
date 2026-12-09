@@ -68,11 +68,11 @@ describe("the company overview", () => {
     });
   });
 
-  it("counts each company's live sessions by room with Thinking in Working, flags companies that need the owner, and keeps an offline Mac's counts without a badge", () => {
+  it("counts each company's live sessions by room, flags companies that need the owner, and keeps an offline Mac's counts without a badge", () => {
     // Given an online Mac with one company in every live state, plus a departed session, and an offline Mac needing permission
     const sessions = [
       live("m1", "a", "/p/x", "working"),
-      live("m1", "b", "/p/x", "thinking"),
+      live("m1", "b", "/p/x", "working"),
       live("m1", "c", "/p/y", "needsPermission"),
       live("m1", "d", "/p/y", "waitingForYou"),
       live("m1", "e", "/p/y", "idle"),

@@ -33,7 +33,7 @@ async function seed(sessions: Collection) {
       state: "working",
       runningSteps: [{ text: "Editing foo.ts", startedAt: new Date() }],
     },
-    { ...base, sessionId: "t", cwd: "/Users/q/think", state: "thinking" },
+    { ...base, sessionId: "t", cwd: "/Users/q/between", state: "working" },
     { ...base, sessionId: "p", cwd: "/Users/q/perm", state: "needsPermission" },
     { ...base, sessionId: "q", cwd: "/Users/q/wait", state: "idle" },
   ]);
@@ -117,7 +117,7 @@ test.describe("employee labels", () => {
     // When each is selected, then its status line names its state
     const expected: Array<[string, string]> = [
       ["Studio Mac / work", "Working: Editing foo.ts"],
-      ["Studio Mac / think", "Thinking"],
+      ["Studio Mac / between", "Working"],
       ["Studio Mac / perm", "Needs permission"],
       ["Studio Mac / wait", "Idle"],
     ];

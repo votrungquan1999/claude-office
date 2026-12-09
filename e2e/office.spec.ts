@@ -82,11 +82,11 @@ test("the owner sees an office with five labelled rooms", async ({
   expect(posesOf("review")).toEqual(new Set(["stand", "sit"]));
 });
 
-test("idle, waiting-for-you and thinking sessions each sit in their own room, thinking inside Working", async ({
+test("idle and waiting-for-you sessions each sit in their own room, and a row stored as thinking by an older agent sits in Working", async ({
   context,
   page,
 }) => {
-  // Given one session each in the idle, waiting-for-you and thinking states
+  // Given one session each in the idle and waiting-for-you states, and one an older agent stored as thinking
   const client = new MongoClient(
     readFileSync(E2E_MONGO_URI_FILE, "utf8").trim(),
   );

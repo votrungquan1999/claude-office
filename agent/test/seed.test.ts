@@ -125,7 +125,7 @@ describe("an agent that starts while sessions are already running", () => {
       cwd: "/work/a/sub",
       deskName: "Fix the login bug",
       bridgeSessionId: "bridge-a",
-      state: "thinking",
+      state: "working",
       startedAt: new Date(STARTED_AT).toISOString(),
       hadPrompt: true,
     });
@@ -411,7 +411,7 @@ describe("an agent that starts while sessions are already running", () => {
       garbled: "idle",
       "oversized-last-record": "waitingForYou",
       "asked-then-interrupted": "waitingForYou",
-      "asked-but-busy": "thinking",
+      "asked-but-busy": "working",
       "asked-no-hooks": "waitingForYou",
       "asked-then-tool": "waitingForYou",
       "asked-then-tool-result": "waitingForYou",

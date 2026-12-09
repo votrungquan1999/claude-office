@@ -122,7 +122,7 @@ describe("a Review the owner moved to Idle, when the Mac's agent restarts", () =
     expect([row?.state, row?.stateSince]).toEqual(["idle", MOVED_AT]);
   }, 60_000);
 
-  it("stores Thinking for a Waiting for you the owner moved to Idle whose conversation is busy again", async () => {
+  it("stores Working for a Waiting for you the owner moved to Idle whose conversation is busy again", async () => {
     // When the agent restarts over a moved Waiting for you whose registry entry says busy
     const row = await restartOverReview(
       { reviewSeenAt: REVIEW_SINCE, reviewClearedAt: MOVED_AT },
@@ -130,8 +130,8 @@ describe("a Review the owner moved to Idle, when the Mac's agent restarts", () =
       "busy",
     );
 
-    // Then the move no longer holds it: it is busy with no step running, so Thinking, as any such employee
-    expect(row?.state).toBe("thinking");
+    // Then the move no longer holds it: it is busy, so Working, as any such employee
+    expect(row?.state).toBe("working");
   }, 60_000);
 
   it("keeps the stored time of a Waiting for you the owner has not moved to Idle, so a Move to Idle sent with it still matches", async () => {

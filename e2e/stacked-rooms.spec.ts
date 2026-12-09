@@ -64,7 +64,7 @@ test.describe("the stacked rooms on a phone", () => {
       ["w1", "waitingForYou", "Review PR comments"],
       ["w2", "waitingForYou", "Plan Q1 dashboard"],
       ["k1", "working", "Build invoice export"],
-      ["k2", "thinking", "Sketch the settings page"],
+      ["k2", "working", "Sketch the settings page"],
       ["r1", "review", "Audit signup emails"],
     ]);
 
@@ -88,7 +88,7 @@ test.describe("the stacked rooms on a phone", () => {
     }
     expect([...tops].sort((a, b) => a - b)).toEqual(tops);
 
-    // And each header shows its count, with the working and thinking employees together
+    // And each header shows its count
     const header = (name: string) =>
       page
         .getByRole("region", { name })

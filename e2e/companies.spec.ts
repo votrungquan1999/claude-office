@@ -69,7 +69,7 @@ test.describe("on a desktop", () => {
     await sessions.deleteMany({});
     await sessions.insertMany([
       session("air", "w", `${home}/claude-office`, "working"),
-      session("air", "t", `${home}/claude-office`, "thinking"),
+      session("air", "t", `${home}/claude-office`, "working"),
       session("air", "f", `${home}/other-app`, "waitingForYou"),
       session("air", "i", home, "idle"),
       session("air", "r", `${home}/other-app`, "review"),
@@ -100,7 +100,7 @@ test.describe("on a desktop", () => {
         ),
       ).resolves.toEqual(["personal", "workspace", "lab"]);
 
-      // And personal counts Thinking as Working and shows a badge for the one waiting and the one in Review
+      // And personal counts both working sessions and shows a badge for the one waiting and the one in Review
       const personal = page.locator('[data-company-name="personal"]');
       await expect(personal.getByLabel("2 working")).toBeVisible();
       await expect(personal.getByLabel("0 needs permission")).toBeVisible();

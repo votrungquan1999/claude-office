@@ -18,7 +18,7 @@ function session(extra: Partial<SessionDto> = {}): SessionDto {
     machineName: "Quan's MacBook Pro",
     sessionId: "s1",
     cwd: "/Users/q/Documents/git-repos/personal/claude-office",
-    state: "thinking",
+    state: "working",
     startedAt: new Date().toISOString(),
     changedAt: new Date().toISOString(),
     ...extra,
@@ -69,17 +69,10 @@ describe("the details panel", () => {
     vi.useRealTimers();
   });
 
-  it("shows a state band worded for each of the seven states, in the room's data-state, and 'Mac offline' over any state when the Mac is offline", () => {
+  it("shows a state band worded for each of the six states, in the room's data-state, and 'Mac offline' over any state when the Mac is offline", () => {
     // Given one panel per state, an offline Mac and a session that went home
     const cases: Array<[string, SessionDto, boolean, string, string]> = [
       ["working", session({ state: "working" }), false, "Working", "working"],
-      [
-        "thinking",
-        session({ state: "thinking" }),
-        false,
-        "Thinking",
-        "thinking",
-      ],
       [
         "needsPermission",
         session({ state: "needsPermission" }),
@@ -244,7 +237,7 @@ describe("the details panel", () => {
     expect(screen.getByTestId("terminal-time").textContent).toBe("0s");
   });
 
-  it("words the terminal box for thinking, waiting, idle and working without a step, and hides it when the session went home or its Mac is offline", () => {
+  it("words the terminal box for waiting, idle and working without a step, and hides it when the session went home or its Mac is offline", () => {
     const text = () =>
       screen.queryByTestId("terminal-text")?.textContent ?? null;
     const check = (s: SessionDto, offline: string[] = []) => {
@@ -256,7 +249,6 @@ describe("the details panel", () => {
 
     // Then each state words its box
     expect(check(session({ state: "working" }))).toBe("> working…");
-    expect(check(session({ state: "thinking" }))).toBe("> thinking…");
     expect(check(session({ state: "waitingForYou" }))).toBe(
       "> waiting for your reply",
     );
@@ -441,9 +433,9 @@ describe("the details panel", () => {
     cleanup();
     vi.setSystemTime(new Date("2026-11-09T10:00:00Z"));
 
-    // And hours read "1h 05m", a thinking session keeps counting, and a went-home session counts from when it left
-    open(session({ state: "thinking", stateSince: "2026-11-09T08:55:00Z" }));
-    expect(line()).toBe("Thinking · 1h 05m");
+    // And hours read "1h 05m", a working session keeps counting, and a went-home session counts from when it left
+    open(session({ state: "working", stateSince: "2026-11-09T08:55:00Z" }));
+    expect(line()).toBe("Working · 1h 05m");
     cleanup();
     open(session({ state: "wentHome", stateSince: "2026-11-09T09:30:00Z" }));
     expect(line()).toBe("Went home · 30m 00s");
@@ -563,7 +555,7 @@ describe("the details panel", () => {
       session({ state: "idle", kept: "hired", notRunning: true }),
     ];
     const notWakeable = [
-      session({ state: "thinking" }),
+      session({ state: "working" }),
       session({ state: "needsPermission", kept: "hired", waitingAtMac: true }),
       session({ state: "idle", kept: "hired", starting: true }),
     ];
@@ -759,13 +751,13 @@ describe("the details panel", () => {
   it("offers Dismiss for a kept employee in any state and never for a plain one", () => {
     // Given the panel for each kind of kept employee and for plain ones
     const kept = [
-      session({ state: "thinking", kept: "hired" }),
+      session({ state: "working", kept: "hired" }),
       session({ state: "idle", kept: "woken", notRunning: true }),
       session({ state: "needsPermission", kept: "hired", waitingAtMac: true }),
       session({ state: "idle", kept: "woken", starting: true }),
     ];
     const plain = [
-      session({ state: "thinking" }),
+      session({ state: "working" }),
       session({ state: "wentHome", endedAt: new Date().toISOString() }),
     ];
 
@@ -783,7 +775,7 @@ describe("the details panel", () => {
   });
 
   it("disables Dismiss for an offline Mac and for an out-of-date agent, saying to update it, and keeps it enabled for a Mac that can take orders", () => {
-    const hired = session({ state: "thinking", kept: "hired" });
+    const hired = session({ state: "working", kept: "hired" });
     const dismissButton = () =>
       screen.getByTestId("dismiss-button") as HTMLButtonElement;
 
@@ -813,7 +805,7 @@ describe("the details panel", () => {
     afterEach(() => {
       vi.unstubAllGlobals();
     });
-    const hired = () => session({ state: "thinking", kept: "hired" });
+    const hired = () => session({ state: "working", kept: "hired" });
 
     it("says 'Dismissing…' while pending and disables Dismiss, then why it failed when the Mac could not do it", async () => {
       // Given an order the Mac has not picked up, then one it failed
@@ -1105,7 +1097,7 @@ describe("the Dismiss pop-up", () => {
     expect(onDismiss).not.toHaveBeenCalled();
   });
 
-  it("adds a strong warning for an employee that is working, thinking or waiting on your permission, and none for any other state or a window still opening", () => {
+  it("adds a strong warning for an employee that is working or waiting on your permission, and none for any other state or a window still opening", () => {
     // Given what the pop-up says for each kind of hired employee
     const warningFor = (extra: Partial<SessionDto>) => {
       const { unmount } = openWithWake(session({ kept: "hired", ...extra }), {
@@ -1117,11 +1109,8 @@ describe("the Dismiss pop-up", () => {
       return /dismissing stops it/.test(text) ? text : null;
     };
 
-    // Then working and thinking say it is working, needs permission says it waits on the owner
+    // Then working says it is working, needs permission says it waits on the owner
     expect(warningFor({ state: "working" })).toContain(
-      "It is working right now; dismissing stops it.",
-    );
-    expect(warningFor({ state: "thinking" })).toContain(
       "It is working right now; dismissing stops it.",
     );
     expect(warningFor({ state: "needsPermission" })).toContain(

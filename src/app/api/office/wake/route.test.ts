@@ -193,7 +193,7 @@ describe("waking an employee", () => {
 
   it("refuses a session that is running, waiting, starting, unknown, or belongs to another Mac, storing nothing", async () => {
     // Given sessions in each state that cannot be woken, and a went-home one on another Mac
-    await seedSession("running", { state: "thinking" });
+    await seedSession("running", { state: "working" });
     await seedSession("waiting", {
       state: "needsPermission",
       kept: "hired",

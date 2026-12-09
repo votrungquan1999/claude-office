@@ -59,7 +59,7 @@ describe("a window the office opened when the registry cannot be read", () => {
 
     // Then the desk is a working desk, no longer waiting at the Mac
     const [desk] = await officeSessions();
-    expect(desk).toMatchObject({ sessionId, state: "thinking" });
+    expect(desk).toMatchObject({ sessionId, state: "working" });
     expect(desk).not.toHaveProperty("waitingAtMac");
   });
 

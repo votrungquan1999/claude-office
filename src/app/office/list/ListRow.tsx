@@ -52,7 +52,6 @@ interface RowStyle {
 
 const ROW_STYLES = {
   working: { bar: "bg-room-working", text: "text-room-working" },
-  thinking: { bar: "bg-room-working", text: "text-room-working" },
   needsPermission: {
     bar: "bg-room-permission",
     text: "text-room-permission",

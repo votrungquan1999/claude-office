@@ -41,7 +41,7 @@ function derive(memory: Omit<StateMemory, "state">): StateMemory {
             : memory.result === "reports"
               ? "review"
               : "idle"
-          : memory.base;
+          : "working";
   return { ...memory, state };
 }
 

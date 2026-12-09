@@ -78,7 +78,6 @@ interface BandStyle {
 
 const BAND_STYLES = {
   working: { background: "bg-room-working", text: "text-bg-dark" },
-  thinking: { background: "bg-room-working", text: "text-bg-dark" },
   needsPermission: { background: "bg-room-permission", text: "text-bg-dark" },
   waitingForYou: {
     background: "bg-room-waiting-for-you",
@@ -148,8 +147,7 @@ function boxOf(session: SessionDto, nowMs: number) {
     const latest = running.at(-1);
     text = latest ? latest.text : "working…";
     since = latest?.startedAt;
-  } else if (session.state === "thinking") text = "thinking…";
-  else if (session.state === "waitingForYou") text = "waiting for your reply";
+  } else if (session.state === "waitingForYou") text = "waiting for your reply";
   else if (session.state === "idle" || session.state === "review")
     text = session.recentSteps?.at(-1)?.text ?? null;
   if (text === null) return null;

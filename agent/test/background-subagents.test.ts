@@ -252,7 +252,7 @@ describe("a background sub-agent keeps the desk working after the turn ended", (
     await send({ ...sub, hook_event_name: "SubagentStart" });
 
     // When a new prompt starts a turn and that turn ends while the sub-agent runs on
-    const thinking = await send({
+    const during = await send({
       hook_event_name: "UserPromptSubmit",
       prompt: "next",
     });
@@ -261,8 +261,8 @@ describe("a background sub-agent keeps the desk working after the turn ended", (
       last_assistant_message: "Done.",
     });
 
-    // Then the desk thinks during the turn and keeps working after it
-    expect([thinking, ended]).toEqual(["thinking", "working"]);
+    // Then the desk works during the turn and keeps working after it
+    expect([during, ended]).toEqual(["working", "working"]);
 
     // When the sub-agent stops
     const done = await send({ ...sub, hook_event_name: "SubagentStop" });

@@ -61,7 +61,7 @@ describe("dismissing an employee", () => {
 
   it("stores one pending dismiss order for a kept session in each state, without any text", async () => {
     // Given kept sessions that are running, not running, waiting at the Mac and starting
-    await seedSession("s1", { kept: "hired", state: "thinking" });
+    await seedSession("s1", { kept: "hired", state: "working" });
     await seedSession("s2", { kept: "woken", notRunning: true });
     await seedSession("s3", {
       kept: "hired",
@@ -157,7 +157,7 @@ describe("dismissing an employee", () => {
 
   it("refuses a session that is not kept, is unknown, or belongs to another Mac, storing nothing", async () => {
     // Given an ordinary session, and a kept one on another Mac
-    await seedSession("plain", { state: "thinking" });
+    await seedSession("plain", { state: "working" });
     const db = await getDb();
     await db.collection("machines").insertOne({
       machineId: "mac-other",

@@ -242,7 +242,7 @@ describe("dismissing a hired or woken employee", () => {
     const [desk] = await officeSessions();
     expect(desk).toMatchObject({
       sessionId,
-      state: "thinking",
+      state: "working",
       hadPrompt: true,
     });
     expect(desk).not.toHaveProperty("kept");

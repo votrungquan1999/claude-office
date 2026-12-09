@@ -92,7 +92,7 @@ describe("a session whose process is gone goes home", () => {
       await agent.flush();
       return (await sessions.findOne({ sessionId }))?.state;
     };
-    expect(await state("interrupted")).toBe("thinking");
+    expect(await state("interrupted")).toBe("working");
     expect(await state("busy")).toBe("working");
 
     // When the registry, written after the last hook event, says idle, busy and waiting
@@ -114,7 +114,7 @@ describe("a session whose process is gone goes home", () => {
     expect(await state("interrupted")).toBe("waitingForYou");
     expect(await state("asks")).toBe("needsPermission");
     expect(await state("busy")).toBe("working");
-    expect(await state("stale")).toBe("thinking");
+    expect(await state("stale")).toBe("working");
   }, 60_000);
   it("keeps Waiting for you when Claude Code's registry says idle after the turn ended with a question", async () => {
     // Given a Mac with a running session whose turn ended with a question

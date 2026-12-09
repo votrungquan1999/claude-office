@@ -78,11 +78,11 @@ describe("events that arrive late, twice or out of order", () => {
     await slowPost.finish();
     await agent.flush();
 
-    // Then no tool is left running and the session is thinking, not working
+    // Then no tool is left running and the turn goes on
     const stored = await (await getDb())
       .collection("sessions")
       .findOne({ sessionId: "s1" });
-    expect(stored?.state).toBe("thinking");
+    expect(stored?.state).toBe("working");
     expect(stored?.runningSteps).toEqual([]);
   }, 60_000);
 

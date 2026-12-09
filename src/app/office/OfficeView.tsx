@@ -115,7 +115,6 @@ function storeCompany(key: string): void {
 
 const STATUS_LINES = {
   working: "Working",
-  thinking: "Thinking",
   needsPermission: "Needs permission",
   waitingForYou: "Waiting for you",
   review: "Review",

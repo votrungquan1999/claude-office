@@ -176,7 +176,7 @@ interface Tracked {
   launchedAt?: number;
   /** The name a previous run stored, used until a better one is known. */
   storedDeskName?: string;
-  /** The room last published (Working and Thinking are one), to tell when the session changes room. */
+  /** The room last published, to tell when the session changes room. */
   publishedRoom?: string;
   /** When the session entered `publishedRoom`, by the Mac's clock. */
   stateSince?: number;
@@ -200,15 +200,6 @@ function storedResult(seed: SeedSession): TurnResult | undefined {
   }
   // "waiting" is the old name of Idle.
   return stored === "idle" || stored === "waiting" ? "nothing" : undefined;
-}
-
-/**
- * The room a published state puts a session in, for telling a room change from a wording change.
- * @param state - The published state.
- * @returns The state, with Thinking counted as Working.
- */
-function roomOf(state: SessionState): string {
-  return state === "thinking" ? "working" : state;
 }
 
 /**
@@ -386,10 +377,10 @@ export class SessionTracker {
       );
       tracked.tags = [...(seed.tags ?? [])];
       // A restart keeps the registry's own time in the status, so long-running sessions do not read 0s.
-      tracked.publishedRoom = roomOf(tracked.memory.state);
+      tracked.publishedRoom = tracked.memory.state;
       const sameRoom =
         seed.storedState !== undefined &&
-        roomOf(seed.storedState) === tracked.publishedRoom;
+        seed.storedState === tracked.publishedRoom;
       // A Review or Waiting for you the owner moved to Idle keeps counting Idle from the move, also after a second restart.
       const movedAt =
         storedTurn === "nothing" &&
@@ -767,7 +758,7 @@ export class SessionTracker {
           ? initialStateMemory("asks")
           : applyRegistryStatus(tracked.memory, entry.status);
         // The registry knows when the status changed; publish() would stamp the room with now.
-        const room = roomOf(tracked.memory.state);
+        const room = tracked.memory.state;
         if (tracked.endedAt === undefined && tracked.publishedRoom !== room) {
           tracked.publishedRoom = room;
           tracked.stateSince = entry.statusUpdatedAt ?? this.options.now();
@@ -1340,7 +1331,7 @@ export class SessionTracker {
     const launching = tracked.interactive ? undefined : tracked.launchWait;
     // Compared on the published state: a went-home session keeps its memory state.
     const state = publishedState(tracked, launching, notRunning);
-    const room = notRunning ? "notRunning" : roomOf(state);
+    const room = notRunning ? "notRunning" : state;
     if (tracked.publishedRoom !== room) {
       tracked.publishedRoom = room;
       tracked.stateSince = tracked.endedAt ?? this.options.now();

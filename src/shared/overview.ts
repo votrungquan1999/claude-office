@@ -8,7 +8,7 @@ import type { FolderDto } from "./folders";
 import { needsYouCount } from "./needs-you";
 import type { MachineDto, SessionDto } from "./session";
 
-/** Sessions in a company by room; Thinking counts as Working. */
+/** Sessions in a company by room. */
 export interface CompanyCounts {
   working: number;
   needsPermission: number;
@@ -89,8 +89,7 @@ export function buildOverview(input: OverviewInput): Overview {
     const entry = home && overviews.get(home.companyKey);
     if (!entry || session.state === "wentHome") continue;
     entry.active = true;
-    const room = session.state === "thinking" ? "working" : session.state;
-    entry.counts[room] += 1;
+    entry.counts[session.state] += 1;
   }
   for (const session of input.departures) {
     const home = tree.companyOf(session);

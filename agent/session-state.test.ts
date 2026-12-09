@@ -54,8 +54,8 @@ describe("session state rules", () => {
     ]);
 
     // Then both wait for the owner
-    expect(plain).toEqual(["thinking", "waitingForYou"]);
-    expect(followUp).toEqual(["thinking", "waitingForYou"]);
+    expect(plain).toEqual(["working", "waitingForYou"]);
+    expect(followUp).toEqual(["working", "waitingForYou"]);
   });
 
   it("stays working until the last of several parallel tools finishes", () => {
@@ -67,7 +67,7 @@ describe("session state rules", () => {
         post("a"),
         post("b"),
       ]),
-    ).toEqual(["thinking", "working", "working", "working", "thinking"]);
+    ).toEqual(["working", "working", "working", "working", "working"]);
   });
 
   it("lets subagent tools keep the parent working, and a sub-agent still running when the turn ends keep it working", () => {
@@ -83,7 +83,7 @@ describe("session state rules", () => {
         post("y", sub),
       ]),
     ).toEqual([
-      "thinking",
+      "working",
       "working",
       "working",
       "working",
@@ -117,24 +117,24 @@ describe("session state rules", () => {
     ];
     for (const dialog of dialogs) {
       expect(states([turn, dialog]), JSON.stringify(dialog)).toEqual([
-        "thinking",
+        "working",
         "needsPermission",
       ]);
     }
 
     // And each way a dialog closes puts the employee back to work
     const closers: Array<[Partial<HookEvent>, string]> = [
-      [{ hook_event_name: "PermissionDenied", tool_name: "Bash" }, "thinking"],
-      [{ hook_event_name: "ElicitationResult" }, "thinking"],
+      [{ hook_event_name: "PermissionDenied", tool_name: "Bash" }, "working"],
+      [{ hook_event_name: "ElicitationResult" }, "working"],
       [
         {
           hook_event_name: "Notification",
           notification_type: "elicitation_complete",
         },
-        "thinking",
+        "working",
       ],
       [pre("next"), "working"],
-      [{ hook_event_name: "UserPromptSubmit" }, "thinking"],
+      [{ hook_event_name: "UserPromptSubmit" }, "working"],
     ];
     const open: Partial<HookEvent> = {
       hook_event_name: "Notification",
@@ -152,24 +152,24 @@ describe("session state rules", () => {
         pre("q", { tool_name: "AskUserQuestion" }),
         post("q", { tool_name: "AskUserQuestion" }),
       ]),
-    ).toEqual(["thinking", "needsPermission", "thinking"]);
+    ).toEqual(["working", "needsPermission", "working"]);
   });
 
-  it("goes back to thinking after a failed tool, and to Waiting for you after an interrupt or a failed turn", () => {
+  it("keeps working after a failed tool, and to Waiting for you after an interrupt or a failed turn", () => {
     const turn = { hook_event_name: "UserPromptSubmit" };
     const failure = (id: string, extra: Partial<HookEvent> = {}) =>
       post(id, { hook_event_name: "PostToolUseFailure", ...extra });
     expect(states([turn, pre("a"), failure("a")])).toEqual([
-      "thinking",
       "working",
-      "thinking",
+      "working",
+      "working",
     ]);
     expect(
       states([turn, pre("a"), pre("b"), failure("a", { is_interrupt: true })]),
-    ).toEqual(["thinking", "working", "working", "waitingForYou"]);
+    ).toEqual(["working", "working", "working", "waitingForYou"]);
     expect(
       states([turn, pre("a"), { hook_event_name: "StopFailure" }]),
-    ).toEqual(["thinking", "working", "waitingForYou"]);
+    ).toEqual(["working", "working", "waitingForYou"]);
   });
 
   it("ignores a Pre that arrives after its Post, and a late idle prompt once a new turn started", () => {
@@ -179,16 +179,16 @@ describe("session state rules", () => {
       notification_type: "idle_prompt",
     };
     expect(states([turn, pre("a"), post("a"), pre("a")])).toEqual([
-      "thinking",
       "working",
-      "thinking",
-      "thinking",
+      "working",
+      "working",
+      "working",
     ]);
     expect(states([{ hook_event_name: "Stop" }, idle, turn, idle])).toEqual([
       "waitingForYou",
       "waitingForYou",
-      "thinking",
-      "thinking",
+      "working",
+      "working",
     ]);
   });
 
@@ -199,7 +199,7 @@ describe("session state rules", () => {
       post(id),
     ]);
     const all = states([turn, pre("a"), post("a"), ...later, pre("a")]);
-    expect(all.at(-1)).toBe("thinking");
+    expect(all.at(-1)).toBe("working");
   });
 
   it("keeps the tool a permission dialog names when the dialog's notification arrives, so the tool finishing closes it", () => {
@@ -220,11 +220,11 @@ describe("session state rules", () => {
         post("b1", { tool_name: "Bash" }),
       ]),
     ).toEqual([
-      "thinking",
+      "working",
       "working",
       "needsPermission",
       "needsPermission",
-      "thinking",
+      "working",
     ]);
   });
 
@@ -240,13 +240,13 @@ describe("session state rules", () => {
         post("b", { tool_name: "Bash" }),
       ]),
     ).toEqual([
-      "thinking",
+      "working",
       "working",
       "needsPermission",
       "needsPermission",
       "needsPermission",
       "needsPermission",
-      "thinking",
+      "working",
     ]);
   });
 
@@ -261,11 +261,11 @@ describe("session state rules", () => {
         { hook_event_name: "PermissionDenied", tool_name: "Bash" },
       ]),
     ).toEqual([
-      "thinking",
+      "working",
       "needsPermission",
       "needsPermission",
       "needsPermission",
-      "thinking",
+      "working",
     ]);
   });
 
@@ -285,7 +285,7 @@ describe("session state rules", () => {
         post("x", { ...sub, tool_name: "Bash" }),
       ]),
     ).toEqual([
-      "thinking",
+      "working",
       "working",
       "working",
       "needsPermission",
@@ -328,7 +328,7 @@ describe("session state rules", () => {
         post("a", { tool_name: "Bash" }),
         { hook_event_name: "SessionStart", source: "resume" },
       ]),
-    ).toEqual(["thinking", "working", "working", "thinking", "idle"]);
+    ).toEqual(["working", "working", "working", "working", "idle"]);
   });
 
   it("treats a busy registry status after a permission request as the dialog being approved", () => {
@@ -349,14 +349,14 @@ describe("session state rules", () => {
   });
 
   it("ends a turn the hooks saw start when the registry says idle", () => {
-    // Given a session the hooks left thinking
+    // Given a session the hooks left mid-turn
     const memory = reduceState(initialStateMemory(), {
       hook_event_name: "UserPromptSubmit",
       session_id: "s1",
       prompt: "go",
       hookTs: 1,
     } as HookEvent);
-    expect(memory.state).toBe("thinking");
+    expect(memory.state).toBe("working");
 
     // Then the registry's idle puts it in Idle
     expect(applyRegistryStatus(memory, "idle").state).toBe("idle");

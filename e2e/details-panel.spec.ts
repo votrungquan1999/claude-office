@@ -339,13 +339,7 @@ test("the state band is coloured like the employee's room", async ({
   await client.connect();
   const sessions = client.db(E2E_DB).collection("sessions");
   await sessions.deleteMany({});
-  const states = [
-    "working",
-    "thinking",
-    "needsPermission",
-    "waitingForYou",
-    "idle",
-  ];
+  const states = ["working", "needsPermission", "waitingForYou", "idle"];
   await sessions.insertMany(
     states.map((state, i) => ({
       machineId: "m1",
@@ -365,7 +359,7 @@ test("the state band is coloured like the employee's room", async ({
       .poll(() =>
         page.evaluate(() => window.__officeTestHooks?.getCharacters().length),
       )
-      .toBe(5);
+      .toBe(states.length);
     const panel = page.getByTestId("details-panel");
     const band = panel.getByTestId("state-band");
     const seen: Record<string, string> = {};
@@ -378,7 +372,7 @@ test("the state band is coloured like the employee's room", async ({
         .poll(() =>
           page.evaluate(() => window.__officeTestHooks?.getCharacters().length),
         )
-        .toBe(5);
+        .toBe(states.length);
       await clickEmployee(page, i + 1);
       await expect(panel.getByTestId("folder")).toHaveText(
         `~/projects/p${i + 1}`,
@@ -392,7 +386,6 @@ test("the state band is coloured like the employee's room", async ({
     // Then each band is worded and coloured for its room
     expect(seen).toEqual({
       working: "Working|rgb(55, 148, 255)",
-      thinking: "Thinking|rgb(55, 148, 255)",
       needsPermission: "Needs you|rgb(196, 119, 44)",
       waitingForYou: "Waiting for you|rgb(224, 176, 32)",
       idle: "Idle|rgb(79, 168, 74)",

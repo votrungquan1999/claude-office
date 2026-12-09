@@ -7,8 +7,8 @@ export interface SessionRow {
   sessionId: string;
   cwd: string;
   startCwd?: string;
-  /** `waiting` is the legacy name of the finished-turn state. */
-  state: SessionDto["state"] | "waiting";
+  /** `waiting` is the legacy name of the finished-turn state; `thinking` the legacy name of a turn between tools. */
+  state: SessionDto["state"] | "waiting" | "thinking";
   startedAt: Date;
   endedAt?: Date;
   bridgeSessionId?: string;
@@ -69,7 +69,9 @@ function toDto(row: SessionRow): SessionDto {
       ? "review"
       : row.state === "waiting" || cleared
         ? "idle"
-        : row.state,
+        : row.state === "thinking"
+          ? "working"
+          : row.state,
     startedAt: row.startedAt.toISOString(),
     ...(row.endedAt ? { endedAt: row.endedAt.toISOString() } : {}),
     ...(row.deskName ? { deskName: row.deskName } : {}),

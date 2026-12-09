@@ -8,7 +8,7 @@ describe("an employee moves to the room matching its session", () => {
   const { setUpMac, officeSessions } = useMacHarness();
   const processes = useLiveProcesses();
 
-  it("follows a turn: idle, thinking, working, needs permission, thinking, waiting for you", async () => {
+  it("follows a turn: idle, working, needs permission, working, waiting for you, never thinking", async () => {
     // Given a Mac with one interactive session
     const { fake, agent } = await setUpMac("machine-air", "Quan's MacBook Air");
     fake.addSession({ sessionId: "s1", cwd: "/work/app" });
@@ -42,13 +42,13 @@ describe("an employee moves to the room matching its session", () => {
       await send({ hook_event_name: "Stop" }),
     ];
 
-    // Then it was idle, thinking, working, needs permission, thinking, waiting for you
+    // Then a turn in progress shows Working whether or not a tool runs
     expect(states).toEqual([
       "idle",
-      "thinking",
+      "working",
       "working",
       "needsPermission",
-      "thinking",
+      "working",
       "waitingForYou",
     ]);
   });
@@ -56,7 +56,7 @@ describe("an employee moves to the room matching its session", () => {
   describe("time in the current room", () => {
     const T0 = Date.parse("2026-11-09T10:00:00.000Z");
 
-    it("stamps the moment a session enters a room, and keeps the stamp while it stays in the room, a Working-Thinking flip included", async () => {
+    it("stamps the moment a session enters a room, and keeps the stamp while it stays in the room, between tools included", async () => {
       // Given a Mac with a fake clock and one session
       let clock = T0;
       const { fake, agent } = await setUpMac(
@@ -83,7 +83,7 @@ describe("an employee moves to the room matching its session", () => {
       const at = (offsetS: number) =>
         new Date(T0 + offsetS * 1000).toISOString();
 
-      // When the session starts idle, thinks, works, asks for permission and finishes
+      // When the session starts idle, works, asks for permission and finishes
       const stamps = [
         await sendAt(0, { hook_event_name: "SessionStart", source: "startup" }),
         await sendAt(10, {
@@ -107,7 +107,7 @@ describe("an employee moves to the room matching its session", () => {
         await sendAt(40, { hook_event_name: "Stop" }),
       ];
 
-      // Then each stamp is the moment the room was entered: thinking -> working keeps the time, thinking after the approval restamps
+      // Then each stamp is the moment the room was entered: a tool starting keeps the time, working again after the approval restamps
       expect(stamps).toEqual([at(0), at(10), at(10), at(30), at(35), at(40)]);
     });
 

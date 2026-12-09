@@ -48,7 +48,6 @@ export const ROOM_DISPLAY_NAMES: Record<Room, string> = {
 /** The room each session state sends an employee to; a session that went home keeps its current room. */
 export const ROOM_OF_STATE: Record<SessionState, Room | null> = {
   working: Room.Working,
-  thinking: Room.Working,
   needsPermission: Room.NeedsPermission,
   waitingForYou: Room.WaitingForYou,
   review: Room.Review,

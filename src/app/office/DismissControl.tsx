@@ -49,7 +49,7 @@ interface DismissControlProps {
 function strongWarning(session: DismissControlProps["session"]) {
   // A window at the trust question or still opening has done no work yet.
   if (session.waitingAtMac || session.starting) return undefined;
-  if (session.state === "working" || session.state === "thinking")
+  if (session.state === "working")
     return "It is working right now; dismissing stops it.";
   if (session.state === "needsPermission")
     return "It is waiting for your permission; dismissing stops it.";

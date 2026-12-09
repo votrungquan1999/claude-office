@@ -32,7 +32,7 @@ const live = (
 function fixture() {
   const sessions = [
     live("m1", "a", "/p/x", "working"),
-    live("m1", "b", "/p/x", "thinking"),
+    live("m1", "b", "/p/x", "working"),
     live("m1", "c", "/p/x", "idle"),
     live("m1", "d", "/q/y", "needsPermission"),
     live("m1", "e", "/q/y", "waitingForYou"),
