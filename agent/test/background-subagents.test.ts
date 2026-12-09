@@ -64,11 +64,15 @@ describe("a background sub-agent keeps the desk working after the turn ended", (
     expect(done).toBe("waitingForYou");
   });
 
-  it("works again when a sub-agent that stopped to wait on its own background job wakes up, until it stops again", async () => {
-    // Given a turn that ended in Waiting for you and a background sub-agent that stopped to wait on its own job
+  it("keeps working while a sub-agent waits on its own background job, through its wake, until it stops with nothing left running", async () => {
+    // Given a turn that ended in Waiting for you and a background sub-agent that stopped to wait on its own job, which Claude Code lists as running
     const { send } = await endedTurn("Started it in the background.");
     await send({ ...sub, hook_event_name: "SubagentStart" });
-    const paused = await send({ ...sub, hook_event_name: "SubagentStop" });
+    const paused = await send({
+      ...sub,
+      hook_event_name: "SubagentStop",
+      background_tasks: [{ id: "job1", type: "shell", status: "running" }],
+    });
 
     // When its job finishes and it runs tools again
     const woke = await send({
@@ -84,10 +88,14 @@ describe("a background sub-agent keeps the desk working after the turn ended", (
       tool_use_id: "t2",
     });
 
-    // Then the desk works from its first new event until it stops again
-    const done = await send({ ...sub, hook_event_name: "SubagentStop" });
+    // Then the desk works from the pause until it stops with no job running
+    const done = await send({
+      ...sub,
+      hook_event_name: "SubagentStop",
+      background_tasks: [],
+    });
     expect([paused, woke, between, done]).toEqual([
-      "waitingForYou",
+      "working",
       "working",
       "working",
       "waitingForYou",

@@ -147,6 +147,20 @@ export function reduceEvent(data, hookTs, env) {
     // The request keeps pasted text; 4,000 leaves room for paste tags ahead of the 2,000-character cut.
     event.full_prompt = typed.slice(0, FULL_PROMPT_MAX);
   }
+  // Only the ids of jobs still to finish: their descriptions and commands are free text.
+  if (
+    (data.hook_event_name === "Stop" ||
+      data.hook_event_name === "SubagentStop") &&
+    Array.isArray(data.background_tasks)
+  ) {
+    event.background_task_ids = data.background_tasks
+      .filter(
+        (job) =>
+          (job?.status === "running" || job?.status === "pending") &&
+          typeof job.id === "string",
+      )
+      .map((job) => job.id);
+  }
   // Stop only: the end of the turn's last answer says whether it asked the owner something.
   if (data.hook_event_name === "Stop") {
     if (typeof data.stop_hook_active === "boolean")

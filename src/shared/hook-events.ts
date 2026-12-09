@@ -40,6 +40,8 @@ export const hookEventSchema = z.object({
   stop_hook_active: z.boolean().optional(),
   last_assistant_message: z.string().max(1000).optional(),
   session_title: z.string().optional(),
+  /** Stop and SubagentStop: ids of the background jobs Claude Code lists as running; their descriptions and commands are never forwarded. */
+  background_task_ids: z.array(z.string()).optional(),
   tool_input: reducedToolInputSchema.optional(),
 });
 

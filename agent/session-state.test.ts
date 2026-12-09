@@ -3,8 +3,11 @@ import type { HookEvent } from "../src/shared/hook-events";
 import type { SessionState } from "../src/shared/session-state";
 import {
   applyRegistryStatus,
+  endTurnUnseen,
   initialStateMemory,
+  reduceLate,
   reduceState,
+  type StateMemory,
 } from "./session-state";
 
 /** Feeds events in order and returns the state after each one. */
@@ -360,5 +363,170 @@ describe("session state rules", () => {
 
     // Then the registry's idle puts it in Idle
     expect(applyRegistryStatus(memory, "idle").state).toBe("idle");
+  });
+
+  it("keeps Working through an Esc, a turn end with no job list and Claude Code's idle status while a job listed at the last turn end may still run", () => {
+    // Given a turn that ended with a background shell listed as running, then a new turn
+    const ended = [
+      { hook_event_name: "UserPromptSubmit" },
+      { hook_event_name: "Stop", background_task_ids: ["shell1"] },
+      { hook_event_name: "UserPromptSubmit" },
+      pre("t1"),
+    ];
+
+    // When that turn is cut off by Esc, or ends in an API error that sends no list, and Claude Code then says idle
+    const afterEsc = states([
+      ...ended,
+      {
+        ...post("t1"),
+        hook_event_name: "PostToolUseFailure",
+        is_interrupt: true,
+      },
+    ]);
+    let memory = initialStateMemory();
+    for (const [index, event] of [
+      ...ended,
+      post("t1"),
+      { hook_event_name: "StopFailure" },
+    ].entries()) {
+      memory = reduceState(memory, {
+        hook_event_name: "Stop",
+        session_id: "s1",
+        hookTs: index,
+        ...event,
+      } as HookEvent);
+    }
+
+    // Then the desk keeps working until a turn end lists no running job
+    expect(afterEsc.at(-1)).toBe("working");
+    expect(memory.state).toBe("working");
+    expect(applyRegistryStatus(memory, "idle").state).toBe("working");
+    expect(
+      reduceState(memory, {
+        hook_event_name: "Stop",
+        session_id: "s1",
+        hookTs: 99,
+        background_task_ids: [],
+      }).state,
+    ).toBe("waitingForYou");
+  });
+});
+
+describe("the running list", () => {
+  const sub = { agent_id: "sub1", agent_type: "general-purpose" };
+
+  /** Feeds events in order and returns the memory after the last one. */
+  function memoryAfter(events: Array<Partial<HookEvent>>): StateMemory {
+    let memory = initialStateMemory();
+    for (const [index, event] of events.entries()) {
+      memory = reduceState(memory, {
+        hook_event_name: "Stop",
+        session_id: "s1",
+        hookTs: index,
+        ...event,
+      });
+    }
+    return memory;
+  }
+
+  it("leaves out the stopping sub-agent itself, so the last sub-agent to stop ends in Waiting for you", () => {
+    // Given a turn that ended with nothing else running while a sub-agent runs
+    const events = [
+      { hook_event_name: "UserPromptSubmit" },
+      { ...sub, hook_event_name: "SubagentStart" },
+      { hook_event_name: "Stop", background_task_ids: [] },
+    ];
+
+    // When the sub-agent stops with a list that names only itself
+    const after = states([
+      ...events,
+      {
+        ...sub,
+        hook_event_name: "SubagentStop",
+        background_task_ids: ["sub1"],
+      },
+    ]);
+
+    // Then the desk waits for the owner
+    expect(after.slice(-2)).toEqual(["working", "waitingForYou"]);
+  });
+
+  it("keeps the listed jobs when Claude Code's idle status ends a turn the hooks never saw end", () => {
+    // Given a turn that ended with a shell running, then a new turn with no Stop
+    const memory = memoryAfter([
+      { hook_event_name: "UserPromptSubmit" },
+      { hook_event_name: "Stop", background_task_ids: ["shell1"] },
+      { hook_event_name: "UserPromptSubmit" },
+    ]);
+
+    // When Claude Code's idle status ends that turn
+    const ended = endTurnUnseen(memory);
+
+    // Then the shell still keeps the desk working
+    expect(ended.state).toBe("working");
+  });
+
+  it("ignores the list of a SubagentStop that arrives late", () => {
+    // Given a turn that ended with a shell running
+    const memory = memoryAfter([
+      { hook_event_name: "UserPromptSubmit" },
+      { ...sub, hook_event_name: "SubagentStart" },
+      { hook_event_name: "Stop", background_task_ids: ["shell1"] },
+    ]);
+
+    // When a SubagentStop stamped before that Stop arrives with an older list
+    const late = reduceLate(memory, {
+      ...sub,
+      hook_event_name: "SubagentStop",
+      session_id: "s1",
+      hookTs: 1,
+      background_task_ids: ["sub1", "old-shell"],
+    });
+
+    // Then the newer list stands
+    expect(late.jobs).toEqual(["shell1"]);
+  });
+
+  it("starts empty for a new or resumed conversation", () => {
+    // When a conversation with a listed shell is cleared or resumed, and its next turn ends with no list
+    const after = states([
+      { hook_event_name: "UserPromptSubmit" },
+      { hook_event_name: "Stop", background_task_ids: ["shell1"] },
+      { hook_event_name: "SessionStart", source: "resume" },
+      { hook_event_name: "UserPromptSubmit" },
+      { hook_event_name: "Stop" },
+    ]);
+
+    // Then the old shell no longer keeps it working
+    expect(after.at(-1)).toBe("waitingForYou");
+  });
+
+  it("keeps a sub-agent through an Esc until its own stop, and waits for the owner once the list is empty", () => {
+    // When a turn with a sub-agent is cut off by Esc, the sub-agent stops, and the next turn ends with nothing listed
+    const after = states([
+      { hook_event_name: "UserPromptSubmit" },
+      { ...sub, hook_event_name: "SubagentStart" },
+      pre("t1"),
+      {
+        ...post("t1"),
+        hook_event_name: "PostToolUseFailure",
+        is_interrupt: true,
+      },
+      {
+        ...sub,
+        hook_event_name: "SubagentStop",
+        background_task_ids: ["sub1"],
+      },
+      { hook_event_name: "UserPromptSubmit" },
+      { hook_event_name: "Stop", background_task_ids: [] },
+    ]);
+
+    // Then it works until the sub-agent stops and waits for the owner after the turn
+    expect(after.slice(3)).toEqual([
+      "working",
+      "waitingForYou",
+      "working",
+      "waitingForYou",
+    ]);
   });
 });

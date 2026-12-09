@@ -18,6 +18,8 @@ export interface StateMemory {
   dialogs: Array<{ toolName?: string }>;
   /** Ids of sub-agents that started (by SubagentStart or a first tool event) and have not stopped. */
   subagents: string[];
+  /** Ids of the background jobs (shells, Monitors, sub-agents) Claude Code listed as running at the last turn end. */
+  jobs: string[];
 }
 
 /** Notification types that mean a dialog is waiting for the owner. */
@@ -33,7 +35,8 @@ function derive(memory: Omit<StateMemory, "state">): StateMemory {
     memory.dialogs.length > 0
       ? "needsPermission"
       : memory.inFlight.length > 0 ||
-          (memory.base === "waiting" && memory.subagents.length > 0)
+          (memory.base === "waiting" &&
+            (memory.subagents.length > 0 || memory.jobs.length > 0))
         ? "working"
         : memory.base === "waiting"
           ? memory.result === "asks"
@@ -60,6 +63,7 @@ export function initialStateMemory(
     closed: [],
     dialogs: [],
     subagents: [],
+    jobs: [],
   });
 }
 
@@ -97,7 +101,12 @@ export function reduceState(
     // Every finished turn waits for the owner, whatever its answer said or however it failed
     case "Stop":
     case "StopFailure":
-      return derive({ ...endedTurn(memory), result: "asks" });
+      return derive({
+        ...endedTurn(memory),
+        // Only a list that came with the event replaces the known one.
+        jobs: event.background_task_ids ?? memory.jobs,
+        result: "asks",
+      });
     case "UserPromptSubmit":
       // A background sub-agent runs on into the new turn; only its own stop ends it.
       return derive({
@@ -107,6 +116,7 @@ export function reduceState(
         closed: [],
         dialogs: [],
         subagents: memory.subagents,
+        jobs: memory.jobs,
       });
     case "PreToolUse":
       return derive({
@@ -114,6 +124,7 @@ export function reduceState(
         result: memory.result,
         closed: memory.closed,
         subagents: memory.subagents,
+        jobs: memory.jobs,
         inFlight: startTool(memory, id),
         // A tool starting does not answer a dialog that names another tool; AskUserQuestion is itself a dialog.
         dialogs:
@@ -132,8 +143,9 @@ export function reduceState(
         dialogs: closeDialog(memory.dialogs, event.tool_name, true),
       });
     case "PostToolUseFailure":
-      // An interrupt ends the turn with no Stop event, so nothing else will say it is over.
-      if (event.is_interrupt) return initialStateMemory("asks");
+      // An interrupt ends the turn with no Stop event, so nothing else will say it is over; background work runs on.
+      if (event.is_interrupt)
+        return derive({ ...endedTurn(memory), result: "asks" });
       return reduceFinished(memory, event);
     case "PostToolUse":
       return reduceFinished(memory, event);
@@ -142,12 +154,22 @@ export function reduceState(
   }
 }
 
-/** A memory in the ended-turn state that keeps the running sub-agents: they may run on in the background until their own stop. */
+/** A memory in the ended-turn state that keeps the running sub-agents and jobs: they may run on in the background until their own stop. */
 function endedTurn(memory: StateMemory): StateMemory {
   return {
     ...initialStateMemory(),
     subagents: memory.subagents,
+    jobs: memory.jobs,
   };
+}
+
+/**
+ * A turn that only Claude Code's idle status says ended: it waits for the owner.
+ * @param memory - The memory of the turn the hooks never saw end.
+ * @returns Waiting for you, or Working while a job listed at the last turn end may still run; an idle status means no sub-agent runs.
+ */
+export function endTurnUnseen(memory: StateMemory): StateMemory {
+  return derive({ ...initialStateMemory("asks"), jobs: memory.jobs });
 }
 
 /** Opens a dialog for an event that asks the owner something; other notifications change nothing. */
@@ -214,6 +236,7 @@ function reduceFinished(memory: StateMemory, event: HookEvent): StateMemory {
     base: "thinking",
     result: memory.result,
     subagents: memory.subagents,
+    jobs: memory.jobs,
     ...finishTool(memory, event.tool_use_id),
     dialogs: closeDialog(memory.dialogs, event.tool_name, false),
   });
@@ -241,7 +264,10 @@ function reduceSubagent(memory: StateMemory, event: HookEvent): StateMemory {
   const agentId = event.agent_id;
   if (!agentId) return memory;
   if (event.hook_event_name === "SubagentStop") {
-    return stopAgent(memory, agentId);
+    const stopped = stopAgent(memory, agentId);
+    // Its own list names the stopping sub-agent as running.
+    const listed = event.background_task_ids?.filter((id) => id !== agentId);
+    return listed ? derive({ ...stopped, jobs: listed }) : stopped;
   }
   // A hook's stamp is taken after node starts, so a tool's finish can land after the stop that follows it; only a start wakes a sub-agent
   if (

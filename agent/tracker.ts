@@ -27,6 +27,7 @@ import {
 } from "./repo-resolver";
 import {
   applyRegistryStatus,
+  endTurnUnseen,
   initialStateMemory,
   reduceLate,
   reduceState,
@@ -755,7 +756,7 @@ export class SessionTracker {
           entry.status === "idle" && tracked.memory.base === "thinking";
         tracked.statusTs = entry.statusUpdatedAt ?? -Infinity;
         tracked.memory = turnEnded
-          ? initialStateMemory("asks")
+          ? endTurnUnseen(tracked.memory)
           : applyRegistryStatus(tracked.memory, entry.status);
         // The registry knows when the status changed; publish() would stamp the room with now.
         const room = tracked.memory.state;

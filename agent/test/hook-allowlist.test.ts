@@ -216,4 +216,42 @@ describe("the hook's field allowlist", () => {
     // Then only the typed words remain beside placeholders
     expect(reduced.prompt).toBe("<pasted_content/><pasted_content/> fix it");
   });
+
+  it("passes on only the ids of the running and pending background jobs a turn end lists, never their commands or descriptions", () => {
+    // Given a SubagentStop listing a running shell with a command, a running sub-agent, a job about to start and a finished job
+    const payload = {
+      hook_event_name: "SubagentStop",
+      session_id: "s1",
+      agent_id: "sub1",
+      agent_type: "general-purpose",
+      background_tasks: [
+        {
+          id: "b1",
+          type: "shell",
+          status: "running",
+          description: SECRET,
+          command: SECRET,
+        },
+        {
+          id: "sub1",
+          type: "subagent",
+          status: "running",
+          description: SECRET,
+        },
+        { id: "b3", type: "shell", status: "pending", command: SECRET },
+        { id: "b2", type: "shell", status: "completed", command: SECRET },
+      ],
+    };
+
+    // When the hook reduces it, before the agent's schema strips anything
+    const reduced = reduceEvent(payload, 1000, {});
+
+    // Then nothing but the ids of jobs still to finish leaves the hook, and the agent accepts them
+    expect(JSON.stringify(reduced)).not.toContain(SECRET);
+    expect(hookEventSchema.parse(reduced).background_task_ids).toEqual([
+      "b1",
+      "sub1",
+      "b3",
+    ]);
+  });
 });
