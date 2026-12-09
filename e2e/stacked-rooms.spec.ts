@@ -470,6 +470,40 @@ test.describe("the stacked rooms on a phone", () => {
     await expect(page.getByTestId("details-panel")).toHaveCount(0);
   });
 
+  test("a Working desk's tile has an Idle beside it that moves it to the Idle room without opening its details", async ({
+    page,
+  }) => {
+    // Given a Working employee that reports its steps
+    await seed(sessions, [["k1", "working", "Watch the test suite"]]);
+    await sessions.updateOne(
+      { sessionId: "k1" },
+      {
+        $set: {
+          stateSince: new Date(Date.now() - 30 * 60_000),
+          activityAt: new Date(Date.now() - 10 * 60_000),
+        },
+      },
+    );
+
+    // When the owner taps Idle beside its tile on a phone
+    await page.goto("/");
+    const working = page.getByRole("region", { name: "Working" });
+    await expect(
+      working.getByRole("button", { name: /Watch the test suite/ }),
+    ).toBeVisible();
+    await working.getByRole("button", { name: "Move to Idle" }).tap();
+
+    // Then it sits in Idle with no Idle beside it, and no details sheet opened
+    const idle = page.getByRole("region", { name: "Idle" });
+    await expect(
+      idle.getByRole("button", { name: /Watch the test suite/ }),
+    ).toBeVisible();
+    await expect(
+      idle.getByRole("button", { name: "Move to Idle" }),
+    ).toHaveCount(0);
+    await expect(page.getByTestId("details-panel")).toHaveCount(0);
+  });
+
   for (const [label, size] of [
     ["upright", { width: 393, height: 852 }],
     ["sideways", { width: 852, height: 393 }],

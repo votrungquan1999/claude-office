@@ -4,7 +4,12 @@ import { remoteControlUrl } from "@/office/remoteControl";
 import { employeeName } from "@/shared/employee-name";
 import type { FolderDto } from "@/shared/folders";
 import { ordinal, type Place } from "@/shared/list-order";
-import { isSleeping, type SessionDto, sessionKey } from "@/shared/session";
+import {
+  canMoveWorkingToIdle,
+  isSleeping,
+  type SessionDto,
+  sessionKey,
+} from "@/shared/session";
 import { DismissControl } from "./DismissControl";
 import { formatElapsed } from "./elapsed";
 import { RenameEmployeeDialog } from "./RenameEmployeeDialog";
@@ -373,7 +378,8 @@ function Card({
         )}
         {/* A sleeping desk waits to be woken or dismissed, not read */}
         {(session.state === "review" ||
-          (session.state === "waitingForYou" && !isSleeping(session))) && (
+          (session.state === "waitingForYou" && !isSleeping(session)) ||
+          canMoveWorkingToIdle(session)) && (
           <div className="flex shrink-0 flex-col gap-1">
             <button
               type="button"
@@ -398,11 +404,14 @@ function Card({
             <p data-testid="move-to-idle-note" className="text-xs">
               {session.state === "review"
                 ? "Moving to Idle means you have seen the result. It stays in your list, in the same place."
-                : "Moving to Idle leaves its question for later. It stays in your list, in the same place."}
+                : session.state === "working"
+                  ? "Moving to Idle leaves it running. It comes back to Working at its next step."
+                  : "Moving to Idle leaves its question for later. It stays in your list, in the same place."}
             </p>
           </div>
         )}
-        {band.key === "idle" && (
+        {/* A Working moved to Idle still runs, so there is no result to review */}
+        {band.key === "idle" && !session.stillRunning && (
           <div className="flex shrink-0 flex-col gap-1">
             <button
               type="button"

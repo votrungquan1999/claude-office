@@ -30,6 +30,7 @@ import type { FolderDto } from "@/shared/folders";
 import { resolveSelection } from "@/shared/overview";
 import {
   type ChangesResponse,
+  canMoveWorkingToIdle,
   isSleeping,
   type MachineDto,
   type SessionDto,
@@ -634,6 +635,7 @@ export function OfficeView() {
         ...lookOf(key),
         state: session.state,
         ...(isSleeping(session) ? { asleep: true as const } : {}),
+        ...(canMoveWorkingToIdle(session) ? { movable: true as const } : {}),
         offline: offlineIds.has(session.machineId),
         since: Date.parse(session.stateSince ?? session.startedAt),
       },
@@ -967,11 +969,23 @@ export function OfficeView() {
                   selectedKey,
                   onSelect: openDetails,
                   tileAction: (tile) => (
-                    <QuickWakeButton
-                      sessionKey={tile.key}
-                      asleep={tile.asleep === true}
-                      phone
-                    />
+                    <>
+                      <QuickWakeButton
+                        sessionKey={tile.key}
+                        asleep={tile.asleep === true}
+                        phone
+                      />
+                      {tile.movable && (
+                        <button
+                          type="button"
+                          aria-label="Move to Idle"
+                          onClick={() => void moveToIdle(tile.key)}
+                          className="h-44 min-w-44 shrink-0 self-center border-2 border-room-review px-8 text-xs hover:bg-btn-hover"
+                        >
+                          Idle
+                        </button>
+                      )}
+                    </>
                   ),
                 }}
                 bar={{

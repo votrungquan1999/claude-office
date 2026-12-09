@@ -47,6 +47,8 @@ export interface SessionDoc {
   hadPrompt?: boolean;
   /** When the session entered its current room, by the Mac's clock. */
   stateSince?: Date;
+  /** When the conversation or a sub-agent last started a turn or a tool, by the Mac's clock. */
+  activityAt?: Date;
   /** Set while the owner keeps the employee at its desk. */
   kept?: "hired" | "woken";
   /** Set while a kept employee's window is closed. */
@@ -126,6 +128,17 @@ export const REST_ROOM = {
           $and: [
             { $in: ["$state", ["review", "waitingForYou"]] },
             marksRoom("$reviewSeenAt"),
+          ],
+        },
+        then: "idle",
+      },
+      // The owner moved this Working to Idle and it started nothing since
+      {
+        case: {
+          $and: [
+            { $eq: ["$state", "working"] },
+            "$idledActivityAt",
+            { $eq: ["$idledActivityAt", "$activityAt"] },
           ],
         },
         then: "idle",

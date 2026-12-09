@@ -37,6 +37,16 @@ const CASES: Array<[string, Partial<SessionRow>, string]> = [
     { state: "idle", reviewRaisedAt: EARLIER },
     "idle",
   ],
+  [
+    "a Working the owner moved to Idle",
+    { state: "working", activityAt: SINCE, idledActivityAt: SINCE },
+    "idle",
+  ],
+  [
+    "a Working with a Move to Idle left from an earlier step",
+    { state: "working", activityAt: SINCE, idledActivityAt: EARLIER },
+    "waitingForYou",
+  ],
 ];
 
 /** The room a shown state comes back to; work cut off mid-way waits for the owner. */

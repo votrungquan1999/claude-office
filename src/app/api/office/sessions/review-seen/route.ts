@@ -5,8 +5,8 @@ import { requireOwner } from "@/lib/require-owner";
 import { reviewSeenRequestSchema } from "@/shared/session";
 
 /**
- * The owner moves one or more Review or Waiting for you employees to Idle; an Idle the owner moved to Review goes back to that Idle.
- * @param request - The request carrying the Review and Waiting for you employees the owner saw.
+ * The owner moves one or more Review, Waiting for you or Working employees to Idle; an Idle the owner moved to Review goes back to that Idle.
+ * @param request - The request carrying the employees the owner saw.
  * @returns How many were marked (fewer than sent is normal: those rows had already left that state); 401 when not the owner, 400 for a malformed body.
  */
 export async function POST(request: NextRequest) {
@@ -23,7 +23,12 @@ export async function POST(request: NextRequest) {
   const db = await getDb();
   const result = await db.collection("sessions").bulkWrite(
     items.flatMap(
-      ({ machineId, sessionId, stateSince }): AnyBulkWriteOperation[] => [
+      ({
+        machineId,
+        sessionId,
+        stateSince,
+        activityAt,
+      }): AnyBulkWriteOperation[] => [
         {
           updateOne: {
             // Only the Review or Waiting for you the owner saw; a row that moved on keeps its state
@@ -58,6 +63,26 @@ export async function POST(request: NextRequest) {
             },
           },
         },
+        // Only the Working the owner saw: a newer turn or tool has another activity time
+        ...(activityAt
+          ? [
+              {
+                updateOne: {
+                  filter: {
+                    machineId,
+                    sessionId,
+                    state: "working",
+                    activityAt: new Date(activityAt),
+                    notRunning: { $exists: false },
+                  },
+                  update: {
+                    $set: { idledActivityAt: new Date(activityAt) },
+                    $currentDate: { reviewClearedAt: true, changedAt: true },
+                  },
+                },
+              } satisfies AnyBulkWriteOperation,
+            ]
+          : []),
       ],
     ),
   );

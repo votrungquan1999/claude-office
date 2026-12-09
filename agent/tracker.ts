@@ -177,6 +177,8 @@ interface Tracked {
   launchedAt?: number;
   /** The name a previous run stored, used until a better one is known. */
   storedDeskName?: string;
+  /** When the conversation or a sub-agent last started a turn or a tool, by the hook's stamp; ends an owner's move of a Working to Idle. */
+  activityAt?: number;
   /** The room last published, to tell when the session changes room. */
   publishedRoom?: string;
   /** When the session entered `publishedRoom`, by the Mac's clock. */
@@ -1158,6 +1160,17 @@ export class SessionTracker {
     let next = late
       ? reduceLate(tracked.memory, event)
       : reduceState(tracked.memory, event);
+    // Claude Code's hidden helpers carry no agent type and are not the conversation's work; a late event never moves the time back
+    if (
+      (event.hook_event_name === "UserPromptSubmit" ||
+        event.hook_event_name === "PreToolUse") &&
+      !(event.agent_id && !event.agent_type)
+    ) {
+      tracked.activityAt = Math.max(
+        tracked.activityAt ?? -Infinity,
+        event.hookTs,
+      );
+    }
     // Claude Code starting in a window the office opened keeps the room it was put in until the owner's first prompt.
     if (starting && tracked.launchResult) {
       next = setTurnResult(next, tracked.launchResult);
@@ -1346,6 +1359,9 @@ export class SessionTracker {
         startCwd: tracked.startCwd ?? tracked.cwd,
         state,
         stateSince: new Date(tracked.stateSince ?? this.options.now()),
+        ...(tracked.activityAt === undefined
+          ? {}
+          : { activityAt: new Date(tracked.activityAt) }),
         startedAt: new Date(tracked.startedAt),
         ...(deskName ? { deskName } : {}),
         ...(tracked.request ? { request: tracked.request } : {}),

@@ -1097,7 +1097,7 @@ describe("the Dismiss pop-up", () => {
     expect(onDismiss).not.toHaveBeenCalled();
   });
 
-  it("adds a strong warning for an employee that is working or waiting on your permission, and none for any other state or a window still opening", () => {
+  it("adds a strong warning for an employee that is working, also one moved to Idle, or waiting on your permission, and none for any other state or a window still opening", () => {
     // Given what the pop-up says for each kind of hired employee
     const warningFor = (extra: Partial<SessionDto>) => {
       const { unmount } = openWithWake(session({ kept: "hired", ...extra }), {
@@ -1109,8 +1109,11 @@ describe("the Dismiss pop-up", () => {
       return /dismissing stops it/.test(text) ? text : null;
     };
 
-    // Then working says it is working, needs permission says it waits on the owner
+    // Then working, also one the owner moved to Idle, says it is working, needs permission says it waits on the owner
     expect(warningFor({ state: "working" })).toContain(
+      "It is working right now; dismissing stops it.",
+    );
+    expect(warningFor({ state: "idle", stillRunning: true })).toContain(
       "It is working right now; dismissing stops it.",
     );
     expect(warningFor({ state: "needsPermission" })).toContain(

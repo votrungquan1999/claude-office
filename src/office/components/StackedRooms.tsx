@@ -18,6 +18,8 @@ export interface StackedTile {
   state: SessionState;
   /** A sleeper in Waiting for you: it waits to be woken, not for a reply. */
   asleep?: true;
+  /** A Working employee named by its last step, which the owner can move to Idle. */
+  movable?: true;
   offline: boolean;
   /** When the employee entered its current room, in ms. */
   since: number;

@@ -235,6 +235,8 @@ export interface SeedSession {
   /** A hire whose window is still opening. */
   starting?: true;
   stateSince?: Date;
+  /** When the session last started a turn or a tool. */
+  activityAt?: Date;
   /** Finished steps, oldest first. */
   recentSteps?: Array<{
     id: string;

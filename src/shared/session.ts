@@ -70,6 +70,10 @@ export const sessionDtoSchema = z.object({
   hadPrompt: z.boolean().optional(),
   /** When the session entered its current room, by the Mac's clock; absent on older rows. */
   stateSince: z.string().optional(),
+  /** When the main conversation or a sub-agent last started a turn or a tool, by the Mac's clock; names the Working the owner moves to Idle. */
+  activityAt: z.string().optional(),
+  /** Shown as Idle because the owner moved it there, though it is still Working. */
+  stillRunning: z.literal(true).optional(),
   /** Set while the owner keeps the employee at its desk after hiring it; absent for every other session. */
   kept: z.enum(["hired", "woken"]).optional(),
   /** The conversation's process ended without a dismiss: it sleeps at its desk until woken. Absent means running. */
@@ -92,6 +96,17 @@ export function isSleeping(
   session: Pick<SessionDto, "state" | "notRunning">,
 ): boolean {
   return session.state === "waitingForYou" && session.notRunning === true;
+}
+
+/**
+ * Whether the owner can move a Working employee to Idle: the move is named by its last step, which an agent that sends none cannot give.
+ * @param session - The session as the office API sends it.
+ * @returns Whether it is Working and carries `activityAt`.
+ */
+export function canMoveWorkingToIdle(
+  session: Pick<SessionDto, "state" | "activityAt">,
+): boolean {
+  return session.state === "working" && session.activityAt !== undefined;
 }
 
 /** A Mac's last sign of life, stamped by the database clock. */
@@ -166,7 +181,7 @@ export const stepsPageSchema = z.object({
 
 export type StepsPage = z.infer<typeof stepsPageSchema>;
 
-/** The Reviews the owner has looked at, each named by the `stateSince` the owner saw. */
+/** The Reviews the owner has looked at, each named by the `stateSince` the owner saw; a Working one by its `activityAt`. */
 export const reviewSeenRequestSchema = z.object({
   items: z
     .array(
@@ -174,6 +189,7 @@ export const reviewSeenRequestSchema = z.object({
         machineId: z.string().min(1),
         sessionId: z.string().min(1),
         stateSince: z.iso.datetime(),
+        activityAt: z.iso.datetime().optional(),
       }),
     )
     .min(1)

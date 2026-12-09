@@ -254,4 +254,102 @@ describe("moving a Review employee to Idle", () => {
     // And the Review was never marked
     expect((await changes()).sessions[0].state).toBe("review");
   });
+
+  it("moves a Working employee to Idle by the activity time the owner saw, until its next turn or tool", async () => {
+    // Given a Working employee whose last step started at a known time
+    const activityAt = new Date("2026-11-08T10:05:00.000Z");
+    const sessions = (await getDb()).collection("sessions");
+    await sessions.updateOne(
+      { machineId: "m1", sessionId: "s1" },
+      { $set: { state: "working", activityAt } },
+    );
+
+    // When the owner moves it to Idle
+    const response = await POST(
+      post(
+        {
+          items: [
+            {
+              machineId: "m1",
+              sessionId: "s1",
+              stateSince: REVIEW_SINCE.toISOString(),
+              activityAt: activityAt.toISOString(),
+            },
+          ],
+        },
+        ownerHeaders,
+      ),
+    );
+
+    // Then it reads Idle and still running
+    expect(await response.json()).toEqual({ marked: 1 });
+    expect((await changes()).sessions[0]).toMatchObject({
+      state: "idle",
+      stillRunning: true,
+    });
+
+    // When it starts a new step
+    await sessions.updateOne(
+      { machineId: "m1", sessionId: "s1" },
+      {
+        $set: {
+          activityAt: new Date(activityAt.getTime() + 1000),
+          changedAt: new Date(),
+        },
+      },
+    );
+
+    // Then it reads Working again
+    const [again] = (await changes()).sessions;
+    expect(again.state).toBe("working");
+    expect(again).not.toHaveProperty("stillRunning");
+  });
+
+  it("marks nothing for a Working employee that started a step after the owner saw it, or that sleeps", async () => {
+    // Given a Working employee whose last step started after the one the owner saw, and a sleeping Working one
+    const seen = new Date("2026-11-08T10:05:00.000Z");
+    const sessions = (await getDb()).collection("sessions");
+    await sessions.updateOne(
+      { machineId: "m1", sessionId: "s1" },
+      {
+        $set: {
+          state: "working",
+          activityAt: new Date(seen.getTime() + 1000),
+        },
+      },
+    );
+    await sessions.insertOne({
+      machineId: "m1",
+      machineName: "Mac",
+      sessionId: "asleep",
+      cwd: "/work",
+      state: "working",
+      stateSince: REVIEW_SINCE,
+      activityAt: seen,
+      notRunning: true,
+      startedAt: new Date(REVIEW_SINCE.getTime() - 60_000),
+      changedAt: REVIEW_SINCE,
+    });
+
+    // When the owner moves both to Idle by what they saw
+    const response = await POST(
+      post(
+        {
+          items: ["s1", "asleep"].map((sessionId) => ({
+            machineId: "m1",
+            sessionId,
+            stateSince: REVIEW_SINCE.toISOString(),
+            activityAt: seen.toISOString(),
+          })),
+        },
+        ownerHeaders,
+      ),
+    );
+
+    // Then neither is marked, and both stay Working
+    expect(await response.json()).toEqual({ marked: 0 });
+    expect(
+      await sessions.countDocuments({ idledActivityAt: { $exists: true } }),
+    ).toBe(0);
+  });
 });

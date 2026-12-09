@@ -6,7 +6,7 @@ import type {
 import type { SessionState } from "@/shared/session-state";
 import type { SessionMap } from "./officeStore";
 
-/** A Review or Waiting for you the owner moved to Idle, or an Idle moved to Review, on this device that no answer has confirmed yet. */
+/** A Review, Waiting for you or Working the owner moved to Idle, or an Idle moved to Review, on this device that no answer has confirmed yet. */
 export interface ReviewMove {
   /** The state the owner moved it out of, as the answers carry it. */
   from: SessionState;
@@ -14,6 +14,8 @@ export interface ReviewMove {
   to: "idle" | "review";
   /** The `stateSince` of the state the owner saw. */
   stateSince: string;
+  /** The `activityAt` of the Working the owner saw; a Working keeps its `stateSince` through new steps. */
+  activityAt?: string;
   /** When the owner moved it, on the server's clock. */
   movedAt: string;
 }
@@ -26,14 +28,17 @@ function isStillSeen(
   session: SessionDto | undefined,
   move: ReviewMove,
 ): session is SessionDto {
-  return session?.state === move.from && session.stateSince === move.stateSince;
+  if (session?.state !== move.from) return false;
+  return move.from === "working"
+    ? session.activityAt === move.activityAt
+    : session.stateSince === move.stateSince;
 }
 
 /**
  * Shows each pending move as the state the owner picked.
  * @param sessions - The sessions the answers carried.
  * @param moves - The moves waiting for an answer.
- * @returns The sessions with every moved Review or Waiting for you shown as Idle, timed from the move, and every moved Idle shown as Review.
+ * @returns The sessions with every moved Review, Waiting for you or Working shown as Idle, timed from the move, and every moved Idle shown as Review.
  */
 export function applyReviewMoves(
   sessions: SessionMap,
@@ -47,7 +52,12 @@ export function applyReviewMoves(
     shown.set(
       key,
       move.to === "idle"
-        ? { ...session, state: "idle", stateSince: move.movedAt }
+        ? {
+            ...session,
+            state: "idle",
+            stateSince: move.movedAt,
+            ...(move.from === "working" ? { stillRunning: true as const } : {}),
+          }
         : { ...session, state: "review" },
     );
   }
@@ -70,8 +80,8 @@ export function settleReviewMoves(
 }
 
 /**
- * Sends the Reviews and Waiting for you employees the owner moved to Idle to the server.
- * @param request - The employees, each with the `stateSince` the owner saw.
+ * Sends the Review, Waiting for you and Working employees the owner moved to Idle to the server.
+ * @param request - The employees, each with the `stateSince` the owner saw, and a Working one with its `activityAt`.
  * @returns How many the server marked (fewer than sent when some had already moved on), or undefined on any refusal or network failure.
  */
 export async function postReviewSeen(

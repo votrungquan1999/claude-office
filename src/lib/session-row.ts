@@ -33,6 +33,10 @@ export interface SessionRow {
   reviewClearedAt?: Date;
   /** The `stateSince` of the Idle the owner moved to Review. */
   reviewRaisedAt?: Date;
+  /** When the session last started a turn or a tool, by the Mac's clock. */
+  activityAt?: Date;
+  /** The `activityAt` of the Working the owner moved to Idle. */
+  idledActivityAt?: Date;
   kept?: SessionDto["kept"];
   notRunning?: true;
   waitingAtMac?: true;
@@ -58,7 +62,12 @@ function toDto(row: SessionRow): SessionDto {
     row.state === "idle" &&
     row.reviewRaisedAt !== undefined &&
     row.reviewRaisedAt.getTime() === row.stateSince?.getTime();
-  const shownSince = cleared ? row.reviewClearedAt : row.stateSince;
+  // The owner moved this Working to Idle; its next turn or tool gives it another activity time and ends the move.
+  const idled =
+    row.state === "working" &&
+    row.idledActivityAt !== undefined &&
+    row.idledActivityAt.getTime() === row.activityAt?.getTime();
+  const shownSince = cleared || idled ? row.reviewClearedAt : row.stateSince;
   return {
     machineId: row.machineId,
     machineName: row.machineName,
@@ -67,13 +76,15 @@ function toDto(row: SessionRow): SessionDto {
     startCwd: row.startCwd ?? row.cwd,
     state: raised
       ? "review"
-      : row.state === "waiting" || cleared
+      : row.state === "waiting" || cleared || idled
         ? "idle"
         : row.state === "thinking"
           ? "working"
           : row.state,
     startedAt: row.startedAt.toISOString(),
     ...(row.endedAt ? { endedAt: row.endedAt.toISOString() } : {}),
+    ...(row.activityAt ? { activityAt: row.activityAt.toISOString() } : {}),
+    ...(idled ? { stillRunning: true as const } : {}),
     ...(row.deskName ? { deskName: row.deskName } : {}),
     ...(row.ownerName ? { ownerName: row.ownerName } : {}),
     ...(row.rank ? { rank: row.rank } : {}),

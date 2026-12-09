@@ -38,6 +38,7 @@ interface DismissControlProps {
     | "starting"
     | "notRunning"
     | "hadPrompt"
+    | "stillRunning"
   >;
 }
 
@@ -49,7 +50,8 @@ interface DismissControlProps {
 function strongWarning(session: DismissControlProps["session"]) {
   // A window at the trust question or still opening has done no work yet.
   if (session.waitingAtMac || session.starting) return undefined;
-  if (session.state === "working")
+  // A Working the owner moved to Idle still runs.
+  if (session.state === "working" || session.stillRunning)
     return "It is working right now; dismissing stops it.";
   if (session.state === "needsPermission")
     return "It is waiting for your permission; dismissing stops it.";

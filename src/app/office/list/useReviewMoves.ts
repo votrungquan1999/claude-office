@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { canMoveWorkingToIdle } from "@/shared/session";
 import type { SessionState } from "@/shared/session-state";
 import type { SessionMap } from "../officeStore";
 import {
@@ -39,11 +40,13 @@ export function useReviewMoves({
    * The employee to move when the owner sees it in one of the given states, named by the time the answers hold.
    * @param key - The employee's `sessionKey`.
    * @param shownStates - The states the button moves it out of.
-   * @returns Its machine, session, the state it is shown in and its `stateSince`, or undefined when it is not shown in one of those states.
+   * @returns Its machine, session, the state it is shown in, its `stateSince` and a Working one's `activityAt`, or undefined when it is not shown in one of those states.
    */
   const targetOf = (key: string, shownStates: readonly SessionState[]) => {
     const session = applyReviewMoves(getSessions(), getMoves()).get(key);
     if (!session?.stateSince || !shownStates.includes(session.state))
+      return undefined;
+    if (session.state === "working" && !canMoveWorkingToIdle(session))
       return undefined;
     // A move no answer has shown yet names the employee by the time it was made from.
     const stateSince = getMoves().get(key)?.stateSince ?? session.stateSince;
@@ -52,30 +55,34 @@ export function useReviewMoves({
       sessionId: session.sessionId,
       from: session.state,
       stateSince,
+      ...(session.state === "working"
+        ? { activityAt: session.activityAt }
+        : {}),
     };
   };
 
   /**
-   * Moves Review and Waiting for you employees to Idle with one request.
-   * @param keys - The `sessionKey`s to move; any that is no longer in Review or Waiting for you is skipped.
+   * Moves Review, Waiting for you and Working employees to Idle with one request.
+   * @param keys - The `sessionKey`s to move; any that is no longer in one of those states is skipped.
    */
   const moveReviewsToIdle = async (keys: string[]) => {
     const items = keys.flatMap((key) => {
-      const target = targetOf(key, ["review", "waitingForYou"]);
+      const target = targetOf(key, ["review", "waitingForYou", "working"]);
       return target ? [{ key, ...target }] : [];
     });
     if (items.length === 0) return;
     setRefused({ keys: new Set(), to: "idle" });
     const movedAt = new Date(Date.now() + serverOffsetMs).toISOString();
     const next = new Map(getMoves());
-    for (const { key, from, stateSince } of items)
-      next.set(key, { from, to: "idle", stateSince, movedAt });
+    for (const { key, from, stateSince, activityAt } of items)
+      next.set(key, { from, to: "idle", stateSince, activityAt, movedAt });
     setMoves(next);
     const marked = await postReviewSeen({
-      items: items.map(({ machineId, sessionId, stateSince }) => ({
+      items: items.map(({ machineId, sessionId, stateSince, activityAt }) => ({
         machineId,
         sessionId,
         stateSince,
+        ...(activityAt ? { activityAt } : {}),
       })),
     });
     if (marked !== undefined && marked > 0) return;
