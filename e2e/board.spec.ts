@@ -289,6 +289,57 @@ test.describe("the status board at 744px", () => {
   });
 });
 
+test.describe("a desk's card opened from the board", () => {
+  test("covers the left of the board, below its top row and clear of the list", async ({
+    context,
+    page,
+  }) => {
+    // Given a Working desk on the board
+    await seedBoard([
+      { sessionId: "w1", state: "working", deskName: "Build the board" },
+    ]);
+    await signInAsOwner(context);
+
+    try {
+      await page.goto("/");
+
+      // When the owner presses the desk's row
+      await page
+        .getByTestId("board-lane-working")
+        .getByText("Build the board")
+        .click();
+
+      // Then its card sits inside the board, below the top row and left of the list
+      const card = page.getByTestId("details-panel");
+      await expect(card).toContainText("Build the board");
+      const geometry = async () => {
+        const [c, board, top, list] = await Promise.all([
+          card.boundingBox(),
+          page.getByTestId("status-board").boundingBox(),
+          page.getByTestId("board-top-row").boundingBox(),
+          page
+            .getByTestId("list-panel")
+            .boundingBox({ timeout: 1000 })
+            .catch(() => null),
+        ]);
+        return { c, board, top, list };
+      };
+      let { c, board, top, list } = await geometry();
+      expect(c && board && c.x >= board.x).toBe(true);
+      expect(c && top && c.y >= top.y + top.height).toBe(true);
+      expect(c && list && c.x + c.width <= list.x).toBe(true);
+
+      // And the same with the list folded
+      await page.getByRole("button", { name: "Fold the list" }).click();
+      ({ c, board, top, list } = await geometry());
+      expect(c && board && c.x + c.width <= board.x + board.width).toBe(true);
+      expect(c && top && c.y >= top.y + top.height).toBe(true);
+    } finally {
+      await clearBoard();
+    }
+  });
+});
+
 test.describe("the status board on a narrow window", () => {
   test.use({ viewport: { width: 1024, height: 768 } });
 
