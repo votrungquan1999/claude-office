@@ -103,9 +103,10 @@ async function fingerGesture(page: Page, from: Point[], to: Point[]) {
 const panOf = (page: Page) =>
   page.evaluate(() => window.__officeTestHooks?.getPan());
 
-/** The list row of one of the seeded sessions, by the start of its desk name; the Needs you copy of the same employee is not it. */
+/** The All lane's row of one of the seeded sessions, by the start of its desk name; its copy in a status lane is not it. */
 const rowOf = (page: Page, id: string) =>
   page
+    .getByTestId("phone-lane-all")
     .getByTestId("list-row")
     .getByRole("button", { name: new RegExp(`^${id}:`) });
 
@@ -275,22 +276,27 @@ test.describe("the office on a phone", () => {
     // When the owner opens the office on a phone
     await openOffice(page);
 
-    // Then the list does not scroll sideways
-    const list = page.getByTestId("phone-list");
-    expect(
-      await list.evaluate((el) =>
-        Math.max(
-          ...[el, ...el.querySelectorAll("*")].map(
+    // Then no lane scrolls sideways inside itself
+    const lanes = page.locator('section[data-testid^="phone-lane-"]');
+    await expect(lanes).toHaveCount(6);
+    const overflow = await lanes.evaluateAll((sections) =>
+      Math.max(
+        ...sections.flatMap((el) =>
+          [el, ...el.querySelectorAll("*")].map(
             (node) => node.scrollWidth - node.clientWidth,
           ),
         ),
       ),
-    ).toBeLessThanOrEqual(0);
+    );
+    expect(overflow).toBeLessThanOrEqual(0);
 
     // And every session has a row with its desk name
-    const rows = page.getByTestId("list-row").getByRole("button", {
-      name: /^(one|two|three):/,
-    });
+    const rows = page
+      .getByTestId("phone-lane-all")
+      .getByTestId("list-row")
+      .getByRole("button", {
+        name: /^(one|two|three):/,
+      });
     await expect(rows).toHaveCount(3);
     await expect(rows.first()).toContainText("one:");
   });
@@ -317,9 +323,9 @@ test.describe("the office on a phone", () => {
     );
 
     // When the owner taps the third row
-    // Its Needs you copy sits above the sheet; the row in Everyone is under it
+    // Its Needs you copy sits above the sheet; the row in All is under it
     await page
-      .getByTestId("needs-row")
+      .getByTestId("phone-lane-needs-you")
       .getByRole("button", { name: /^three:/ })
       .tap();
 
@@ -329,45 +335,6 @@ test.describe("the office on a phone", () => {
       () => document.documentElement.scrollWidth - window.innerWidth,
     );
     expect(overflow).toBeLessThanOrEqual(0);
-  });
-
-  test("keeps the went-home list folded at the bottom of the list until its header is tapped, so it does not crowd the sessions", async ({
-    page,
-  }) => {
-    // Given a session that ended a moment ago
-    await sessions.insertOne({
-      machineId: "m1",
-      machineName: "Mac",
-      sessionId: "gone",
-      deskName: "Closed task",
-      cwd: "/Users/q/projects/closed",
-      state: "wentHome",
-      hadPrompt: true,
-      startedAt: new Date(Date.now() - 60_000),
-      endedAt: new Date(),
-      changedAt: new Date(),
-    });
-
-    // When the owner opens the office on a phone
-    await openOffice(page);
-    const entry = page.getByRole("button", { name: /Closed task/ });
-
-    // Then only the folded header shows, with the count, and the bar has no Went home button
-    const header = page.getByRole("button", { name: /Went home today/ });
-    await expect(header).toHaveText(/Went home today\s*1$/);
-    await expect(header).toHaveAttribute("aria-expanded", "false");
-    await expect(entry).toBeHidden();
-    await expect(page.getByTestId("went-home-button")).toHaveCount(0);
-
-    // When the owner taps the header
-    await header.tap();
-
-    // Then the departure is listed, and tapping it opens its details
-    await expect(entry).toBeVisible();
-    await entry.tap();
-    await expect(page.getByTestId("details-panel")).toContainText(
-      "Closed task",
-    );
   });
 });
 
@@ -573,7 +540,7 @@ test.describe("the office on a sideways phone", () => {
     await expectSheetFits(page, true);
   });
 
-  test("shows the same company bar and list sections as upright, and its drawer opens as a sheet that survives turning the phone upright", async ({
+  test("shows the same company bar and board lanes as upright, and its drawer opens as a sheet that survives turning the phone upright", async ({
     page,
   }) => {
     // When the owner opens the office sideways
@@ -584,9 +551,11 @@ test.describe("the office on a sideways phone", () => {
     await expect(page.getByTestId("company-tab")).toHaveCount(1);
     await expect(page.getByTestId("compact-company-button")).toHaveCount(0);
 
-    // And the list and the same bottom bar as upright are there, and the page itself does not scroll
-    await expect(page.getByTestId("phone-list")).toBeVisible();
-    await expect(page.getByRole("region", { name: "Everyone" })).toHaveCount(1);
+    // And the board and the same bottom bar as upright are there, and the page itself does not scroll
+    await expect(page.getByTestId("phone-board")).toBeVisible();
+    await expect(
+      page.getByRole("region", { name: "All", exact: true }),
+    ).toHaveCount(1);
     await expect(page.getByTestId("phone-bottom-bar")).toBeVisible();
     expect(
       await page.evaluate(
@@ -674,15 +643,14 @@ for (const screen of PIXEL_OFFICE_SCREENS) {
       await client.close();
     });
 
-    test("keeps the pixel office, the company strip with its four counts and the floating Hire button, and shows no stacked rooms", async ({
+    test("keeps the pixel office, the company strip with its four counts and the floating Hire button", async ({
       page,
     }) => {
       // When the owner opens the office
       await openOffice(page);
 
-      // Then the pixel office shows and the stacked rooms do not
+      // Then the pixel office shows
       await expect(page.getByTestId("office-canvas")).toBeVisible();
-      await expect(page.getByTestId("stacked-rooms")).toHaveCount(0);
 
       // And the strip shows the four labelled counts and the All companies text
       const tab = page.getByTestId("company-tab");

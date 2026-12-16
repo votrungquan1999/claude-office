@@ -1,13 +1,16 @@
 import { expect, test } from "@playwright/test";
 import { E2E_BASE_URL, OFFICE_VIEW_STORAGE } from "./constants";
 import {
+  centerOf,
   clearCommands,
   readCommands,
   seedFolders,
   seedOnlineMachine,
   seedSessions,
   signInAsOwner,
+  touchDrag,
   waitForEmployees,
+  waitForTwoRefreshes,
   withE2eDb,
   zoomOf,
 } from "./helpers";
@@ -1252,6 +1255,132 @@ test.describe("switching the view in Settings", () => {
       await expect.poll(() => zoomOf(page)).toBe(expected);
     } finally {
       await fresh.close();
+      await clearBoard();
+    }
+  });
+});
+
+test.describe("the Working lane's held order", () => {
+  /** Three Working desks, newest step first: Alpha, Bravo, Charlie. */
+  async function seedThree() {
+    const now = Date.now();
+    await seedBoard(
+      [
+        ["a", "Alpha", 1_000],
+        ["b", "Bravo", 2_000],
+        ["c", "Charlie", 3_000],
+      ].map(([id, name, ago]) => ({
+        sessionId: id as string,
+        deskName: name as string,
+        state: "working" as const,
+        stateSince: new Date(now - 30 * 60_000),
+        activityAt: new Date(now - (ago as number) * 60),
+      })),
+    );
+  }
+  const takeNewestStep = (sessionId: string) =>
+    withE2eDb((db) =>
+      db
+        .collection("sessions")
+        .updateOne(
+          { sessionId },
+          { $set: { activityAt: new Date(), changedAt: new Date() } },
+        ),
+    );
+
+  test("catches up after the owner clicks Move to Idle on a row, which removes the row focus was on", async ({
+    context,
+    page,
+  }) => {
+    // Given three Working desks
+    await seedThree();
+    await signInAsOwner(context);
+
+    try {
+      await page.goto("/");
+      const lane = page.getByTestId("board-lane-working");
+      const names = lane.getByTestId("list-row-name");
+      await expect(names).toHaveText(["Alpha", "Bravo", "Charlie"]);
+
+      // When the owner clicks Alpha's Move to Idle, so Alpha leaves the lane, and moves the pointer away
+      await lane
+        .getByTestId("list-row")
+        .first()
+        .getByRole("button", { name: "Move to Idle" })
+        .click();
+      await expect(names).toHaveText(["Bravo", "Charlie"]);
+      await page.mouse.move(2, 2);
+
+      // And Charlie takes the newest step
+      await takeNewestStep("c");
+      await waitForTwoRefreshes(page);
+
+      // Then the lane has caught up
+      await expect(names).toHaveText(["Charlie", "Bravo"]);
+    } finally {
+      await clearBoard();
+    }
+  });
+});
+
+test.describe("the status board on an iPad", () => {
+  test.use({ viewport: { width: 820, height: 1180 }, hasTouch: true });
+
+  test("the Working lane stays held while a finger scrolls it and is still down", async ({
+    context,
+    page,
+  }) => {
+    // Given fourteen Working desks, the newest step first
+    const now = Date.now();
+    await seedBoard(
+      Array.from({ length: 14 }, (_, i) => ({
+        sessionId: `w${i}`,
+        state: "working" as const,
+        deskName: `Task ${String(i + 1).padStart(2, "0")}`,
+        activityAt: new Date(now - (i + 1) * 1_000),
+      })),
+    );
+    await signInAsOwner(context);
+
+    try {
+      await page.goto("/");
+      const lane = page.getByTestId("board-lane-working");
+      const names = lane.getByTestId("list-row-name");
+      await expect(names).toHaveCount(14);
+
+      // When a finger scrolls the lane and stays down, and the last desk takes the newest step meanwhile
+      const from = await centerOf(names.nth(2));
+      const lift = await touchDrag(
+        page,
+        from,
+        { x: from.x, y: from.y - 200 },
+        { release: false },
+      );
+      expect(
+        await lane
+          .locator("div.overflow-y-auto")
+          .evaluate((el) => el.scrollTop),
+      ).toBeGreaterThan(0);
+      await withE2eDb((db) =>
+        db
+          .collection("sessions")
+          .updateOne(
+            { sessionId: "w13" },
+            { $set: { activityAt: new Date(), changedAt: new Date() } },
+          ),
+      );
+      await waitForTwoRefreshes(page);
+
+      // Then the order is the same under the finger
+      await expect(names.first()).toHaveText("Task 01");
+      await expect(names.last()).toHaveText("Task 14");
+
+      // When the finger lifts
+      await lift();
+
+      // Then the newest step's desk is first
+      await expect(names.first()).toHaveText("Task 14");
+    } finally {
       await clearBoard();
     }
   });

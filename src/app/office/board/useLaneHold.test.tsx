@@ -66,4 +66,55 @@ describe("a lane held by the pointer or focus", () => {
     act(() => screen.getByRole("button", { name: "b" }).blur());
     expect(order()).toEqual(["b", "a"]);
   });
+
+  it("catches up once the focused row has left the lane, also when no blur reaches the lane", () => {
+    // Given a lane with a row focused
+    const { rerender } = render(<Lane keys={["a", "b"]} />);
+    act(() => screen.getByRole("button", { name: "a" }).focus());
+    rerender(<Lane keys={["b", "a"]} />);
+    expect(order()).toEqual(["a", "b"]);
+
+    // When the focused row's desk leaves the lane and then another desk is newest
+    rerender(<Lane keys={["b"]} />);
+    rerender(<Lane keys={["c", "b"]} />);
+
+    // Then the hold is over and the lane shows the live order
+    expect(order()).toEqual(["c", "b"]);
+  });
+
+  it("keeps its order while a finger is down, also after a pointer left, and catches up once the finger lifts", () => {
+    // Given a lane with a finger down on a row
+    const { rerender } = render(<Lane keys={["a", "b"]} />);
+    fireEvent.touchStart(screen.getByRole("button", { name: "a" }), {
+      touches: [{ clientX: 1, clientY: 1 }],
+    });
+    fireEvent.pointerLeave(screen.getByTestId("lane"));
+
+    // When the board's order changes
+    rerender(<Lane keys={["b", "a"]} />);
+
+    // Then the lane holds until the finger lifts
+    expect(order()).toEqual(["a", "b"]);
+    fireEvent.touchEnd(screen.getByRole("button", { name: "a" }), {
+      touches: [],
+    });
+    expect(order()).toEqual(["b", "a"]);
+  });
+
+  it("catches up once the touched row has left the lane while the finger is down", () => {
+    // Given a lane with a finger down on a row
+    const { rerender } = render(<Lane keys={["a", "b"]} />);
+    fireEvent.touchStart(screen.getByRole("button", { name: "a" }), {
+      touches: [{ clientX: 1, clientY: 1 }],
+    });
+    rerender(<Lane keys={["b", "a"]} />);
+    expect(order()).toEqual(["a", "b"]);
+
+    // When the touched row's desk leaves the lane and then another desk is newest
+    rerender(<Lane keys={["b"]} />);
+    rerender(<Lane keys={["c", "b"]} />);
+
+    // Then the hold is over and the lane shows the live order
+    expect(order()).toEqual(["c", "b"]);
+  });
 });

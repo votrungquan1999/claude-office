@@ -5,7 +5,7 @@ import {
 } from "@/shared/tag-filter";
 import { Chip } from "./Chip";
 
-interface TagChipBarProps {
+export interface TagChipBarProps {
   view: TagFilterView;
   /** Full-size tap targets, for a touch screen. */
   tall?: boolean;

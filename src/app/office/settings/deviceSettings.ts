@@ -3,8 +3,6 @@ import { z } from "zod";
 
 /** What this device remembers about how the office looks on it. */
 export interface DeviceSettings {
-  /** What a phone shows: the ordered list, or today's stacked rooms. */
-  phoneView: "list" | "rooms";
   /** What a desktop opens on: the status board, or the pixel office. */
   desktopView: "board" | "office";
   /** Whether the Mac's list starts open beside the office or folded to its strip, at every load. */
@@ -16,7 +14,6 @@ export interface DeviceSettings {
 }
 
 export const DEFAULT_DEVICE_SETTINGS: DeviceSettings = {
-  phoneView: "list",
   desktopView: "board",
   listStart: "open",
   tabCount: true,
@@ -27,7 +24,6 @@ const DEVICE_SETTINGS_STORAGE_KEY = "claude-office.settings";
 
 // A field that is missing or of the wrong type takes its default
 const settingsSchema = z.object({
-  phoneView: z.enum(["list", "rooms"]).catch(DEFAULT_DEVICE_SETTINGS.phoneView),
   desktopView: z
     .enum(["board", "office"])
     .catch(DEFAULT_DEVICE_SETTINGS.desktopView),

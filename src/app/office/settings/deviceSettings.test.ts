@@ -6,20 +6,9 @@ import {
 } from "./deviceSettings";
 
 describe("the settings remembered on this device", () => {
-  it("shows the list on a phone unless Rooms is stored, and falls back to the default for anything unreadable", () => {
-    // Then Rooms is read back, and nothing, a wrong value and garbage all give the list
-    expect(parseDeviceSettings('{"phoneView":"rooms"}').phoneView).toBe(
-      "rooms",
-    );
-    expect(parseDeviceSettings(null).phoneView).toBe("list");
-    expect(parseDeviceSettings('{"phoneView":"grid"}').phoneView).toBe("list");
-    expect(parseDeviceSettings("{not json").phoneView).toBe("list");
-  });
-
   it("starts the list open, shows the count in the tab and lists other companies unless stored otherwise, one field at a time", () => {
     // Then nothing stored gives the defaults
     expect(parseDeviceSettings(null)).toEqual({
-      phoneView: "list",
       desktopView: "board",
       listStart: "open",
       tabCount: true,
@@ -43,9 +32,29 @@ describe("the settings remembered on this device", () => {
     // And a value of the wrong kind falls back for that field alone
     expect(
       parseDeviceSettings(
-        '{"listStart":"half","tabCount":"no","phoneView":"rooms"}',
+        '{"listStart":"half","tabCount":"no","desktopView":"office"}',
       ),
-    ).toMatchObject({ listStart: "open", tabCount: true, phoneView: "rooms" });
+    ).toMatchObject({
+      listStart: "open",
+      tabCount: true,
+      desktopView: "office",
+    });
+  });
+});
+
+describe("settings stored by an earlier version", () => {
+  it("keeps every choice it still knows and drops a field it no longer has", () => {
+    // Then a phone that stored the old phone view keeps its other choices
+    expect(
+      parseDeviceSettings(
+        '{"phoneView":"rooms","tabCount":false,"needsYouOtherCompanies":false}',
+      ),
+    ).toEqual({
+      desktopView: "board",
+      listStart: "open",
+      tabCount: false,
+      needsYouOtherCompanies: false,
+    });
   });
 });
 
@@ -77,10 +86,10 @@ describe("a device whose storage refuses writes", () => {
       },
     });
 
-    // When the owner picks Rooms
-    storeDeviceSettings({ phoneView: "rooms" });
+    // When the owner picks the pixel office
+    storeDeviceSettings({ desktopView: "office" });
 
-    // Then the settings read back show Rooms
-    expect(readDeviceSettings().phoneView).toBe("rooms");
+    // Then the settings read back show the pixel office
+    expect(readDeviceSettings().desktopView).toBe("office");
   });
 });

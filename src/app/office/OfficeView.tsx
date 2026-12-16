@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState } from "react";
 import { loadOfficeAssets } from "@/office/assetLoader";
 import { OfficeCanvas } from "@/office/components/OfficeCanvas";
-import type { StackedTile } from "@/office/components/StackedRooms";
 import { ToolOverlay } from "@/office/components/ToolOverlay";
 import { OfficeState } from "@/office/engine/officeState";
 import { fitZoom } from "@/office/fitZoom";
@@ -16,8 +15,7 @@ import {
   offlineMachineIds,
   takesBlankHire,
 } from "@/office/offline";
-import { ROOM_OF_STATE } from "@/office/rooms";
-import { createSceneSync, lookOf } from "@/office/sceneSync";
+import { createSceneSync } from "@/office/sceneSync";
 import { installTestHooks } from "@/office/testHooks";
 import {
   dayStartOf,
@@ -26,13 +24,10 @@ import {
   wentHomeRowsOf,
 } from "@/office/wentHome";
 import { boardGroups } from "@/shared/board";
-import { employeeName } from "@/shared/employee-name";
 import type { FolderDto } from "@/shared/folders";
 import { resolveSelection } from "@/shared/overview";
 import {
   type ChangesResponse,
-  canMoveWorkingToIdle,
-  isSleeping,
   type MachineDto,
   type SessionDto,
   sessionKey,
@@ -78,7 +73,7 @@ import {
   settleOverrides,
 } from "./officeStore";
 import { PhoneOffice } from "./PhoneOffice";
-import { QuickWakeButton, QuickWakeProvider } from "./QuickWake";
+import { QuickWakeProvider } from "./QuickWake";
 import { RoomSigns } from "./RoomSigns";
 import { settleReviewMoves } from "./reviewSeen";
 import { useDeviceSettings } from "./settings/deviceSettings";
@@ -88,7 +83,6 @@ import { useSettingsPanel } from "./settings/useSettingsPanel";
 import { TagChipBar } from "./TagChipBar";
 import { useOfficeChanges } from "./useOfficeChanges";
 import { useOrderPhases } from "./useOrderStatus";
-import { WentHomeDrawer } from "./WentHomeDrawer";
 import { postWake, postWakeAll, wakeRefusalText } from "./wake";
 
 const COMPANY_STORAGE_KEY = "claude-office.company";
@@ -168,24 +162,11 @@ export function OfficeView() {
   const [collapsedMacs, setCollapsedMacs] =
     useState<ReadonlySet<string>>(readCollapsedMacs);
   // One right-hand panel at a time, so switching is a single state change.
-  const [rightPanel, setRightPanel] = useState<"companies" | "wentHome" | null>(
-    null,
-  );
+  const [rightPanel, setRightPanel] = useState<"companies" | null>(null);
   // The board's strip whose popup is open; held here so a card, Settings or the drawer can close it
   const [openStrip, setOpenStrip] = useState<StripId | null>(null);
   const drawerOpen = rightPanel === "companies";
-  const wentHomeOpen = rightPanel === "wentHome";
   const [hireOpen, setHireOpen] = useState(false);
-  const wentHomeButtonRef = useRef<HTMLButtonElement>(null);
-  // The phone's bar is unmounted while a sheet is open, so focus waits for it to come back.
-  const focusWentHomeOnMount = useRef(false);
-  const phoneWentHomeRef = (button: HTMLButtonElement | null) => {
-    wentHomeButtonRef.current = button;
-    if (button && focusWentHomeOnMount.current) {
-      focusWentHomeOnMount.current = false;
-      button.focus();
-    }
-  };
   // Wake orders by session, so selecting another employee and back shows the same pending order and outcome.
   const [wakes, setWakes] = useState<Map<string, OrderClickState>>(new Map());
   // One poll per wake order for every row, tile and Wake all, instead of one per button
@@ -215,8 +196,6 @@ export function OfficeView() {
   const [reveal, setReveal] = useState<{ key: string; token: number } | null>(
     null,
   );
-  // A details card opened while the went-home drawer was open sits above it.
-  const [cardOverWentHome, setCardOverWentHome] = useState(false);
   const [zoom, setZoom] = useState(1);
   const panRef = useRef({ x: 0, y: 0 });
   const zoomRef = useRef(zoom);
@@ -653,26 +632,6 @@ export function OfficeView() {
     });
   }, [officeState]);
 
-  const tiles: StackedTile[] = agentIds.flatMap((id) => {
-    const key = sceneSync.sessionKeyOf(id) ?? "";
-    const session = sessions.get(key);
-    const room = session && ROOM_OF_STATE[session.state];
-    if (!session || !room) return [];
-    return [
-      {
-        key,
-        room,
-        task: employeeName(session),
-        ...lookOf(key),
-        state: session.state,
-        ...(isSleeping(session) ? { asleep: true as const } : {}),
-        ...(canMoveWorkingToIdle(session) ? { movable: true as const } : {}),
-        offline: offlineIds.has(session.machineId),
-        since: Date.parse(session.stateSince ?? session.startedAt),
-      },
-    ];
-  });
-
   const activity = Object.fromEntries(
     agentIds.flatMap((id) => {
       const session = sessions.get(sceneSync.sessionKeyOf(id) ?? "");
@@ -810,8 +769,7 @@ export function OfficeView() {
       now,
       loaded: lastUpdatedAt !== null,
     });
-  const { phoneView, desktopView, needsYouOtherCompanies } =
-    useDeviceSettings();
+  const { desktopView, needsYouOtherCompanies } = useDeviceSettings();
   const boardMode = !isPhone && desktopView === "board";
   const palette = useSearchPalette(!isPhone);
   // The palette opens over the board from ⌘K or the Search button; a popup behind it would be stale
@@ -821,7 +779,6 @@ export function OfficeView() {
   // Settings opens alone: no card, drawer or sheet stays open behind it
   const settings = useSettingsPanel(isPhone, () => {
     closeCard();
-    setCardOverWentHome(false);
     setRightPanel(null);
     setOpenStrip(null);
   });
@@ -876,14 +833,12 @@ export function OfficeView() {
     includeOtherCompanies: needsYouOtherCompanies,
     matches: tagFilterView.matches,
   });
-  // A card opened while the went-home drawer is open is the newer overlay, however it was opened.
   const openDetails = (key: string | null) => {
     if (key !== null) {
       seen.open(key);
       setOpenStrip(null);
     }
     setSelectedKey(key);
-    setCardOverWentHome(wentHomeOpen && key !== null);
   };
   /**
    * Opens an employee's card and lights it up in the office; the office click already set its own outline.
@@ -904,21 +859,8 @@ export function OfficeView() {
     }
     openDetails(key);
   };
-  const closeDetails = () => {
-    closeCard();
-    setCardOverWentHome(false);
-  };
-  const openWentHome = () => {
-    setCardOverWentHome(false);
-    setRightPanel("wentHome");
-  };
-  const closeWentHome = () => {
-    setCardOverWentHome(false);
-    setRightPanel(null);
-    focusWentHomeOnMount.current = true;
-  };
 
-  // What the Mac's list panel and the phone's list show alike
+  // What the Mac's list panel, the board and the phone's lanes show alike
   const sharedList = {
     fold: listFold,
     needsYou: {
@@ -929,7 +871,8 @@ export function OfficeView() {
     employees: everyone,
     selectedKey,
     departures: wentHomeRows,
-    onSelectDeparture: (key: string) => selectEmployee(key, "list"),
+    // A departure found by search may sit under another tag, so it opens like a Needs you copy
+    onSelectDeparture: (key: string) => selectNeedsYouRow(key, null),
     offlineMachineIds: offlineIds,
     tagLabels: tagFilterView.labels,
     serverOffsetMs,
@@ -943,7 +886,7 @@ export function OfficeView() {
     },
   };
 
-  // Rows and phone tiles wake a sleeper by the card's rules, sharing its wake state
+  // Rows wake a sleeper by the card's rules, sharing its wake state
   const quickWake = {
     stateOf: (key: string) => ({
       block: macBlock(
@@ -991,25 +934,32 @@ export function OfficeView() {
             {isPhone ? (
               <PhoneOffice
                 topRow={{
-                  tagFilter: {
-                    view: tagFilterView,
-                    onSelect: selectTag,
-                    covered: rightPanel !== null || selectedSession !== null,
-                  },
+                  tags: { view: tagFilterView, onSelect: selectTag },
                   status: {
                     lastUpdatedAt,
                     connectionLost,
                     now: now.getTime(),
                   },
                 }}
-                view={phoneView}
                 answered={lastUpdatedAt !== null}
-                loaded={loaded}
-                list={{
-                  ...sharedList,
-                  onSelect: openDetails,
-                  onSelectEarlier: showEmployee,
+                board={{
+                  groups: board,
+                  employees: everyone,
+                  departures: wentHomeRows,
+                  selectedKey,
                   seenKeys: seen.seenKeys,
+                  offlineMachineIds: offlineIds,
+                  tagLabels: tagFilterView.labels,
+                  serverOffsetMs,
+                  viewedCompanyKey: companyKey,
+                  onSelect: sharedList.onSelect,
+                  onSelectOther: selectNeedsYouRow,
+                  onSelectDeparture: sharedList.onSelectDeparture,
+                  onSelectEarlier: showEmployee,
+                  onMoveToIdle: sharedList.onMoveToIdle,
+                  onDragHover: sharedList.onDragHover,
+                  onMove: sharedList.onMove,
+                  moveError: sharedList.moveError,
                   companyName: viewedCompany?.name ?? "",
                   search: {
                     ...searchPool,
@@ -1017,39 +967,8 @@ export function OfficeView() {
                     dayStart: dayStartOf(now).toISOString(),
                   },
                 }}
-                rooms={{
-                  tiles,
-                  selectedKey,
-                  onSelect: openDetails,
-                  tileAction: (tile) => (
-                    <>
-                      <QuickWakeButton
-                        sessionKey={tile.key}
-                        asleep={tile.asleep === true}
-                        phone
-                      />
-                      {tile.movable && (
-                        <button
-                          type="button"
-                          aria-label="Move to Idle"
-                          onClick={() => void moveToIdle(tile.key)}
-                          className="h-44 min-w-44 shrink-0 self-center border-2 border-room-review px-8 text-xs hover:bg-btn-hover"
-                        >
-                          Idle
-                        </button>
-                      )}
-                    </>
-                  ),
-                }}
                 bar={{
-                  shown:
-                    !drawerOpen &&
-                    !settings.open &&
-                    !wentHomeOpen &&
-                    !selectedSession,
-                  wentHomeCount: departures.length,
-                  onWentHome: openWentHome,
-                  wentHomeRef: phoneWentHomeRef,
+                  shown: !drawerOpen && !settings.open && !selectedSession,
                   onHire: () => setHireOpen(true),
                 }}
               />
@@ -1207,18 +1126,7 @@ export function OfficeView() {
                 onClose={() => setHireOpen(false)}
               />
             )}
-            {wentHomeOpen && (
-              <WentHomeDrawer
-                companyName={viewedCompany?.name ?? ""}
-                rows={wentHomeRows}
-                detailsOpen={cardOverWentHome && selectedKey !== null}
-                onSelect={openDetails}
-                onCloseDetails={closeDetails}
-                onClose={closeWentHome}
-              />
-            )}
             <DetailsPanel
-              raised={wentHomeOpen}
               session={selectedSession}
               serverOffsetMs={serverOffsetMs}
               project={
@@ -1285,7 +1193,7 @@ export function OfficeView() {
                 selectedKey && void moveToEnd(selectedKey, "bottom")
               }
               sheet={isMobile}
-              onClose={closeDetails}
+              onClose={closeCard}
             />
           </div>
           {!isPhone && (

@@ -22,8 +22,6 @@ interface WentHomeSectionProps {
   departures: DepartureRow[];
   /** Opens a departure's card. */
   onSelectDeparture: (key: string) => void;
-  /** Whether the list around it scrolls as one, so this section never scrolls on its own. */
-  flat?: boolean;
 }
 
 /**
@@ -36,7 +34,6 @@ export function WentHomeSection({
   onToggle,
   departures,
   onSelectDeparture,
-  flat = false,
 }: WentHomeSectionProps) {
   return (
     <section
@@ -65,7 +62,7 @@ export function WentHomeSection({
           testId="went-home-list"
           departures={departures}
           onSelectDeparture={onSelectDeparture}
-          className={`pb-6 ${flat ? "" : "max-h-[40vh] overflow-y-auto"}`}
+          className="max-h-[40vh] overflow-y-auto pb-6"
         />
       )}
     </section>

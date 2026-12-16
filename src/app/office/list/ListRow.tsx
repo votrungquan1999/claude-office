@@ -41,7 +41,7 @@ export interface ListRowProps {
   onMoveToIdle: (key: string) => void;
   /** Asks for the rename dialog of this employee. */
   onRequestRename: (key: string) => void;
-  /** On a phone: touch-sized buttons, a grip that only shows, and no rename button. */
+  /** On a phone: touch-sized buttons and no rename button. */
   phone?: boolean;
   /** Lets the status line wrap onto more lines instead of cutting it short. */
   wrapStatus?: boolean;
@@ -153,7 +153,7 @@ export function ListRow({
       aria-current={selected ? "true" : undefined}
       className={`flex items-stretch gap-8 border-b border-bg-thumb px-8 py-8 ${phone ? "min-h-56" : ""} ${offline ? "opacity-60" : ""} ${rowLook}`}
     >
-      {(draggable || phone) && !why && (
+      {draggable && !why && (
         <span
           ref={sortable.setActivatorNodeRef}
           {...(touchGrip ? sortable.listeners : {})}
@@ -166,7 +166,7 @@ export function ListRow({
           onContextMenu={
             touchGrip ? (event) => event.preventDefault() : undefined
           }
-          className={`flex shrink-0 items-center justify-center text-text-muted ${touchGrip ? "w-30 touch-none select-none [-webkit-touch-callout:none]" : phone ? "w-28" : "w-18 cursor-grab"}`}
+          className={`flex shrink-0 items-center justify-center text-text-muted ${touchGrip ? "w-30 touch-none select-none [-webkit-touch-callout:none]" : "w-18 cursor-grab"}`}
         >
           <svg
             aria-hidden="true"

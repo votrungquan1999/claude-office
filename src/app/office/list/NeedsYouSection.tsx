@@ -29,8 +29,6 @@ export interface NeedsYouSectionProps {
   /** Whether the rows show; the header stays either way. */
   open: boolean;
   onToggle: () => void;
-  /** On a phone: touch-sized buttons, and the section never scrolls on its own because the list around it does. */
-  phone?: boolean;
 }
 
 /** The badge on a copy's picture, by state. */
@@ -55,7 +53,6 @@ export function NeedsYouSection({
   onMoveToIdle,
   open: sectionOpen,
   onToggle,
-  phone = false,
 }: NeedsYouSectionProps) {
   // Groups whose "and N more" the owner opened; "own" is the viewed company.
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
@@ -97,7 +94,6 @@ export function NeedsYouSection({
             selected={sessionKey(session) === selectedKey}
             companyName={group.companyName}
             serverOffsetMs={serverOffsetMs}
-            phone={phone}
             onMoveToIdle={onMoveToIdle}
             onSelect={() =>
               onSelect(
@@ -112,7 +108,7 @@ export function NeedsYouSection({
             <button
               type="button"
               onClick={() => setExpanded(new Set(expanded).add(group.key))}
-              className={`w-full px-12 text-left text-xs text-text-muted hover:bg-btn-hover ${phone ? "min-h-44" : "py-6"}`}
+              className={`w-full px-12 text-left text-xs text-text-muted hover:bg-btn-hover py-6`}
             >
               and {hidden} more
             </button>
@@ -126,17 +122,15 @@ export function NeedsYouSection({
       aria-label={label}
       data-testid={prefix}
       // On a desktop it gives up height first, down to its header, so Everyone below is never squashed; its rows scroll
-      className={`flex flex-col border-b-2 border-border ${phone ? "shrink-0" : "max-h-[45%] min-h-42"}`}
+      className="flex max-h-[45%] min-h-42 flex-col border-b-2 border-border"
     >
-      <div
-        className={`flex shrink-0 items-center gap-8 px-12 ${phone ? "min-h-44" : "h-40"}`}
-      >
+      <div className="flex h-40 shrink-0 items-center gap-8 px-12">
         <button
           type="button"
           aria-expanded={sectionOpen}
           aria-controls={`${prefix}-rows`}
           onClick={onToggle}
-          className={`flex items-center gap-8 ${phone ? "self-stretch" : ""}`}
+          className="flex items-center gap-8"
         >
           <span aria-hidden="true" className="text-xs">
             {sectionOpen ? "▼" : "▶"}
@@ -152,14 +146,13 @@ export function NeedsYouSection({
         {!others && (
           <WakeAllButton
             sessionKeys={needsYou.own.filter(isSleeping).map(sessionKey)}
-            phone={phone}
           />
         )}
       </div>
       <ul
         id={`${prefix}-rows`}
         hidden={!sectionOpen}
-        className={phone ? "" : "min-h-0 overflow-y-auto"}
+        className="min-h-0 overflow-y-auto"
       >
         {groups.map((group) => (
           <li key={group.key} className="contents">
@@ -177,7 +170,6 @@ interface NeedsYouRowProps {
   /** The company's name, shown as a chip for an employee of another company. */
   companyName?: string;
   serverOffsetMs: number;
-  phone: boolean;
   onSelect: () => void;
   onMoveToIdle: (key: string) => void;
 }
@@ -192,7 +184,6 @@ function NeedsYouRow({
   selected,
   companyName,
   serverOffsetMs,
-  phone,
   onSelect,
   onMoveToIdle,
 }: NeedsYouRowProps) {
@@ -225,7 +216,7 @@ function NeedsYouRow({
       <button
         type="button"
         onClick={onSelect}
-        className={`flex min-w-0 flex-1 flex-col justify-center gap-2 text-left ${phone ? "min-h-44" : ""}`}
+        className="flex min-w-0 flex-1 flex-col justify-center gap-2 text-left"
       >
         <span
           data-testid="needs-row-name"
@@ -244,11 +235,7 @@ function NeedsYouRow({
           )}
         </span>
       </button>
-      <QuickWakeButton
-        sessionKey={key}
-        asleep={isSleeping(session)}
-        phone={phone}
-      />
+      <QuickWakeButton sessionKey={key} asleep={isSleeping(session)} />
       {/* A sleeping desk waits to be woken or dismissed, not read */}
       {(session.state === "review" ||
         (session.state === "waitingForYou" && !isSleeping(session))) && (
@@ -256,7 +243,7 @@ function NeedsYouRow({
           type="button"
           aria-label="Move to Idle"
           onClick={() => onMoveToIdle(key)}
-          className={`shrink-0 border-2 border-room-review px-8 text-xs hover:bg-btn-hover ${phone ? "h-44 min-w-44" : "h-30"}`}
+          className="h-30 shrink-0 border-2 border-room-review px-8 text-xs hover:bg-btn-hover"
         >
           Idle
         </button>
@@ -269,7 +256,7 @@ function NeedsYouRow({
           aria-label={
             approving ? "Approve in Remote Control" : "Open Remote Control"
           }
-          className={`flex shrink-0 items-center justify-center border-2 border-border px-8 text-xs font-bold ${phone ? "h-44 min-w-44" : "h-30"} ${
+          className={`flex shrink-0 items-center justify-center border-2 border-border px-8 text-xs font-bold h-30 ${
             approving
               ? "bg-approve text-bg-dark hover:brightness-110"
               : "bg-btn-bg hover:bg-btn-hover"

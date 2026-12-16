@@ -55,6 +55,7 @@ test.describe("moving a Review employee to Idle", () => {
       await phone.goto("/");
       // The Mac is offline, so the row's state word says so; its Idle button marks the Review
       const phoneIdle = phone
+        .getByTestId("phone-lane-all")
         .getByTestId("list-row")
         .getByRole("button", { name: "Move to Idle" });
       await expect(phoneIdle).toBeVisible();
@@ -279,6 +280,7 @@ test.describe("the Idle quick action on a Waiting for you row", () => {
     try {
       await phone.goto("/");
       const phoneIdle = phone
+        .getByTestId("phone-lane-all")
         .getByTestId("list-row")
         .getByRole("button", { name: "Move to Idle" });
       await expect(phoneIdle).toBeVisible();
@@ -354,7 +356,9 @@ test.describe("moving an Idle employee to Review", () => {
 
     try {
       await phone.goto("/");
-      const phoneRow = phone.getByTestId("list-row");
+      const phoneRow = phone
+        .getByTestId("phone-lane-all")
+        .getByTestId("list-row");
       await expect(phoneRow).toBeVisible();
       await page.goto("/");
       await waitForEmployees(page, 1);

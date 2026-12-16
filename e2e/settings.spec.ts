@@ -163,7 +163,7 @@ test.describe("the tab count on a phone", () => {
     // Given the office on a phone, whose tab says 2
     await signInAsOwner(context);
     await page.goto("/");
-    await expect(page.getByTestId("phone-list")).toBeVisible();
+    await expect(page.getByTestId("phone-board")).toBeVisible();
     await expect(page).toHaveTitle("(2) Claude Office");
 
     // When the owner turns the count off in the settings sheet
@@ -404,7 +404,7 @@ test.describe("the Macs group", () => {
       await seedAgents();
       await signInAsOwner(context);
       await page.goto("/");
-      await expect(page.getByTestId("phone-list")).toBeVisible();
+      await expect(page.getByTestId("phone-board")).toBeVisible();
 
       // When the owner opens the settings sheet
       await page.getByRole("button", { name: "Settings" }).tap();

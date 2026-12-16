@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { MongoClient } from "mongodb";
 import { E2E_DB, E2E_MONGO_URI_FILE } from "./constants";
 import {
@@ -15,7 +15,6 @@ import {
 const HOUR = 3_600_000;
 
 /** The employees of the viewed company in the list. */
-const listRows = (page: Page) => page.getByTestId("list-row");
 
 test.describe("on a desktop", () => {
   // Reads the tab's five labelled counts at a fixed desktop size.
@@ -272,6 +271,9 @@ test("clicking a company tab shows only that company's employees, went-home list
   await signInAsOwner(context);
   const employees = () =>
     page.evaluate(() => window.__officeTestHooks?.getCharacters().length);
+  // Every desk is also a row of the All lane, so rows are counted there
+  const allRows = () =>
+    page.getByTestId("phone-lane-all").getByTestId("list-row");
   const departures = () =>
     page.getByTestId("went-home-list").locator("li").allTextContents();
 
@@ -282,7 +284,7 @@ test("clicking a company tab shows only that company's employees, went-home list
 
     // Then the first company by name, personal, is shown with its two employees, rows and its departure only
     await expect.poll(employees).toBe(2);
-    await expect(listRows(page)).toHaveCount(2);
+    await expect(allRows()).toHaveCount(2);
     await expect.poll(async () => (await departures()).length).toBe(1);
     expect((await departures())[0]).toContain("pgone");
     await expect(
@@ -290,7 +292,7 @@ test("clicking a company tab shows only that company's employees, went-home list
     ).toHaveAttribute("aria-current", "page");
 
     // When the owner opens a personal employee's details and then clicks the workspace tab
-    await listRows(page).first().getByTestId("list-row-name").click();
+    await allRows().first().getByTestId("list-row-name").click();
     await expect(page.getByTestId("details-panel")).toBeVisible();
     await page.locator('[data-company-name="workspace"]').click();
 
@@ -298,7 +300,7 @@ test("clicking a company tab shows only that company's employees, went-home list
     await expect(page.getByTestId("details-panel")).toHaveCount(0);
     // The switch is immediate, not waiting for the next poll
     await expect.poll(employees, { timeout: 500 }).toBe(1);
-    await expect(listRows(page)).toHaveCount(1);
+    await expect(allRows()).toHaveCount(1);
     await openWentHome(page);
     await expect.poll(async () => (await departures())[0]).toContain("wgone");
     expect(await departures()).toHaveLength(1);
@@ -386,7 +388,10 @@ test("the drawer lists every Mac and company with five counts, greys the offline
     // Given the office is open on personal with a session's details showing
     await page.goto("/");
     await expect.poll(employees).toBe(1);
-    await listRows(page).first().getByTestId("list-row-name").click();
+    await page
+      .getByTestId("phone-lane-all")
+      .getByTestId("list-row-name")
+      .click();
     await expect(page.getByTestId("details-panel")).toBeVisible();
 
     // When the owner opens the drawer

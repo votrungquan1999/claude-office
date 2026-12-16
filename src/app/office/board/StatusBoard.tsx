@@ -3,11 +3,11 @@ import type { BoardGroups } from "@/shared/board";
 import { employeeName } from "@/shared/employee-name";
 import { type SessionDto, sessionKey } from "@/shared/session";
 import { DepartureRows } from "../list/DepartureRows";
-import { ListRow } from "../list/ListRow";
 import type { DepartureRow } from "../list/WentHomeSection";
 import { WakeAllButton } from "../QuickWake";
 import { RenameEmployeeDialog } from "../RenameEmployeeDialog";
 import { BoardLane } from "./BoardLane";
+import { BoardRow } from "./BoardRow";
 import { BoardStrips, type StripId, type StripSpec } from "./BoardStrips";
 import { useHeldOrder } from "./useHeldOrder";
 import { useLaneHold } from "./useLaneHold";
@@ -64,7 +64,7 @@ export function StatusBoard({
 }: StatusBoardProps) {
   // The employee being renamed from a row's pencil; the dialog lives here, outside the rows
   const [renamingKey, setRenamingKey] = useState<string | null>(null);
-  // The Working lane keeps its order while the pointer or focus is inside, and the rows read live data
+  // The Working lane keeps its order while the pointer, focus or a finger is inside, and the rows read live data
   const hold = useLaneHold();
   const workingByKey = new Map(
     groups.working.map((session) => [sessionKey(session), session]),
@@ -86,15 +86,12 @@ export function StatusBoard({
     (session) => sessionKey(session) === renamingKey,
   );
   const row = (session: SessionDto, select: (key: string) => void) => (
-    <ListRow
+    <BoardRow
       key={sessionKey(session)}
       session={session}
-      draggable={false}
-      wrapStatus
-      isNew={seenKeys !== null && !seenKeys.has(sessionKey(session))}
-      selected={selectedKey === sessionKey(session)}
-      revealToken={null}
-      offline={offlineMachineIds.has(session.machineId)}
+      selectedKey={selectedKey}
+      seenKeys={seenKeys}
+      offlineMachineIds={offlineMachineIds}
       tagLabels={tagLabels}
       serverOffsetMs={serverOffsetMs}
       onSelect={select}

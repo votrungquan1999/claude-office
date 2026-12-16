@@ -1,11 +1,7 @@
 import type { MachineDto } from "@/shared/session";
 import { ToggleSwitch } from "../ToggleSwitch";
 import { useEscape } from "../useEscape";
-import {
-  type DeviceSettings,
-  storeDeviceSettings,
-  useDeviceSettings,
-} from "./deviceSettings";
+import { storeDeviceSettings, useDeviceSettings } from "./deviceSettings";
 import { MacsSettings } from "./MacsSettings";
 import type { AgentRestarts } from "./useAgentRestarts";
 
@@ -19,26 +15,8 @@ interface PhoneSettingsProps {
   onClose: () => void;
 }
 
-const VIEWS: Array<{
-  view: DeviceSettings["phoneView"];
-  label: string;
-  sentence: string;
-}> = [
-  {
-    view: "list",
-    label: "List",
-    sentence:
-      "One list in your order, with Needs you on top. The same order as on the Mac.",
-  },
-  {
-    view: "rooms",
-    label: "Rooms",
-    sentence: "Employees grouped into rooms by what they are doing.",
-  },
-];
-
 /**
- * The phone's settings sheet: whether it shows the list or the stacked rooms, and each Mac's agent.
+ * The phone's settings sheet: the tab count, the other companies in Needs you, and each Mac's agent.
  * @param props - The Macs with their restarts and what to do on close.
  * @returns A scrim over the screen and the bottom sheet.
  */
@@ -48,11 +26,7 @@ export function PhoneSettings({
   restarts,
   onClose,
 }: PhoneSettingsProps) {
-  const {
-    phoneView: view,
-    needsYouOtherCompanies,
-    tabCount,
-  } = useDeviceSettings();
+  const { needsYouOtherCompanies, tabCount } = useDeviceSettings();
   useEscape(onClose);
   return (
     <>
@@ -81,21 +55,6 @@ export function PhoneSettings({
             ×
           </button>
         </div>
-        <fieldset aria-label="Phone view" className="flex flex-col gap-8">
-          <span className="font-bold">Phone view</span>
-          {VIEWS.map((option) => (
-            <button
-              key={option.view}
-              type="button"
-              aria-pressed={view === option.view}
-              onClick={() => storeDeviceSettings({ phoneView: option.view })}
-              className={`flex min-h-[56px] flex-col items-start justify-center border-2 px-12 text-left ${view === option.view ? "border-accent-bright bg-active-bg" : "border-border bg-btn-bg"}`}
-            >
-              <span className="font-bold">{option.label}</span>
-              <span className="text-xs text-text-muted">{option.sentence}</span>
-            </button>
-          ))}
-        </fieldset>
         <div className="flex items-center gap-12">
           <div className="flex-1">
             <h3 className="font-bold">Count in the browser tab</h3>
@@ -130,14 +89,12 @@ export function PhoneSettings({
             }
           />
         </div>
+        <p className="text-xs text-text-muted">Changes this phone only.</p>
         <MacsSettings
           machines={machines}
           serverNow={serverNow}
           restarts={restarts}
         />
-        <p className="text-xs text-text-muted">
-          Changes this phone only; the Mac keeps the office and the list.
-        </p>
       </div>
     </>
   );

@@ -11,7 +11,7 @@ interface DepartureRowsProps {
 }
 
 /**
- * The went-home rows the list panel's section and the board's popup draw alike.
+ * The went-home rows shared by the list's Went home section, the board's popup and the phone's Went home lane.
  * @param props - The departures and the click handler.
  * @returns The list.
  */

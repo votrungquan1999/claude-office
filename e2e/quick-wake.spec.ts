@@ -315,18 +315,18 @@ test("a Wake all refusal shows on the card of the sleeper it names, and the othe
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 393, height: 852 }, hasTouch: true });
 
-  test("the phone list's Needs you header offers Wake all, which sends one order per sleeper", async ({
+  test("the phone's Asleep lane header offers Wake all, which sends one order per sleeper", async ({
     context,
     page,
   }) => {
-    // Given the owner on a phone looking at the Up Mac's company in the list
+    // Given the owner on a phone looking at the Up Mac's company
     await signInAsOwner(context);
     await page.goto("/");
     await page.locator('[data-company-name="up"]').tap();
 
-    // When the owner taps Wake all in Needs you
+    // When the owner taps Wake all in the Asleep lane
     await page
-      .getByTestId("needs-you")
+      .getByTestId("phone-lane-asleep")
       .getByRole("button", { name: "Wake all (1)" })
       .tap();
 

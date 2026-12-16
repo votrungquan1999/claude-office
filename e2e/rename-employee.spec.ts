@@ -4,10 +4,10 @@ import {
   clickEmployee,
   employeeLabelled,
   hoverEmployee,
+  openWentHome,
   seedFolders,
   seedOnlineMachine,
   seedSessions,
-  showRooms,
   signInAsOwner,
   waitForEmployees,
   withE2eDb,
@@ -53,7 +53,10 @@ test.describe("renaming an employee", () => {
     await signInAsOwner(phoneContext);
     const phone = await phoneContext.newPage();
     const phoneTile = (name: string) =>
-      phone.getByTestId("list-row-name").filter({ hasText: name });
+      phone
+        .getByTestId("phone-lane-all")
+        .getByTestId("list-row-name")
+        .filter({ hasText: name });
 
     try {
       await phone.goto("/");
@@ -267,17 +270,15 @@ test.describe("Escape with several overlays open", () => {
       isMobile: true,
     });
 
-    test("Escape closes only the rename dialog when the Went home sheet and a departure's card are open under it", async ({
+    test("Escape closes only the rename dialog when a departure's card from the Went home lane is open under it", async ({
       context,
       page,
     }) => {
-      // Given the Went home sheet open with a departure's card and its rename dialog over it
+      // Given a departure's card opened from the Went home lane and its rename dialog over it
       await signInAsOwner(context);
-      await showRooms(context);
       await page.goto("/");
-      await page.getByRole("button", { name: /^Went home/ }).tap();
-      const sheet = page.getByRole("dialog", { name: "Went home today" });
-      await sheet.getByRole("listitem").tap();
+      const lane = await openWentHome(page);
+      await lane.getByRole("listitem").tap();
       const panel = page.getByTestId("details-panel");
       await expect(panel).toContainText("Echo gone");
       await panel.getByRole("button", { name: "Rename employee" }).tap();
@@ -290,7 +291,7 @@ test.describe("Escape with several overlays open", () => {
       // Then only the rename dialog closes
       await expect(dialog).toBeHidden();
       await expect(panel).toBeVisible();
-      await expect(sheet).toBeVisible();
+      await expect(lane).toBeVisible();
     });
   });
 });

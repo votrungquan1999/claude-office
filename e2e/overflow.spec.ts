@@ -11,7 +11,7 @@ import {
 
 keepOneCompany("m1", "/Users/q");
 
-// The canvas and its labels are not drawn on a phone, which shows stacked rooms.
+// The canvas and its labels are not drawn on a phone, which shows the status board.
 test.use({ viewport: { width: 1600, height: 1200 }, hasTouch: false });
 
 test("a room with more sessions than seats shows its count against its seats on the sign, and a room under capacity shows only its name", async ({

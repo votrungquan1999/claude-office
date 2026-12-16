@@ -18,16 +18,7 @@ export const ROOM_ORDER: Room[] = [
   Room.Idle,
 ];
 
-/** Rooms in the order the phone stacks them: the ones that need the owner first. */
-export const STACKED_ROOM_ORDER: Room[] = [
-  Room.NeedsPermission,
-  Room.WaitingForYou,
-  Room.Review,
-  Room.Working,
-  Room.Idle,
-];
-
-/** The color each room shows on its sign, its counts and its stacked background. */
+/** The color each room shows on its sign, and its counts. */
 export const ROOM_COLORS: Record<Room, string> = {
   [Room.Working]: "var(--color-room-working)",
   [Room.NeedsPermission]: "var(--color-room-permission)",

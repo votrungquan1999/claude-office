@@ -330,19 +330,6 @@ export function updateCommand(
 }
 
 /**
- * Makes a phone show the stacked Rooms view instead of the list, as its stored device setting would.
- * @param context - The browser context of the phone.
- */
-export async function showRooms(context: BrowserContext): Promise<void> {
-  await context.addInitScript(() =>
-    window.localStorage.setItem(
-      "claude-office.settings",
-      JSON.stringify({ phoneView: "rooms" }),
-    ),
-  );
-}
-
-/**
  * Gives a Mac a fresh record, so the office counts it online; a Mac with no record counts as offline.
  * @param machineId - The Mac.
  * @param machineName - Its label.
@@ -391,30 +378,25 @@ export async function bottomOf(locator: Locator): Promise<number> {
 }
 
 /**
- * Opens today's went-home list: on a phone through the bottom bar's button and its sheet, elsewhere by unfolding the list panel's Went home today section.
+ * Opens today's went-home list: on a phone by bringing the board's Went home lane into view, elsewhere by unfolding the list panel's Went home today section.
  * @param page - The office page.
  * @returns The list of today's departures.
  */
 export async function openWentHome(page: Page): Promise<Locator> {
-  // Whichever of the Mac list, the phone's list and the Rooms view's button the layout shows
+  // Whichever of the Mac list and the phone's board the layout shows
   await page
-    .locator(
-      '[data-testid="list-panel"], [data-testid="phone-list"], [data-testid="went-home-button"]',
-    )
+    .locator('[data-testid="list-panel"], [data-testid="phone-board-lanes"]')
     .first()
     .waitFor();
-  const panel = page.locator(
-    '[data-testid="list-panel"], [data-testid="phone-list"]',
-  );
+  const panel = page.getByTestId("list-panel");
   if ((await panel.count()) > 0) {
     const toggle = panel.getByRole("button", { name: /^Went home today/ });
     if ((await toggle.getAttribute("aria-expanded")) !== "true")
       await toggle.click();
   } else {
-    const drawer = page.getByTestId("went-home-drawer");
-    if (!(await drawer.isVisible()))
-      await page.getByTestId("went-home-button").click();
-    await expect(drawer).toBeVisible();
+    await page
+      .getByTestId("phone-board-lanes")
+      .evaluate((el, lane) => el.scrollTo({ left: lane * el.clientWidth }), 4);
   }
   const list = page.getByTestId("went-home-list");
   await expect(list).toBeVisible();
@@ -443,7 +425,8 @@ export async function centerOf(locator: Locator): Promise<Point> {
  * @param page - The page to touch.
  * @param from - Where the finger lands.
  * @param to - Where it ends.
- * @param options - `holdMs`: how long it rests before moving; `onHeld`: runs after the hold, before the move; `release: false` keeps the finger down.
+ * @param options - `holdMs`: how long it rests before moving; `onHeld`: runs after the hold, before the move; `release: false` keeps the finger down; `cancel: true` ends it with a touchcancel, as when the browser takes the gesture over.
+ * @returns Lifts the finger; a drag that already released needs no call.
  */
 export async function touchDrag(
   page: Page,
@@ -453,11 +436,17 @@ export async function touchDrag(
     holdMs = 0,
     onHeld,
     release = true,
-  }: { holdMs?: number; onHeld?: () => Promise<void>; release?: boolean } = {},
-) {
+    cancel = false,
+  }: {
+    holdMs?: number;
+    onHeld?: () => Promise<void>;
+    release?: boolean;
+    cancel?: boolean;
+  } = {},
+): Promise<() => Promise<unknown>> {
   const cdp = await page.context().newCDPSession(page);
   const touch = (
-    type: "touchStart" | "touchMove" | "touchEnd",
+    type: "touchStart" | "touchMove" | "touchEnd" | "touchCancel",
     point?: Point,
   ) =>
     cdp.send("Input.dispatchTouchEvent", {
@@ -475,7 +464,42 @@ export async function touchDrag(
     });
     await page.waitForTimeout(16);
   }
-  if (release) await touch("touchEnd");
+  if (release) await touch(cancel ? "touchCancel" : "touchEnd");
+  return () => touch(cancel ? "touchCancel" : "touchEnd");
+}
+
+/**
+ * Swipes the lanes sideways, one lane per swipe, and waits for each to land.
+ * @param page - The phone page.
+ * @param lanes - How many lanes to move to the right.
+ */
+export async function swipeLanes(page: Page, lanes: number) {
+  const box = await page.getByTestId("phone-board-lanes").boundingBox();
+  if (!box) throw new Error("the lanes are not rendered");
+  const y = box.y + box.height / 2;
+  for (let step = 0; step < lanes; step++) {
+    await touchDrag(
+      page,
+      { x: box.x + box.width - 40, y },
+      { x: box.x + 40, y },
+    );
+    // Rounding to the nearest lane passes halfway through the snap; the next touch must land on a lane at rest
+    await expect
+      .poll(() =>
+        page.getByTestId("phone-board-lanes").evaluate(async (el, lane) => {
+          let last = -1;
+          for (let frame = 0; frame < 120; frame++) {
+            await new Promise((resolve) => requestAnimationFrame(resolve));
+            const atRest = el.scrollLeft === last;
+            if (atRest && Math.abs(el.scrollLeft - lane * el.clientWidth) < 1)
+              return true;
+            last = el.scrollLeft;
+          }
+          return false;
+        }, step + 1),
+      )
+      .toBe(true);
+  }
 }
 
 /**

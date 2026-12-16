@@ -1,6 +1,7 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { E2E_BASE_URL, OFFICE_VIEW_STORAGE } from "./constants";
 import {
+  centerOf,
   clickEmployee,
   countRankRequests,
   employeeLabelled,
@@ -10,6 +11,7 @@ import {
   seedOnlineMachine,
   seedSessions,
   signInAsOwner,
+  touchDrag,
   waitForEmployees,
   withE2eDb,
 } from "./helpers";
@@ -402,6 +404,47 @@ test.describe("the list beside the office on an iPad", () => {
   });
 });
 
+test.describe("holding a grip on an iPad", () => {
+  test.use({
+    viewport: { width: 834, height: 1194 },
+    hasTouch: true,
+    isMobile: true,
+  });
+
+  test("moves a row in the list beside the office with one request", async ({
+    context,
+    page,
+  }) => {
+    // Given four placed employees in the Mac's list, shown to a touch screen
+    await seed(
+      ["A", "B", "C", "D"].map((name, i) => ({
+        sessionId: name.toLowerCase(),
+        deskName: `Task ${name}`,
+        state: "idle",
+        rank: "bdfh"[i],
+      })),
+    );
+    await signInAsOwner(context);
+    const requests = countRankRequests(page);
+    await page.goto("/");
+    const names = page.getByTestId("list-row-name");
+    await expect(names).toHaveCount(4);
+    const rows = page.getByTestId("list-row");
+
+    // When the owner holds the last row's grip and drags it to the top
+    await touchDrag(
+      page,
+      await centerOf(rows.nth(3).getByTestId("row-grip")),
+      await centerOf(rows.first()),
+      { holdMs: 400 },
+    );
+
+    // Then it is first, with one request
+    await expect(names).toHaveText(["Task D", "Task A", "Task B", "Task C"]);
+    await expect.poll(() => requests.count).toBe(1);
+  });
+});
+
 test.describe("Went home today in the list", () => {
   // Local midnight is 17:00Z the day before in this zone, so "today" is fixed whatever the host's zone is.
   test.use({
@@ -410,7 +453,7 @@ test.describe("Went home today in the list", () => {
     timezoneId: "Asia/Ho_Chi_Minh",
   });
 
-  test("is a folded section at the bottom with today's prompted departures only, replaces the floating button, and a row opens its card without selecting anyone in the office", async ({
+  test("is a folded section at the bottom with today's prompted departures only, and a row opens its card without selecting anyone in the office", async ({
     context,
     page,
   }) => {
@@ -445,12 +488,11 @@ test.describe("Went home today in the list", () => {
     await page.goto("/");
     await waitForEmployees(page, 1);
 
-    // Then the section sits folded under the employees, counts today's departure, and no floating button is left
+    // Then the section sits folded under the employees and counts today's departure
     const toggle = page.getByRole("button", { name: /^Went home today/ });
     await expect(toggle).toHaveText(/Went home today\s*1$/);
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
     await expect(page.getByTestId("went-home-list")).toHaveCount(0);
-    await expect(page.getByTestId("went-home-button")).toHaveCount(0);
     await expect(page.getByTestId("list-row-name")).toHaveText([
       "Paint the fence",
     ]);
@@ -1419,8 +1461,9 @@ test.describe("the place on a phone's card", () => {
     await page.goto("/");
     await waitForEmployees(page, 4);
 
-    // When the owner taps Task C's row in the phone's list
+    // When the owner taps Task C's row in the phone's All lane
     await page
+      .getByTestId("phone-lane-all")
       .getByTestId("list-row")
       .getByRole("button", { name: /Task C/ })
       .click();

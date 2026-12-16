@@ -2,24 +2,24 @@ import {
   ConnectionStatus,
   type ConnectionStatusProps,
 } from "./ConnectionStatus";
-import { TagFilter, type TagFilterProps } from "./TagFilter";
+import { TagChipBar, type TagChipBarProps } from "./TagChipBar";
 
 interface PhoneTopRowProps {
-  /** The repo pill, shown as a bottom sheet. */
-  tagFilter: Omit<TagFilterProps, "sheet">;
+  /** The repo chips. */
+  tags: Omit<TagChipBarProps, "tall">;
   /** How fresh the answer is. */
   status: Omit<ConnectionStatusProps, "inFlow">;
 }
 
 /**
- * The phone's row above the list or rooms: the repo pill and the status.
- * @param props - What the pill and the status show.
- * @returns A row of its own, so neither covers a room header.
+ * The phone's row above the board: the repo chips and the status.
+ * @param props - What the chips and the status show.
+ * @returns A row of its own, so neither covers a lane header.
  */
-export function PhoneTopRow({ tagFilter, status }: PhoneTopRowProps) {
+export function PhoneTopRow({ tags, status }: PhoneTopRowProps) {
   return (
     <div className="flex shrink-0 items-start justify-between gap-8 px-10 pt-4">
-      <TagFilter {...tagFilter} sheet />
+      <TagChipBar {...tags} tall />
       <div className="ml-auto shrink-0">
         <ConnectionStatus {...status} inFlow />
       </div>
