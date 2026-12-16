@@ -16,7 +16,7 @@ interface DesktopSettingsProps {
 }
 
 /**
- * The Mac's settings dialog: how the list starts, what the tab says, what Needs you lists and each Mac's agent.
+ * The Mac's settings dialog: board or pixel office, how the list starts, what the tab says, what Needs you lists and each Mac's agent.
  * @param props - The Macs with their restarts and what to do on close.
  * @returns A scrim and the dialog under the Settings button.
  */
@@ -56,6 +56,26 @@ export function DesktopSettings({
             ×
           </button>
         </div>
+        <section aria-label="View" className="flex flex-col gap-6">
+          <h3 className="font-bold">View</h3>
+          <p className="text-xs text-text-muted">
+            Show the status board, or the pixel office, when this device opens
+            the office.
+          </p>
+          <div className="flex gap-8">
+            {(["board", "office"] as const).map((choice) => (
+              <button
+                key={choice}
+                type="button"
+                aria-pressed={settings.desktopView === choice}
+                onClick={() => storeDeviceSettings({ desktopView: choice })}
+                className={`min-h-[44px] flex-1 border-2 px-12 ${settings.desktopView === choice ? "border-accent-bright bg-active-bg" : "border-border bg-btn-bg"}`}
+              >
+                {choice === "board" ? "Board" : "Pixel office"}
+              </button>
+            ))}
+          </div>
+        </section>
         <section
           aria-label="List when the office opens"
           className="flex flex-col gap-6"

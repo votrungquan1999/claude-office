@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { E2E_BASE_URL, OFFICE_VIEW_STORAGE } from "./constants";
 import {
   clearCommands,
   readCommands,
@@ -6,7 +7,9 @@ import {
   seedOnlineMachine,
   seedSessions,
   signInAsOwner,
+  waitForEmployees,
   withE2eDb,
+  zoomOf,
 } from "./helpers";
 
 // No stored view, so the desktop opens on its default
@@ -987,6 +990,102 @@ test.describe("the board's strips and popups", () => {
       // Then the popup closes
       await expect(popup).toHaveCount(0);
     } finally {
+      await clearBoard();
+    }
+  });
+});
+
+test.describe("switching the view in Settings", () => {
+  test("the owner switches to the pixel office and back, and the desktop remembers it", async ({
+    context,
+    page,
+  }) => {
+    // Given the board with a Working and an Idle desk
+    await seedBoard([
+      { sessionId: "w1", state: "working", deskName: "Build the board" },
+      { sessionId: "i1", state: "idle", deskName: "Rest a while" },
+    ]);
+    await signInAsOwner(context);
+
+    try {
+      await page.goto("/");
+      await expect(page.getByTestId("status-board")).toBeVisible();
+      const dialog = page.getByRole("dialog", { name: "Settings" });
+
+      // When the owner picks Pixel office in Settings
+      await page.getByRole("button", { name: "Settings" }).click();
+      await dialog.getByRole("button", { name: "Pixel office" }).click();
+      await page.keyboard.press("Escape");
+
+      // Then the office shows its employees and the board is gone
+      await waitForEmployees(page, 2);
+      await expect(page.getByTestId("status-board")).toHaveCount(0);
+
+      // And a reload still opens the office
+      await page.reload();
+      await waitForEmployees(page, 2);
+      await expect(page.getByTestId("status-board")).toHaveCount(0);
+
+      // When the owner picks Board
+      await page.getByRole("button", { name: "Settings" }).click();
+      await dialog.getByRole("button", { name: "Board" }).click();
+
+      // Then the board is back, also after a reload
+      await expect(page.getByTestId("status-board")).toBeVisible();
+      await page.reload();
+      await expect(page.getByTestId("status-board")).toBeVisible();
+    } finally {
+      await clearBoard();
+    }
+  });
+
+  test("the office fits the window it was resized to while the board showed", async ({
+    browser,
+    context,
+    page,
+  }) => {
+    // Given the board, resized to a bigger desktop window, and a fresh page that loads the office at that size
+    await seedBoard([
+      { sessionId: "w1", state: "working", deskName: "Build the board" },
+      { sessionId: "i1", state: "idle", deskName: "Rest a while" },
+    ]);
+    await signInAsOwner(context);
+    const bigger = { width: 1600, height: 1000 };
+    const fresh = await browser.newContext({
+      baseURL: E2E_BASE_URL,
+      viewport: bigger,
+      hasTouch: false,
+      storageState: OFFICE_VIEW_STORAGE,
+    });
+    await signInAsOwner(fresh);
+    const freshPage = await fresh.newPage();
+
+    try {
+      await freshPage.goto("/");
+      await waitForEmployees(freshPage, 2);
+      await expect.poll(() => zoomOf(freshPage)).toBeGreaterThan(1);
+      const expected = await zoomOf(freshPage);
+
+      await page.goto("/");
+      await expect(page.getByTestId("status-board")).toBeVisible();
+      // The office's pictures are in once its fit has run, even though only the board shows
+      await expect.poll(() => zoomOf(page)).toBeGreaterThan(1);
+      const first = await zoomOf(page);
+      await page.setViewportSize(bigger);
+
+      // When the owner switches to the pixel office in Settings
+      await page.getByRole("button", { name: "Settings" }).click();
+      await page
+        .getByRole("dialog", { name: "Settings" })
+        .getByRole("button", { name: "Pixel office" })
+        .click();
+
+      // Then the office is fitted to the new size, as a fresh load there is
+      await waitForEmployees(page, 2);
+      expect(expected).not.toBe(first);
+      await expect.poll(() => zoomOf(page)).toBe(expected);
+    } finally {
+      await fresh.close();
       await clearBoard();
     }
   });

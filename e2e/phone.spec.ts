@@ -9,6 +9,7 @@ import {
   seedOnlineMachine,
   signInAsOwner,
   waitForEmployees,
+  zoomOf,
 } from "./helpers";
 
 keepOneCompany("m1", "/Users/q");
@@ -98,9 +99,6 @@ async function fingerGesture(page: Page, from: Point[], to: Point[]) {
     { from, to },
   );
 }
-
-const zoomOf = (page: Page) =>
-  page.evaluate(() => window.__officeTestHooks?.getZoom() ?? 0);
 
 const panOf = (page: Page) =>
   page.evaluate(() => window.__officeTestHooks?.getPan());

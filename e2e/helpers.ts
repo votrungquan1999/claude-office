@@ -496,3 +496,11 @@ export function countRankRequests(page: Page) {
     },
   };
 }
+
+/**
+ * The office's current zoom, read through the test hooks.
+ * @param page - The office page.
+ * @returns The zoom, or 0 when the office has not mounted its hooks.
+ */
+export const zoomOf = (page: Page) =>
+  page.evaluate(() => window.__officeTestHooks?.getZoom() ?? 0);
