@@ -38,6 +38,7 @@ import {
   sessionKey,
 } from "@/shared/session";
 import { SHOW_ALL, type TagFilterSelection } from "@/shared/tag-filter";
+import type { StripId } from "./board/BoardStrips";
 import { StatusBoard } from "./board/StatusBoard";
 import { CompanyDrawer } from "./CompanyDrawer";
 import { CompanyStrip } from "./CompanyStrip";
@@ -170,6 +171,8 @@ export function OfficeView() {
   const [rightPanel, setRightPanel] = useState<"companies" | "wentHome" | null>(
     null,
   );
+  // The board's strip whose popup is open; held here so a card, Settings or the drawer can close it
+  const [openStrip, setOpenStrip] = useState<StripId | null>(null);
   const drawerOpen = rightPanel === "companies";
   const wentHomeOpen = rightPanel === "wentHome";
   const [hireOpen, setHireOpen] = useState(false);
@@ -532,11 +535,21 @@ export function OfficeView() {
     officeState.selectedAgentId = null;
   };
 
+  /**
+   * Opens a strip's popup, swaps to another's, or closes the open one; a card never stays open beside it.
+   * @param id - The strip pressed.
+   */
+  const pressStrip = (id: StripId) => {
+    closeCard();
+    setOpenStrip((open) => (open === id ? null : id));
+  };
+
   /** Opens the company drawer. */
   const openDrawer = () => {
     setSwitchError(null);
     setRenameError(null);
     closeCard();
+    setOpenStrip(null);
     setRightPanel("companies");
   };
 
@@ -571,6 +584,7 @@ export function OfficeView() {
     setRenameError(null);
     companyRef.current = key;
     setCompanyKey(key);
+    setOpenStrip(null);
     resetTagPick(key);
     storeCompany(key);
     showCompany(dataRef.current, key, { sitDown: true });
@@ -800,11 +814,16 @@ export function OfficeView() {
     useDeviceSettings();
   const boardMode = !isPhone && desktopView === "board";
   const palette = useSearchPalette(!isPhone);
+  // The palette opens over the board from ⌘K or the Search button; a popup behind it would be stale
+  useEffect(() => {
+    if (palette.open) setOpenStrip(null);
+  }, [palette.open]);
   // Settings opens alone: no card, drawer or sheet stays open behind it
   const settings = useSettingsPanel(isPhone, () => {
     closeCard();
     setCardOverWentHome(false);
     setRightPanel(null);
+    setOpenStrip(null);
   });
   /**
    * Opens the original of a Needs you copy, switching company first when it lives elsewhere.
@@ -855,7 +874,10 @@ export function OfficeView() {
   });
   // A card opened while the went-home drawer is open is the newer overlay, however it was opened.
   const openDetails = (key: string | null) => {
-    if (key !== null) seen.open(key);
+    if (key !== null) {
+      seen.open(key);
+      setOpenStrip(null);
+    }
     setSelectedKey(key);
     setCardOverWentHome(wentHomeOpen && key !== null);
   };
@@ -1040,6 +1062,11 @@ export function OfficeView() {
                 onSelectOther={selectNeedsYouRow}
                 onMoveToIdle={sharedList.onMoveToIdle}
                 onRename={renameEmployee}
+                departures={wentHomeRows}
+                onSelectDeparture={sharedList.onSelectDeparture}
+                openStrip={openStrip}
+                onPressStrip={pressStrip}
+                onCloseStrip={() => setOpenStrip(null)}
                 topRow={
                   <div
                     data-testid="board-top-row"

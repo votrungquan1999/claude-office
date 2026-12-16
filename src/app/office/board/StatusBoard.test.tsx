@@ -43,6 +43,11 @@ function board(of: BoardGroups) {
       onSelectOther={vi.fn()}
       onMoveToIdle={vi.fn()}
       onRename={vi.fn(async () => true)}
+      departures={[]}
+      onSelectDeparture={vi.fn()}
+      openStrip={null}
+      onPressStrip={vi.fn()}
+      onCloseStrip={vi.fn()}
     />
   );
 }

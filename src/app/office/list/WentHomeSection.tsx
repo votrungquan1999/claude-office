@@ -1,4 +1,4 @@
-import { CharacterMugShot } from "@/office/components/CharacterMugShot";
+import { DepartureRows } from "./DepartureRows";
 
 /** One conversation that went home today. */
 export interface DepartureRow {
@@ -61,36 +61,12 @@ export function WentHomeSection({
         </p>
       )}
       {open && (
-        <ul
-          data-testid="went-home-list"
+        <DepartureRows
+          testId="went-home-list"
+          departures={departures}
+          onSelectDeparture={onSelectDeparture}
           className={`pb-6 ${flat ? "" : "max-h-[40vh] overflow-y-auto"}`}
-        >
-          {departures.map((row) => (
-            <li key={row.key} className="border-t border-bg-thumb">
-              <button
-                type="button"
-                onClick={() => onSelectDeparture(row.key)}
-                className="flex min-h-48 w-full items-center gap-10 px-12 py-4 text-left hover:bg-btn-hover"
-              >
-                <span aria-hidden="true" className="shrink-0 opacity-60">
-                  <CharacterMugShot
-                    palette={row.palette}
-                    hueShift={row.hueShift}
-                  />
-                </span>
-                <span className="flex min-w-0 flex-1 flex-col gap-2">
-                  <span className="truncate text-base">{row.task}</span>
-                  <span className="truncate text-xs text-text-muted">
-                    {row.where}
-                  </span>
-                </span>
-                <span className="shrink-0 text-xs text-text-muted">
-                  left {row.time}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
+        />
       )}
     </section>
   );

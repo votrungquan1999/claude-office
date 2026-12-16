@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test";
 import {
+  clearCommands,
+  readCommands,
   seedFolders,
   seedOnlineMachine,
   seedSessions,
@@ -369,6 +371,621 @@ test.describe("the status board on a narrow window", () => {
         true,
       );
       expect(working?.x).toBe(needs?.x);
+    } finally {
+      await clearBoard();
+    }
+  });
+
+  test("keeps the strips as buttons and opens a popup that fits the window", async ({
+    context,
+    page,
+  }) => {
+    // Given an Idle desk at 1024 wide
+    await seedBoard([{ sessionId: "i1", state: "idle", deskName: "Rest" }]);
+    await signInAsOwner(context);
+
+    try {
+      await page.goto("/");
+
+      // When the owner opens the Idle strip
+      await page.getByTestId("board-strip-idle").click();
+
+      // Then the popup shows inside the window, left of the strips
+      const box = await page.getByTestId("board-popup").boundingBox();
+      const strips = await page.getByTestId("board-strips").boundingBox();
+      expect(box && strips && box.x >= 0 && box.x + box.width <= strips.x).toBe(
+        true,
+      );
+      await expect(page.getByTestId("board-popup")).toContainText("Rest");
+    } finally {
+      await clearBoard();
+    }
+  });
+});
+
+test.describe("the board's strips and popups", () => {
+  test("a strip opens its list in a popup over the lanes without moving them", async ({
+    context,
+    page,
+  }) => {
+    // Given a Working desk, a desk in Review and two Idle desks
+    await seedBoard([
+      { sessionId: "w1", state: "working", deskName: "Build the board" },
+      { sessionId: "r1", state: "review", deskName: "Check the report" },
+      { sessionId: "i1", state: "idle", deskName: "Rest a while" },
+      { sessionId: "i2", state: "idle", deskName: "Nap time" },
+    ]);
+    await signInAsOwner(context);
+
+    try {
+      await page.goto("/");
+      const needs = page.getByTestId("board-lane-needs-you");
+      const working = page.getByTestId("board-lane-working");
+      const idle = page.getByTestId("board-strip-idle");
+      await expect(idle.getByTestId("board-strip-count")).toHaveText("2");
+      const before = [await needs.boundingBox(), await working.boundingBox()];
+
+      // When the owner presses the Idle strip
+      await idle.click();
+
+      // Then a popup lists both Idle desks, left of the strips and over the lanes
+      const popup = page.getByTestId("board-popup");
+      await expect(popup.getByTestId("list-row")).toHaveCount(2);
+      await expect(popup).toContainText("Rest a while");
+      await expect(popup).toContainText("Nap time");
+      const strips = await page.getByTestId("board-strips").boundingBox();
+      const box = await popup.boundingBox();
+      expect(box && strips && box.x + box.width <= strips.x).toBe(true);
+
+      // And neither lane moved or changed size
+      expect([await needs.boundingBox(), await working.boundingBox()]).toEqual(
+        before,
+      );
+
+      // When the owner presses the open strip again
+      await idle.click();
+
+      // Then the popup closes
+      await expect(popup).toHaveCount(0);
+    } finally {
+      await clearBoard();
+    }
+  });
+
+  test("a press on the Working lane closes an open strip popup", async ({
+    context,
+    page,
+  }) => {
+    // Given an Idle desk and a Working desk, and the Idle popup open
+    await seedBoard([
+      { sessionId: "i1", state: "idle", deskName: "Rest a while" },
+      { sessionId: "w1", state: "working", deskName: "Build the board" },
+    ]);
+    await signInAsOwner(context);
+
+    try {
+      await page.goto("/");
+      await page.getByTestId("board-strip-idle").click();
+      const popup = page.getByTestId("board-popup");
+      await expect(popup).toContainText("Rest a while");
+
+      // When the owner presses an empty spot of the Working lane
+      const lane = page.getByTestId("board-lane-working");
+      const box = await lane.boundingBox();
+      if (!box) throw new Error("The Working lane has no box");
+      await page.mouse.click(box.x + 10, box.y + box.height - 10);
+
+      // Then the popup is closed
+      await expect(popup).toHaveCount(0);
+    } finally {
+      await clearBoard();
+    }
+  });
+
+  test("the Asleep popup's Wake all wakes only the sleepers whose wake is not already on its way, with one request", async ({
+    context,
+    page,
+  }) => {
+    // Given two sleepers on an online Mac
+    await seedBoard([
+      {
+        sessionId: "a1",
+        state: "waitingForYou",
+        notRunning: true,
+        hadPrompt: true,
+        deskName: "Sleeper one",
+      },
+      {
+        sessionId: "a2",
+        state: "waitingForYou",
+        notRunning: true,
+        hadPrompt: true,
+        deskName: "Sleeper two",
+      },
+    ]);
+    await clearCommands();
+    await signInAsOwner(context);
+    const wakeAllRequests: string[] = [];
+    page.on("request", (request) => {
+      if (request.url().includes("/api/office/wake-all"))
+        wakeAllRequests.push(request.url());
+    });
+
+    try {
+      await page.goto("/");
+      const asleep = page.getByTestId("board-strip-asleep");
+      await expect(asleep.getByTestId("board-strip-count")).toHaveText("2");
+
+      // When the owner opens it and wakes the first sleeper by its own button
+      await asleep.click();
+      const popup = page.getByTestId("board-popup");
+      await expect(popup.getByTestId("list-row")).toHaveCount(2);
+      await expect(
+        popup.getByRole("button", { name: "Wake all (2)" }),
+      ).toBeVisible();
+      await popup
+        .getByTestId("list-row")
+        .filter({ hasText: "Sleeper one" })
+        .getByRole("button", { name: "Wake" })
+        .click();
+
+      // Then Wake all offers only the other one, though the strip still counts both
+      const wakeAll = popup.getByRole("button", { name: "Wake all (1)" });
+      await expect(wakeAll).toBeVisible();
+      await expect(asleep.getByTestId("board-strip-count")).toHaveText("2");
+
+      // When the owner presses it
+      await wakeAll.click();
+
+      // Then one request carries the other sleeper and an order goes out for each
+      await expect.poll(async () => (await readCommands()).length).toBe(2);
+      expect(wakeAllRequests).toHaveLength(1);
+      expect(
+        (await readCommands()).map((order) => order.sessionId as string).sort(),
+      ).toEqual(["a1", "a2"]);
+    } finally {
+      await clearCommands();
+      await clearBoard();
+    }
+  });
+
+  test("the Went home popup lists the same departures as the list panel and opens one's card", async ({
+    context,
+    page,
+  }) => {
+    // Given two prompted departures today
+    const ended = (minutesAgo: number) =>
+      new Date(Date.now() - minutesAgo * 60_000);
+    await seedBoard([
+      {
+        sessionId: "h1",
+        state: "wentHome",
+        hadPrompt: true,
+        deskName: "Light the lantern",
+        endedAt: ended(1),
+      },
+      {
+        sessionId: "h2",
+        state: "wentHome",
+        hadPrompt: true,
+        deskName: "Water the plants",
+        endedAt: ended(2),
+      },
+    ]);
+    await signInAsOwner(context);
+
+    try {
+      await page.goto("/");
+      const strip = page.getByTestId("board-strip-wentHome");
+      await expect(strip.getByTestId("board-strip-count")).toHaveText("2");
+
+      // And the list panel's section holds two
+      const panel = page.getByTestId("list-panel");
+      await panel.getByRole("button", { name: /^Went home today/ }).click();
+      await expect(
+        panel.getByTestId("went-home-list").getByRole("button"),
+      ).toHaveCount(2);
+
+      // When the owner opens the strip
+      await strip.click();
+
+      // Then the popup lists the same two with the time each left
+      const popup = page.getByTestId("board-popup");
+      const rows = popup
+        .getByTestId("board-went-home-list")
+        .getByRole("button");
+      await expect(rows).toHaveCount(2);
+      await expect(rows.first()).toContainText("Light the lantern");
+      await expect(rows.first()).toContainText(/left \d\d:\d\d/);
+
+      // When the owner presses a departure
+      await rows.nth(1).click();
+
+      // Then its card opens and the popup closes
+      await expect(page.getByTestId("details-panel")).toContainText(
+        "Water the plants",
+      );
+      await expect(popup).toHaveCount(0);
+    } finally {
+      await clearBoard();
+    }
+  });
+
+  test("pressing another strip swaps the popup; Settings, the company drawer, search and a company switch close it; Escape closes it and returns focus to its strip", async ({
+    context,
+    page,
+  }) => {
+    // Given an Idle desk and an Asleep desk, and a second company
+    await seedBoard([
+      { sessionId: "i1", state: "idle", deskName: "Rest a while" },
+      {
+        sessionId: "a1",
+        state: "waitingForYou",
+        notRunning: true,
+        hadPrompt: true,
+        deskName: "Sleeper one",
+      },
+      {
+        sessionId: "o1",
+        cwd: "/Users/q/work",
+        startCwd: "/Users/q/work",
+        state: "idle",
+        deskName: "Other company desk",
+      },
+    ]);
+    await withE2eDb((db) =>
+      seedFolders(db.collection("folders"), [
+        { machineId: "air", path: "/Users/q/personal" },
+        { machineId: "air", path: "/Users/q/work" },
+      ]),
+    );
+    await signInAsOwner(context);
+
+    try {
+      await page.goto("/");
+      const popup = page.getByTestId("board-popup");
+      const idle = page.getByTestId("board-strip-idle");
+      const asleep = page.getByTestId("board-strip-asleep");
+
+      // When the owner opens Idle and then presses Asleep
+      await idle.click();
+      await expect(popup).toContainText("Rest a while");
+      await asleep.click();
+
+      // Then the popup swaps to Asleep
+      await expect(popup).toHaveAttribute("data-strip", "asleep");
+      await expect(popup).toContainText("Sleeper one");
+
+      // When Settings opens by keyboard, since any press outside the popup already closes it
+      await page.getByRole("button", { name: "Settings" }).focus();
+      await page.keyboard.press("Enter");
+
+      // Then the popup is closed
+      await expect(
+        page.getByRole("dialog", { name: "Settings" }),
+      ).toBeVisible();
+      await expect(popup).toHaveCount(0);
+      await page.keyboard.press("Escape");
+
+      // When the company drawer opens by keyboard
+      await idle.click();
+      await expect(popup).toBeVisible();
+      await page.getByTestId("open-drawer").focus();
+      await page.keyboard.press("Enter");
+
+      // Then the popup is closed
+      await expect(
+        page.getByRole("dialog", { name: "All companies" }),
+      ).toBeVisible();
+      await expect(popup).toHaveCount(0);
+      await page.keyboard.press("Escape");
+
+      // When search opens over an open popup
+      await idle.click();
+      await expect(popup).toBeVisible();
+      await page.keyboard.press("Meta+k");
+
+      // Then the popup is closed
+      await expect(
+        page.getByRole("dialog", { name: "Find an employee" }),
+      ).toBeVisible();
+      await expect(popup).toHaveCount(0);
+      await page.keyboard.press("Escape");
+
+      // When the owner switches company by keyboard
+      await idle.click();
+      await expect(popup).toBeVisible();
+      await page.locator('[data-company-name="work"]').focus();
+      await page.keyboard.press("Enter");
+
+      // Then the popup is closed
+      await expect(page.locator('[data-company-name="work"]')).toHaveAttribute(
+        "aria-current",
+        "page",
+      );
+      await expect(popup).toHaveCount(0);
+
+      // When the popup is open and the owner presses Escape
+      await idle.click();
+      await expect(popup).toBeVisible();
+      await page.keyboard.press("Escape");
+
+      // Then it closes and focus is back on its strip
+      await expect(popup).toHaveCount(0);
+      await expect(idle).toBeFocused();
+
+      // When a card is open and the owner presses a strip
+      await page
+        .getByTestId("list-panel")
+        .getByTestId("list-row")
+        .first()
+        .click();
+      await expect(page.getByTestId("details-panel")).toBeVisible();
+      await idle.click();
+
+      // Then the card closes and the popup opens
+      await expect(page.getByTestId("details-panel")).toHaveCount(0);
+      await expect(popup).toBeVisible();
+    } finally {
+      await clearBoard();
+    }
+  });
+
+  test("an empty strip shows 0 and still opens with a line saying so", async ({
+    context,
+    page,
+  }) => {
+    // Given one Working desk and nobody asleep
+    await seedBoard([
+      { sessionId: "w1", state: "working", deskName: "Build the board" },
+    ]);
+    await signInAsOwner(context);
+
+    try {
+      await page.goto("/");
+      const asleep = page.getByTestId("board-strip-asleep");
+      await expect(asleep.getByTestId("board-strip-count")).toHaveText("0");
+
+      // When the owner presses it
+      await asleep.click();
+
+      // Then the popup opens and says nobody is asleep, with no Wake all
+      const popup = page.getByTestId("board-popup");
+      await expect(popup).toContainText("Nobody is asleep");
+      await expect(popup.getByRole("button", { name: /Wake all/ })).toHaveCount(
+        0,
+      );
+    } finally {
+      await clearBoard();
+    }
+  });
+
+  test("shows no strip count before the first answer", async ({
+    context,
+    page,
+  }) => {
+    // Given a first answer that has not come yet
+    await seedBoard([{ sessionId: "i1", state: "idle", deskName: "Rest" }]);
+    await signInAsOwner(context);
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route("**/api/office/changes**", async (route) => {
+      await gate;
+      await route.continue();
+    });
+
+    try {
+      // When the desktop opens
+      await page.goto("/");
+
+      // Then the strips show their names but no count, and the count arrives with the answer
+      await expect(page.getByTestId("board-strip-idle")).toBeVisible();
+      await expect(page.getByTestId("board-strip-count")).toHaveCount(0);
+      release();
+      await expect(
+        page.getByTestId("board-strip-idle").getByTestId("board-strip-count"),
+      ).toHaveText("1");
+    } finally {
+      release();
+      await clearBoard();
+    }
+  });
+
+  test("a popup stays open and says nobody is idle when its last desk starts working", async ({
+    context,
+    page,
+  }) => {
+    // Given one Idle desk and its popup open
+    await seedBoard([
+      { sessionId: "i1", state: "idle", deskName: "Rest a while" },
+    ]);
+    await signInAsOwner(context);
+
+    try {
+      await page.goto("/");
+      await page.getByTestId("board-strip-idle").click();
+      const popup = page.getByTestId("board-popup");
+      await expect(popup).toContainText("Rest a while");
+
+      // When the desk starts working
+      await withE2eDb((db) =>
+        db
+          .collection("sessions")
+          .updateOne(
+            { sessionId: "i1" },
+            { $set: { state: "working", changedAt: new Date() } },
+          ),
+      );
+
+      // Then the popup stays open with its empty line and the desk shows in Working
+      await expect(popup).toContainText("Nobody is idle");
+      await expect(
+        page.getByTestId("board-lane-working").getByTestId("list-row"),
+      ).toHaveCount(1);
+    } finally {
+      await clearBoard();
+    }
+  });
+
+  test("a popup is never taller than the lanes and scrolls inside", async ({
+    context,
+    page,
+  }) => {
+    // Given eighteen Idle desks, as many as production holds
+    await seedBoard(
+      Array.from({ length: 18 }, (_, n) => ({
+        sessionId: `i${n}`,
+        state: "idle",
+        deskName: `Idle desk ${n}`,
+      })),
+    );
+    await signInAsOwner(context);
+
+    try {
+      await page.goto("/");
+
+      // When the owner opens the Idle strip
+      await page.getByTestId("board-strip-idle").click();
+
+      // Then the popup fits the lanes' height and its list scrolls
+      const popup = page.getByTestId("board-popup");
+      await expect(popup.getByTestId("list-row")).toHaveCount(18);
+      const lane = await page.getByTestId("board-lane-working").boundingBox();
+      const box = await popup.boundingBox();
+      expect(box && lane && box.height <= lane.height).toBe(true);
+
+      // And the wheel over the popup brings its last desk into view
+      const last = popup.getByTestId("list-row").last();
+      await expect(last).not.toBeInViewport();
+      await popup.getByTestId("board-popup-body").hover();
+      await page.mouse.wheel(0, 2000);
+      await expect(last).toBeInViewport();
+    } finally {
+      await clearBoard();
+    }
+  });
+
+  test("the Idle popup lists desks of a Mac that is offline under a Mac offline heading", async ({
+    context,
+    page,
+  }) => {
+    // Given a Mac that went quiet with an Idle desk and a sleeping desk
+    await seedBoard([
+      { sessionId: "i1", state: "idle", deskName: "Rest a while" },
+      {
+        sessionId: "a1",
+        state: "waitingForYou",
+        notRunning: true,
+        hadPrompt: true,
+        deskName: "Sleeper one",
+      },
+    ]);
+    await withE2eDb((db) =>
+      db
+        .collection("machines")
+        .updateOne(
+          { machineId: "air" },
+          { $set: { lastSeenAt: new Date(Date.now() - 600_000) } },
+        ),
+    );
+    await signInAsOwner(context);
+
+    try {
+      await page.goto("/");
+
+      // When the owner opens the Idle strip
+      await page.getByTestId("board-strip-idle").click();
+
+      // Then both desks sit under the heading, the sleeper still reading Not running
+      const popup = page.getByTestId("board-popup");
+      await expect(
+        popup
+          .getByRole("heading", { name: "Mac offline" })
+          .locator("xpath=following-sibling::ul")
+          .getByTestId("list-row"),
+      ).toHaveCount(2);
+      await expect(
+        popup
+          .getByTestId("list-row")
+          .filter({ hasText: "Sleeper one" })
+          .getByTestId("list-row-status"),
+      ).toContainText("Not running");
+    } finally {
+      await clearBoard();
+    }
+  });
+
+  test("a popup stays open behind the rename dialog opened from one of its rows", async ({
+    context,
+    page,
+  }) => {
+    // Given an Idle desk
+    await seedBoard([
+      { sessionId: "i1", state: "idle", deskName: "Rest a while" },
+    ]);
+    await signInAsOwner(context);
+
+    try {
+      await page.goto("/");
+      const popup = page.getByTestId("board-popup");
+      await page.getByTestId("board-strip-idle").click();
+
+      // When the owner opens the rename dialog from the row and saves a name
+      await popup.getByRole("button", { name: "Rename Rest a while" }).click();
+      const dialog = page.getByRole("dialog", { name: "Rename employee" });
+      await dialog.getByLabel("Name").click();
+      await dialog.getByLabel("Name").fill("Napper");
+      await dialog.getByRole("button", { name: "Save" }).click();
+
+      // Then the dialog is gone and the same popup is still open with the new name
+      await expect(dialog).toHaveCount(0);
+      await expect(popup).toHaveAttribute("data-strip", "idle");
+      await expect(popup).toContainText("Napper");
+
+      // When the owner opens it again and cancels
+      await popup.getByRole("button", { name: "Rename Napper" }).click();
+      await dialog.getByRole("button", { name: "Cancel" }).click();
+
+      // Then the popup is still open
+      await expect(dialog).toHaveCount(0);
+      await expect(popup).toBeVisible();
+    } finally {
+      await clearBoard();
+    }
+  });
+
+  test("Escape with a popup and the rename dialog both open closes the dialog first and the popup second", async ({
+    context,
+    page,
+  }) => {
+    // Given an Idle desk, its popup open and the rename dialog opened from its row
+    await seedBoard([
+      { sessionId: "i1", state: "idle", deskName: "Rest a while" },
+    ]);
+    await signInAsOwner(context);
+
+    try {
+      await page.goto("/");
+      const popup = page.getByTestId("board-popup");
+      await page.getByTestId("board-strip-idle").click();
+      await popup.getByRole("button", { name: "Rename Rest a while" }).click();
+      const dialog = page.getByRole("dialog", { name: "Rename employee" });
+      await expect(dialog).toBeVisible();
+
+      // When the owner presses Escape
+      await page.keyboard.press("Escape");
+
+      // Then only the dialog closes
+      await expect(dialog).toHaveCount(0);
+      await expect(popup).toBeVisible();
+
+      // When the owner presses Escape again
+      await page.keyboard.press("Escape");
+
+      // Then the popup closes
+      await expect(popup).toHaveCount(0);
     } finally {
       await clearBoard();
     }

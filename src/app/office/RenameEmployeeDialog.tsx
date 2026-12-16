@@ -36,7 +36,10 @@ export function RenameEmployeeDialog({
   };
 
   return (
-    <div className="fixed inset-0 z-[80] flex items-center justify-center p-12 pt-[calc(12px+var(--safe-top))]">
+    <div
+      data-rename-overlay
+      className="fixed inset-0 z-[80] flex items-center justify-center p-12 pt-[calc(12px+var(--safe-top))]"
+    >
       <button
         type="button"
         data-testid="rename-backdrop"
