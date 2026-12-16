@@ -415,6 +415,38 @@ describe("the details panel", () => {
     expect(screen.getByTestId("state-time").textContent).toBe(" · 4m 06s");
   });
 
+  it("shows how long ago a Working desk was last active beside the band's word, and not for an Idle desk", () => {
+    // Given a Working desk that last did something 8 s ago
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-11-09T10:00:00Z"));
+    open(
+      session({
+        state: "working",
+        stateSince: "2026-11-09T09:55:00Z",
+        activityAt: "2026-11-09T09:59:52Z",
+      }),
+    );
+
+    // Then the band says so, in the time's own text
+    expect(screen.getByTestId("state-line").textContent).toBe(
+      "Working · active 8s ago",
+    );
+    expect(screen.getByTestId("state-time").textContent).toBe(
+      " · active 8s ago",
+    );
+    cleanup();
+
+    // And an Idle desk keeps its time in state
+    open(
+      session({
+        state: "idle",
+        stateSince: "2026-11-09T09:55:00Z",
+        activityAt: "2026-11-09T09:59:52Z",
+      }),
+    );
+    expect(screen.getByTestId("state-time").textContent).toBe(" · 5m 00s");
+  });
+
   it("shows how long the session has been in its state beside the band's word, ticking, and counts a went-home session from when it left", () => {
     // Given a working session in its room for 3 min 12 s
     vi.useFakeTimers();

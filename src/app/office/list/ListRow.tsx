@@ -11,9 +11,9 @@ import {
   type SessionDto,
   sessionKey,
 } from "@/shared/session";
-import { formatElapsed } from "../elapsed";
 import { QuickWakeButton } from "../QuickWake";
 import { type BandKey, bandOf, contextLineOf } from "../rowText";
+import { rowTimeOf } from "../rowTime";
 import { useNow } from "../useNow";
 import { MatchWhy } from "./MatchWhy";
 
@@ -117,11 +117,7 @@ export function ListRow({
   const band = bandOf(session, offline);
   const style: RowStyle = ROW_STYLES[band.key];
   const context = contextLineOf(session, offline);
-  // A Mac that is offline says nothing about how long the session has been in its state.
-  const inState =
-    (offline && !session.notRunning) || !session.stateSince
-      ? null
-      : formatElapsed(nowMs - Date.parse(session.stateSince));
+  const inState = rowTimeOf(session, offline, nowMs);
   const rest = [inState, context].filter(Boolean).join(" · ");
   // A window with no process, or still opening, has nothing to link to.
   const remoteControl = remoteControlOf(session);

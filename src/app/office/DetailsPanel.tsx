@@ -16,6 +16,7 @@ import { HelpPopup } from "./HelpPopup";
 import { RenameEmployeeDialog } from "./RenameEmployeeDialog";
 import { RequestPopup } from "./RequestPopup";
 import { type BandKey, bandOf } from "./rowText";
+import { rowTimeOf } from "./rowTime";
 import { StepsList } from "./StepsList";
 import { useNow } from "./useNow";
 import { WakeControl } from "./WakeControl";
@@ -262,11 +263,7 @@ function Card({
   const band = bandOf(session, offline, { short: true });
   const style = BAND_STYLES[band.key];
   const remoteControl = remoteControlUrl(session.bridgeSessionId);
-  // A Mac that is offline says nothing about how long the session has been in its state; rows from before the stamp have none.
-  const inState =
-    (offline && !session.notRunning) || !session.stateSince
-      ? null
-      : formatElapsed(nowMs - Date.parse(session.stateSince));
+  const inState = rowTimeOf(session, offline, nowMs);
   const box =
     offline || session.notRunning || launching ? null : boxOf(session, nowMs);
   const tags = session.tags ?? [];
