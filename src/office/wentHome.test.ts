@@ -84,6 +84,24 @@ describe("today's departures", () => {
   });
 });
 
+describe("departures that ended at the same instant", () => {
+  it("come out in desk-key order whatever order the sessions arrive in", () => {
+    // Given two departures with the same end time
+    const at = "2026-11-14T09:00:00.000Z";
+    const a = ended("a", at);
+    const b = ended("b", at);
+    const now = new Date("2026-11-14T10:00:00.000Z");
+
+    // When they arrive in either order
+    const forward = todaysDepartures([a, b], now).map((s) => s.sessionId);
+    const backward = todaysDepartures([b, a], now).map((s) => s.sessionId);
+
+    // Then both orders give the same list, ordered by desk key
+    expect(forward).toEqual(["a", "b"]);
+    expect(backward).toEqual(["a", "b"]);
+  });
+});
+
 describe("the sessions a search reads", () => {
   it("keeps live sessions and today's departures, and drops yesterday's and never-prompted ended ones", () => {
     // Given a live session and three ended ones: today's, yesterday's and one that never got a prompt

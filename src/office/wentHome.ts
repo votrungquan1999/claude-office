@@ -31,7 +31,12 @@ export function todaysDepartures(
         session.endedAt !== undefined &&
         Date.parse(session.endedAt) >= start,
     )
-    .sort((a, b) => Date.parse(b.endedAt ?? "") - Date.parse(a.endedAt ?? ""));
+    .sort(
+      (a, b) =>
+        Date.parse(b.endedAt ?? "") - Date.parse(a.endedAt ?? "") ||
+        // Equal end times fall back to the desk key so the order never depends on arrival order
+        sessionKey(a).localeCompare(sessionKey(b)),
+    );
 }
 
 /**
