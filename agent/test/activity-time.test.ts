@@ -3,8 +3,8 @@ import { SessionTracker } from "../tracker";
 import type { SessionDoc, SessionWriter } from "../writer";
 import { makeFakeHome } from "./fake-home";
 
-describe("the time a desk last started a turn or a tool", () => {
-  it("moves on with each prompt and each tool start of the conversation or a sub-agent, and not for a tool's finish, a hidden helper or a late event", async () => {
+describe("the time a desk last started or finished a turn or started a tool", () => {
+  it("moves on with each prompt, tool start and finished turn of the conversation or a sub-agent, and not for a tool's finish, the owner's interrupt, a hidden helper or a late event", async () => {
     // Given one interactive session and a tracker that records what it writes
     const fake = makeFakeHome("m-activity");
     const submitted: SessionDoc[] = [];
@@ -55,10 +55,26 @@ describe("the time a desk last started a turn or a tool", () => {
         tool_name: "Grep",
         tool_use_id: "t4",
       }),
+      await sendAt(7000, { hook_event_name: "Stop" }),
+      await sendAt(8000, { ...sub, hook_event_name: "SubagentStop" }),
+      await sendAt(9000, { hook_event_name: "StopFailure" }),
+      await sendAt(9500, {
+        agent_id: "helper",
+        hook_event_name: "SubagentStop",
+      }),
+      await sendAt(8500, { hook_event_name: "Stop" }),
+      await sendAt(9800, {
+        hook_event_name: "PostToolUseFailure",
+        tool_name: "Read",
+        tool_use_id: "t5",
+        is_interrupt: true,
+      }),
     ];
 
-    // Then only prompts and tool starts of the conversation and its sub-agent move it on, never backwards
-    expect(times).toEqual([2000, 3000, 3000, 5000, 5000, 5000]);
+    // Then only prompts, tool starts and finished turns of the conversation and its sub-agent move it on, never backwards
+    expect(times).toEqual([
+      2000, 3000, 3000, 5000, 5000, 5000, 7000, 8000, 9000, 9000, 9000, 9000,
+    ]);
     tracker.stop();
     fake.remove();
   });

@@ -1163,7 +1163,10 @@ export class SessionTracker {
     // Claude Code's hidden helpers carry no agent type and are not the conversation's work; a late event never moves the time back
     if (
       (event.hook_event_name === "UserPromptSubmit" ||
-        event.hook_event_name === "PreToolUse") &&
+        event.hook_event_name === "PreToolUse" ||
+        event.hook_event_name === "Stop" ||
+        event.hook_event_name === "SubagentStop" ||
+        event.hook_event_name === "StopFailure") &&
       !(event.agent_id && !event.agent_type)
     ) {
       tracked.activityAt = Math.max(
