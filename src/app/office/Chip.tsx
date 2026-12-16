@@ -16,7 +16,7 @@ export interface TagFilterProps {
   onSelect: (selection: TagFilterSelection) => void;
 }
 
-interface ChipProps {
+export interface ChipProps {
   label: string;
   count: number;
   pressed: boolean;
@@ -33,7 +33,7 @@ interface ChipProps {
  * @param props - Its text, count and state.
  * @returns A toggle button.
  */
-function Chip({
+export function Chip({
   label,
   count,
   pressed,
@@ -49,7 +49,7 @@ function Chip({
       data-tag-key={tagKey}
       aria-pressed={pressed}
       onClick={onClick}
-      className={`${tall ? "min-h-[44px]" : "h-40"} border-2 px-10 text-sm ${pressed ? "border-accent-bright bg-active-bg" : "border-border bg-btn-bg hover:bg-btn-hover"}`}
+      className={`${tall ? "min-h-[44px]" : "h-40"} shrink-0 whitespace-nowrap border-2 px-10 text-sm ${pressed ? "border-accent-bright bg-active-bg" : "border-border bg-btn-bg hover:bg-btn-hover"}`}
     >
       {`${label} ${count}`}
     </button>

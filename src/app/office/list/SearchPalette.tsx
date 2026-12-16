@@ -141,6 +141,8 @@ export function SearchPalette({
                 Math.min(Math.max(now + step, 0), matches.length - 1),
               );
             } else if (event.key === "Enter" && matches[active]) {
+              // Closing hands focus back to a button, and the key's press must not activate it
+              event.preventDefault();
               const { session } = matches[active];
               if (!(event.metaKey || event.ctrlKey)) {
                 onShow(session);

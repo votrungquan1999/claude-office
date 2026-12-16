@@ -683,13 +683,12 @@ test("Enter on a match the repo filter hides clears the filter and opens its car
   ]);
   await signInAsOwner(context);
   await page.goto("/");
-  const pill = page.getByTestId("tag-filter").locator("button[aria-expanded]");
-  await pill.click();
-  await page
-    .getByRole("dialog", { name: "Filter by repo" })
-    .getByRole("button", { name: "web 1" })
-    .click();
-  await expect(pill).toHaveText("#web 1 of 2");
+  const bar = page.getByTestId("tag-chip-bar");
+  await bar.getByRole("button", { name: "web 1" }).click();
+  await expect(bar.getByRole("button", { name: "web 1" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
   await expect(page.getByTestId("list-row")).toHaveCount(1);
 
   // When the owner searches the hidden employee and presses Enter
@@ -698,7 +697,10 @@ test("Enter on a match the repo filter hides clears the filter and opens its car
   await page.keyboard.press("Enter");
 
   // Then the filter is cleared and its card is open
-  await expect(pill).toHaveText("All repos 2");
+  await expect(bar.getByRole("button", { name: "All 2" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
   await expect(page.getByTestId("list-row")).toHaveCount(2);
   await expect(page.getByTestId("details-panel")).toContainText("Ledger api");
 });

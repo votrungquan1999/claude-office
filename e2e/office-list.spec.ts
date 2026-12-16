@@ -317,11 +317,7 @@ test.describe("the list beside the office on a desktop", () => {
 
     // When the owner picks the web tag
     await page
-      .getByTestId("tag-filter")
-      .locator("button[aria-expanded]")
-      .click();
-    await page
-      .getByRole("dialog", { name: "Filter by repo" })
+      .getByTestId("tag-chip-bar")
       .getByRole("button", { name: "web 1" })
       .click();
 
@@ -1320,11 +1316,7 @@ test.describe("Move to top and Move to bottom on the card", () => {
 
     // When the owner filters to the web repo
     await page
-      .getByTestId("tag-filter")
-      .locator("button[aria-expanded]")
-      .click();
-    await page
-      .getByRole("dialog", { name: "Filter by repo" })
+      .getByTestId("tag-chip-bar")
       .getByRole("button", { name: "web 2" })
       .click();
     await expect(names(page)).toHaveText(["Task A", "Task C"]);
@@ -1715,7 +1707,7 @@ test.describe("the Needs you section", () => {
 test.describe("a Needs you copy hidden by the repo filter", () => {
   test.use({ viewport: { width: 1280, height: 800 }, hasTouch: false });
 
-  test("still shows, and clicking it clears the filter and opens the original", async ({
+  test("is not listed, and the All chip brings it back", async ({
     context,
     page,
   }) => {
@@ -1739,31 +1731,22 @@ test.describe("a Needs you copy hidden by the repo filter", () => {
     await signInAsOwner(context);
     await page.goto("/");
     await waitForEmployees(page, 2);
-    await page
-      .getByTestId("tag-filter")
-      .locator("button[aria-expanded]")
-      .click();
-    await page
-      .getByRole("dialog", { name: "Filter by repo" })
-      .getByRole("button", { name: "web 1" })
-      .click();
-    await expect(page.getByTestId("list-row-name")).toHaveText(["Web task"]);
-
-    // Then Needs you still lists both
+    const bar = page.getByTestId("tag-chip-bar");
     const needs = page.getByTestId("needs-you");
     await expect(needs.getByTestId("needs-row-name")).toHaveCount(2);
 
-    // When the owner clicks the hidden one's copy
-    await needs
-      .getByTestId("needs-row")
-      .filter({ hasText: "Api task" })
-      .getByRole("button")
-      .first()
-      .click();
+    // When the owner picks the web tag
+    await bar.getByRole("button", { name: "web 1" }).click();
 
-    // Then the filter is cleared and its card is open
-    await expect(page.getByTestId("list-row-name")).toHaveCount(2);
-    await expect(page.getByTestId("details-panel")).toContainText("Api task");
+    // Then Everyone and Needs you list only the web desk
+    await expect(page.getByTestId("list-row-name")).toHaveText(["Web task"]);
+    await expect(needs.getByTestId("needs-row-name")).toHaveText(["Web task"]);
+
+    // When the owner picks All
+    await bar.getByRole("button", { name: "All 2" }).click();
+
+    // Then both desks are listed again
+    await expect(needs.getByTestId("needs-row-name")).toHaveCount(2);
   });
 });
 
@@ -2021,5 +2004,193 @@ test.describe("folding the list", () => {
       { timeout: 20_000 },
     );
     await expect(page.getByTestId("list-panel")).toHaveCount(0);
+  });
+});
+
+test.describe("the chip bar's pick in the list panel", () => {
+  test.use({
+    viewport: { width: 1280, height: 800 },
+    hasTouch: false,
+    timezoneId: "Asia/Ho_Chi_Minh",
+  });
+  const api = { name: "api", key: "aaaaaaaaaaaa" };
+  const web = { name: "web", key: "bbbbbbbbbbbb" };
+
+  test("narrows Needs you and the folded strip's count, while the tab title, the company badge and In other companies stay whole", async ({
+    context,
+    page,
+  }) => {
+    // Given two waiting desks here (api, web), an idle web desk and a waiting desk in another company
+    await seedOtherCompanies();
+    await seed([
+      {
+        sessionId: "a",
+        deskName: "Api ask",
+        tags: [api],
+        state: "waitingForYou",
+      },
+      {
+        sessionId: "b",
+        deskName: "Web ask",
+        tags: [web],
+        state: "waitingForYou",
+      },
+      { sessionId: "c", deskName: "Web idle", tags: [web], state: "idle" },
+      {
+        sessionId: "lab",
+        machineId: "m2",
+        machineName: "Zed Mac",
+        cwd: "/Users/q/lab/x",
+        deskName: "Lab task",
+        state: "needsPermission",
+      },
+    ]);
+    await signInAsOwner(context);
+    await page.goto("/");
+    await waitForEmployees(page, 3);
+    const needs = page.getByTestId("needs-you");
+    await expect(page.getByTestId("needs-count")).toHaveText("2");
+    await expect(page).toHaveTitle("(3) Claude Office");
+    const tabBefore = await page
+      .getByTestId("company-tab")
+      .first()
+      .textContent();
+
+    // When the owner picks the web chip
+    await page
+      .getByTestId("tag-chip-bar")
+      .getByRole("button", { name: "web 2" })
+      .click();
+
+    // Then Needs you lists only the web desk and counts one
+    await expect(needs.getByTestId("needs-row-name")).toHaveText(["Web ask"]);
+    await expect(page.getByTestId("needs-count")).toHaveText("1");
+
+    // And In other companies, the tab title and the company badge are whole
+    await expect(page.getByTestId("other-companies-count")).toHaveText("1");
+    await expect(page).toHaveTitle("(3) Claude Office");
+    expect(await page.getByTestId("company-tab").first().textContent()).toBe(
+      tabBefore,
+    );
+
+    // When the owner folds the list
+    await page.getByRole("button", { name: "Fold the list" }).click();
+
+    // Then the strip counts the narrowed desks plus the other company's
+    await expect(page.getByTestId("list-folded-strip")).toHaveAttribute(
+      "aria-label",
+      "2 need you, 1 of them in other companies: open the list",
+    );
+  });
+
+  test("a pick never opens a folded Needs you, and an arrival the pick hides does not reopen it either", async ({
+    context,
+    page,
+  }) => {
+    // Given Needs you folded, with a waiting web desk and an idle api desk
+    await seed([
+      {
+        sessionId: "b",
+        deskName: "Web ask",
+        tags: [web],
+        state: "waitingForYou",
+      },
+      { sessionId: "i", deskName: "Api idle", tags: [api], state: "idle" },
+    ]);
+    await signInAsOwner(context);
+    await page.goto("/");
+    await waitForEmployees(page, 2);
+    await page.getByRole("button", { name: "Needs you", exact: true }).click();
+    const visibleRows = page.getByTestId("needs-row").locator("visible=true");
+    await expect(visibleRows).toHaveCount(0);
+
+    // When the owner picks web and then api, which hides the waiting desk
+    const bar = page.getByTestId("tag-chip-bar");
+    await bar.getByRole("button", { name: "web 1" }).click();
+    await expect(page.getByTestId("list-row-name")).toHaveText(["Web ask"]);
+    await bar.getByRole("button", { name: "api 1" }).click();
+    await expect(page.getByTestId("list-row-name")).toHaveText(["Api idle"]);
+
+    // Then Needs you is still folded
+    await expect(visibleRows).toHaveCount(0);
+
+    // When a web desk, which the api pick hides, starts waiting
+    await withE2eDb(async (db) => {
+      await db.collection("sessions").insertOne({
+        machineId: "m1",
+        machineName: "Studio Mac",
+        cwd: "/Users/q/personal",
+        sessionId: "hidden",
+        deskName: "Hidden arrival",
+        tags: [web],
+        state: "waitingForYou",
+        stateSince: new Date(),
+        startedAt: new Date(),
+        changedAt: new Date(),
+      });
+    });
+
+    // Then the tab title counts it while Needs you stays folded
+    await expect(page).toHaveTitle("(2) Claude Office", { timeout: 20_000 });
+    await expect(visibleRows).toHaveCount(0);
+
+    // When the owner picks All
+    await bar.getByRole("button", { name: /^All/ }).click();
+
+    // Then both waiting desks are there, still without Needs you having opened by itself
+    await expect(page.getByTestId("needs-count")).toHaveText("2");
+    await expect(visibleRows).toHaveCount(0);
+  });
+
+  test("narrows the Went home section to the pick, and search still finds a departure the pick hides", async ({
+    context,
+    page,
+  }) => {
+    // Given a live web desk and two departures today, one tagged api and one web
+    const started = new Date("2026-11-07T01:00:00.000Z");
+    const ended = (sessionId: string, deskName: string, tag: typeof api) => ({
+      sessionId,
+      deskName,
+      tags: [tag],
+      cwd: `/Users/q/personal/${sessionId}`,
+      state: "wentHome",
+      hadPrompt: true,
+      startedAt: started,
+      endedAt: new Date("2026-11-08T01:05:00.000Z"),
+    });
+    await seed([
+      { sessionId: "live", deskName: "Paint the fence", tags: [web] },
+      ended("d1", "Api departure", api),
+      ended("d2", "Web departure", web),
+    ]);
+    await signInAsOwner(context);
+    await page.clock.install({ time: new Date("2026-11-08T03:00:00.000Z") });
+    await page.goto("/");
+    await waitForEmployees(page, 1);
+    const toggle = page.getByRole("button", { name: /^Went home today/ });
+    await expect(toggle).toHaveText(/Went home today\s*2$/);
+
+    // When the owner picks the web chip
+    await page
+      .getByTestId("tag-chip-bar")
+      .getByRole("button", { name: "web 1" })
+      .click();
+
+    // Then the section counts and lists only the web departure
+    await expect(toggle).toHaveText(/Went home today\s*1$/);
+    await toggle.click();
+    await expect(
+      page.getByTestId("went-home-list").getByRole("listitem"),
+    ).toHaveCount(1);
+    await expect(page.getByTestId("went-home-list")).toContainText(
+      "Web departure",
+    );
+
+    // When the owner searches for the departure the pick hides
+    await page.keyboard.press("Meta+k");
+    await page.keyboard.type("Api departure");
+
+    // Then search still finds it
+    await expect(page.getByRole("option")).toHaveCount(1);
   });
 });

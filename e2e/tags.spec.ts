@@ -46,71 +46,63 @@ test.describe("repo tag filter", () => {
     await client.close();
   });
 
-  /** The pill that opens the chip panel. */
-  const pillOf = (page: Page) =>
-    page.getByTestId("tag-filter").locator("button[aria-expanded]");
+  /** The visible chip bar. */
+  const barOf = (page: Page) => page.getByTestId("tag-chip-bar");
 
-  /** Opens the chip panel and returns it. */
-  async function openPanel(page: Page) {
-    await pillOf(page).click();
-    const panel = page.getByRole("dialog", { name: "Filter by repo" });
-    await expect(panel).toBeVisible();
-    return panel;
-  }
-
-  test("a chip narrows the office to the sessions with that tag, the pill reads #api 2 of 3, counts stay put, the company strip is untouched, and × shows everyone again", async ({
+  test("a chip narrows the office to the sessions with that tag, counts stay put, the company strip is untouched, and All shows everyone again", async ({
     page,
   }) => {
-    // Given the company with three employees and a closed All repos pill
+    // Given the company with three employees and the chip bar showing every count
     await page.goto("/");
     await waitForEmployees(page, 3);
-    await expect(pillOf(page)).toHaveText("All repos 3");
-    await expect(page.getByRole("dialog")).toHaveCount(0);
-    const stripBefore = await page.getByTestId("company-tab").textContent();
-
-    // When the owner opens the pill and picks the api tag
-    let panel = await openPanel(page);
-    await expect(panel.getByRole("button")).toHaveText([
+    const bar = barOf(page);
+    await expect(bar.getByRole("button")).toHaveText([
       "All 3",
       "api 2",
       "web 1",
       "No tag 1",
     ]);
-    await panel.getByRole("button", { name: "api 2" }).click();
-
-    // Then two employees stand in the office, the panel closed and the pill shows the pick
-    await waitForEmployees(page, 2);
+    await expect(bar.getByRole("button", { name: "All 3" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
     await expect(page.getByRole("dialog")).toHaveCount(0);
-    await expect(pillOf(page)).toHaveText("#api 2 of 3");
+    const stripBefore = await page.getByTestId("company-tab").textContent();
+
+    // When the owner picks the api tag
+    await bar.getByRole("button", { name: "api 2" }).click();
+
+    // Then two employees stand in the office and api reads pressed
+    await waitForEmployees(page, 2);
+    await expect(bar.getByRole("button", { name: "api 2" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    // And no chip count moved
+    await expect(bar.getByRole("button")).toHaveText([
+      "All 3",
+      "api 2",
+      "web 1",
+      "No tag 1",
+    ]);
     // And the company strip counts and badges are those of the whole company
     expect(await page.getByTestId("company-tab").textContent()).toBe(
       stripBefore,
     );
 
-    // And re-opening shows api pressed with no count moved
-    panel = await openPanel(page);
-    await expect(panel.getByRole("button", { name: "api 2" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-    await expect(panel.getByRole("button")).toHaveText([
-      "All 3",
-      "api 2",
-      "web 1",
-      "No tag 1",
-    ]);
-
     // When the owner picks No tag
-    await panel.getByRole("button", { name: "No tag 1" }).click();
+    await bar.getByRole("button", { name: "No tag 1" }).click();
     await waitForEmployees(page, 1);
-    await expect(pillOf(page)).toHaveText("No tag 1 of 3");
 
-    // When the owner presses ×
-    await page.getByRole("button", { name: "Show all repos" }).click();
+    // When the owner presses All
+    await bar.getByRole("button", { name: "All 3" }).click();
 
     // Then everyone is back
     await waitForEmployees(page, 3);
-    await expect(pillOf(page)).toHaveText("All repos 3");
+    await expect(bar.getByRole("button", { name: "All 3" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
   });
 
   test("double-clicking the viewed tab to rename it keeps the repo filter on", async ({
@@ -119,17 +111,17 @@ test.describe("repo tag filter", () => {
     // Given the filter narrowed to api
     await page.goto("/");
     await waitForEmployees(page, 3);
-    const panel = await openPanel(page);
-    await panel.getByRole("button", { name: "api 2" }).click();
+    await barOf(page).getByRole("button", { name: "api 2" }).click();
     await waitForEmployees(page, 2);
-    await expect(pillOf(page)).toHaveText("#api 2 of 3");
 
     // When the owner double-clicks the viewed tab, so its name editor opens
     await page.getByTestId("company-tab").dblclick();
     await expect(page.getByLabel(/^Name for folder/)).toBeVisible();
 
     // Then the filter is still on
-    await expect(pillOf(page)).toHaveText("#api 2 of 3");
+    await expect(
+      barOf(page).getByRole("button", { name: "api 2" }),
+    ).toHaveAttribute("aria-pressed", "true");
     expect(
       await page.evaluate(
         () => window.__officeTestHooks?.getCharacters().length,
@@ -142,16 +134,16 @@ test.describe("repo tag filter", () => {
     await seedSessions(sessions, [{ sessionId: "a" }, { sessionId: "b" }]);
     await page.goto("/");
     await waitForEmployees(page, 2);
-    await expect(page.getByTestId("tag-filter")).toHaveCount(0);
+    await expect(barOf(page)).toHaveCount(0);
     const heightOf = async () =>
       (await page.getByTestId("office-canvas").boundingBox())?.height;
     const without = await heightOf();
 
-    // When the sessions carry tags and the filter appears
+    // When the sessions carry tags and the chip bar appears
     await seedSessions(sessions, SESSIONS);
     await page.reload();
     await waitForEmployees(page, 3);
-    await expect(page.getByTestId("tag-filter")).toBeVisible();
+    await expect(barOf(page)).toBeVisible();
 
     // Then the canvas is exactly as tall as before
     expect(await heightOf()).toBe(without);
@@ -161,9 +153,7 @@ test.describe("repo tag filter", () => {
     // Given the web tag selected
     await page.goto("/");
     await waitForEmployees(page, 3);
-    await (await openPanel(page))
-      .getByRole("button", { name: "web 1" })
-      .click();
+    await barOf(page).getByRole("button", { name: "web 1" }).click();
     await waitForEmployees(page, 1);
 
     // When the only session with that tag loses it
@@ -182,9 +172,9 @@ test.describe("repo tag filter", () => {
     );
 
     // Then its chip returns but the owner's old pick does not: everyone stays shown
-    const panel = await openPanel(page);
-    await expect(panel.getByRole("button", { name: "web 1" })).toBeVisible();
-    await expect(panel.getByRole("button", { name: "All 3" })).toHaveAttribute(
+    const bar = barOf(page);
+    await expect(bar.getByRole("button", { name: "web 1" })).toBeVisible();
+    await expect(bar.getByRole("button", { name: "All 3" })).toHaveAttribute(
       "aria-pressed",
       "true",
     );
@@ -205,9 +195,7 @@ test.describe("repo tag filter", () => {
     await expect(page.getByTestId("details-panel")).toBeVisible();
 
     // When the owner picks the web tag, which that employee lacks
-    await (await openPanel(page))
-      .getByRole("button", { name: "web 1" })
-      .click();
+    await barOf(page).getByRole("button", { name: "web 1" }).click();
 
     // Then the panel is gone and nobody is selected
     await expect(page.getByTestId("details-panel")).toHaveCount(0);
@@ -227,9 +215,7 @@ test.describe("repo tag filter", () => {
     await page.goto("/");
     await page.locator('[data-company-name="personal"]').click();
     await waitForEmployees(page, 3);
-    await (await openPanel(page))
-      .getByRole("button", { name: "api 2" })
-      .click();
+    await barOf(page).getByRole("button", { name: "api 2" }).click();
     await waitForEmployees(page, 2);
 
     // When the owner goes to the other company and back
@@ -239,10 +225,12 @@ test.describe("repo tag filter", () => {
 
     // Then everyone is shown again
     await waitForEmployees(page, 3);
-    await expect(pillOf(page)).toHaveText("All repos 3");
+    await expect(
+      barOf(page).getByRole("button", { name: "All 3" }),
+    ).toHaveAttribute("aria-pressed", "true");
   });
 
-  test("the details card opens below the pill, never over it, whether or not the company has tags", async ({
+  test("the details card opens below the chip bar, never over it, whether or not the company has tags", async ({
     page,
   }) => {
     // Given a tagged company and an employee's details open
@@ -256,15 +244,15 @@ test.describe("repo tag filter", () => {
     const card = page.getByTestId("details-panel");
     await expect(card).toBeVisible();
 
-    // Then the card does not cover the pill
-    expect(await overlaps(pillOf(page), card)).toBe(false);
+    // Then the card does not cover the chip bar
+    expect(await overlaps(barOf(page), card)).toBe(false);
     const taggedTop = (await card.boundingBox())?.y;
 
     // When the company has no tags and the same card opens
     await seedSessions(sessions, [{ sessionId: "a" }, { sessionId: "b" }]);
     await page.reload();
     await waitForEmployees(page, 2);
-    await expect(page.getByTestId("tag-filter")).toHaveCount(0);
+    await expect(barOf(page)).toHaveCount(0);
     const [only] =
       (await page.evaluate(() =>
         window.__officeTestHooks?.getCharacters().map((c) => c.id),
@@ -274,43 +262,6 @@ test.describe("repo tag filter", () => {
 
     // Then it sits in the same spot, so it does not jump
     expect((await card.boundingBox())?.y).toBe(taggedTop);
-  });
-
-  test("the panel closes on Escape, on a click on the office, and when the companies drawer opens", async ({
-    page,
-  }) => {
-    // Given the panel open
-    await page.goto("/");
-    await waitForEmployees(page, 3);
-    await openPanel(page);
-
-    // When the owner presses Escape
-    await page.keyboard.press("Escape");
-
-    // Then it closes and the pill has focus
-    await expect(page.getByRole("dialog")).toHaveCount(0);
-    await expect(pillOf(page)).toBeFocused();
-
-    // When it is open and the owner clicks the empty office
-    await openPanel(page);
-    const canvas = await page.getByTestId("office-canvas").boundingBox();
-    if (!canvas) throw new Error("the office canvas has no box");
-    await page.mouse.click(canvas.x + canvas.width - 5, canvas.y + 5);
-
-    // Then it closes
-    await expect(page.getByRole("dialog")).toHaveCount(0);
-
-    // When it is open and the owner clicks the company drawer button
-    await openPanel(page);
-    await page.getByTestId("open-drawer").click();
-
-    // Then the panel is gone and only the drawer is open
-    await expect(
-      page.getByRole("dialog", { name: "Filter by repo" }),
-    ).toHaveCount(0);
-    await expect(
-      page.getByRole("dialog", { name: "All companies" }),
-    ).toBeVisible();
   });
 });
 

@@ -85,7 +85,7 @@ import { useDeviceSettings } from "./settings/deviceSettings";
 import { SettingsSheet } from "./settings/SettingsSheet";
 import { useAgentRestarts } from "./settings/useAgentRestarts";
 import { useSettingsPanel } from "./settings/useSettingsPanel";
-import { TagFilter } from "./TagFilter";
+import { TagChipBar } from "./TagChipBar";
 import { useOfficeChanges } from "./useOfficeChanges";
 import { useOrderPhases } from "./useOrderStatus";
 import { WentHomeDrawer } from "./WentHomeDrawer";
@@ -860,7 +860,11 @@ export function OfficeView() {
     (session) => overview.tree.companyOf(session)?.companyKey === companyKey,
   );
 
-  const wentHomeRows = wentHomeRowsOf(departures, overview.tree.companyOf);
+  // Search keeps every departure; the list, the strip and the board narrow with the pick
+  const wentHomeRows = wentHomeRowsOf(
+    departures.filter(tagFilterView.matches),
+    overview.tree.companyOf,
+  );
   const board = boardGroups({
     sessions: sessions.values(),
     rows: searchPool.own,
@@ -1072,11 +1076,10 @@ export function OfficeView() {
                     data-testid="board-top-row"
                     className="relative z-[65] flex h-[52px] shrink-0 items-center gap-8 border-b-2 border-border px-8"
                   >
-                    <TagFilter
+                    <TagChipBar
                       view={tagFilterView}
                       onSelect={selectTag}
-                      sheet={isMobile}
-                      covered={rightPanel !== null || selectedSession !== null}
+                      tall={isMobile}
                     />
                     <button
                       type="button"
@@ -1132,14 +1135,13 @@ export function OfficeView() {
                 )}
               </>
             )}
-            {/* Above the details card (z-60) so the pill stays pressable while a card is open. */}
+            {/* Above the details card (z-60) so the chips stay pressable while a card is open; the right margin leaves the status line clear. */}
             {!isPhone && !boardMode && (
-              <div className="absolute top-2 left-2 z-[65]">
-                <TagFilter
+              <div className="absolute top-2 left-2 z-[65] flex max-w-[calc(100%-260px)]">
+                <TagChipBar
                   view={tagFilterView}
                   onSelect={selectTag}
-                  sheet={isMobile}
-                  covered={rightPanel !== null || selectedSession !== null}
+                  tall={isMobile}
                 />
               </div>
             )}

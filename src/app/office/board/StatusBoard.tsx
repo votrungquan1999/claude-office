@@ -15,7 +15,7 @@ import { useLaneHold } from "./useLaneHold";
 interface StatusBoardProps {
   /** Whether the first answer is in. */
   answered: boolean;
-  /** The top row's content: tag pill, search, hire and the update status. */
+  /** The top row's content: repo chips, search, hire and the update status. */
   topRow: React.ReactNode;
   groups: BoardGroups;
   selectedKey: string | null;

@@ -62,7 +62,16 @@ export function useListModel({
   // The tab counts every company whatever Needs you lists
   const everywhere = needsYouOf(true);
   useTabTitle(everywhere.total, tabCount);
-  const needsYou = needsYouOtherCompanies ? everywhere : needsYouOf(false);
+  const shown = needsYouOtherCompanies ? everywhere : needsYouOf(false);
+  // The tag pick narrows the viewed company's rows; other companies' rows are outside its tags
+  const ownShown = shown.own.filter(matches);
+  const needsYou = {
+    ...shown,
+    own: ownShown,
+    total:
+      ownShown.length +
+      shown.others.reduce((sum, group) => sum + group.rows.length, 0),
+  };
   const listFold = useListFolds(
     new Set(needsYou.own.map(sessionKey)),
     new Set(

@@ -54,7 +54,7 @@ export function BoardStrips({
   // The rename dialog a row opens sits over the popup, and presses in it keep the popup open.
   useEffect(() => {
     if (open === null) return;
-    const closeOnOutsidePress = (event: PointerEvent) => {
+    const closeOnOutsidePress = (event: Event) => {
       const target = event.target as Element;
       if (
         !popupRef.current?.contains(target) &&
@@ -63,9 +63,13 @@ export function BoardStrips({
       )
         onClose();
     };
+    // A key press on a control outside sends a click and no pointerdown; capture runs before the re-render that swaps this listener
     document.addEventListener("pointerdown", closeOnOutsidePress);
-    return () =>
+    document.addEventListener("click", closeOnOutsidePress, true);
+    return () => {
       document.removeEventListener("pointerdown", closeOnOutsidePress);
+      document.removeEventListener("click", closeOnOutsidePress, true);
+    };
   }, [open, onClose]);
 
   return (

@@ -995,6 +995,172 @@ test.describe("the board's strips and popups", () => {
   });
 });
 
+test.describe("the chip bar over the status board", () => {
+  test("sits in the top row and narrows every lane and strip, while the tab title and company badge stay whole", async ({
+    context,
+    page,
+  }) => {
+    // Given api and web desks in every group, and a web departure and an api departure today
+    const api = { name: "api", key: "aaaaaaaaaaaa" };
+    const web = { name: "web", key: "bbbbbbbbbbbb" };
+    const ended = (minutesAgo: number) =>
+      new Date(Date.now() - minutesAgo * 60_000);
+    await seedBoard([
+      { sessionId: "w1", state: "working", deskName: "Api build", tags: [api] },
+      { sessionId: "w2", state: "working", deskName: "Web build", tags: [web] },
+      {
+        sessionId: "n1",
+        state: "waitingForYou",
+        deskName: "Api ask",
+        tags: [api],
+      },
+      {
+        sessionId: "n2",
+        state: "waitingForYou",
+        deskName: "Web ask",
+        tags: [web],
+      },
+      { sessionId: "i1", state: "idle", deskName: "Api rest", tags: [api] },
+      { sessionId: "i2", state: "idle", deskName: "Web rest", tags: [web] },
+      {
+        sessionId: "h1",
+        state: "wentHome",
+        hadPrompt: true,
+        deskName: "Api left",
+        tags: [api],
+        endedAt: ended(1),
+      },
+      {
+        sessionId: "h2",
+        state: "wentHome",
+        hadPrompt: true,
+        deskName: "Web left",
+        tags: [web],
+        endedAt: ended(2),
+      },
+    ]);
+    await signInAsOwner(context);
+
+    try {
+      await page.goto("/");
+      const bar = page.getByTestId("tag-chip-bar");
+
+      // Then the chips with their live-desk counts sit in the top row
+      await expect(
+        page.getByTestId("board-top-row").getByTestId("tag-chip-bar"),
+      ).toBeVisible();
+      await expect(bar.getByRole("button")).toHaveText([
+        "All 6",
+        "api 3",
+        "web 3",
+      ]);
+      await expect(page.getByTestId("board-strip-wentHome")).toContainText("2");
+      const tabBefore = await page
+        .getByTestId("company-tab")
+        .first()
+        .textContent();
+      await expect(page).toHaveTitle("(2) Claude Office");
+
+      // When the owner picks the web chip
+      await bar.getByRole("button", { name: "web 3" }).click();
+
+      // Then each lane and strip keeps only its web desk
+      await expect(
+        page.getByTestId("board-lane-needs-you").getByTestId("list-row"),
+      ).toHaveText([/Web ask/]);
+      await expect(
+        page.getByTestId("board-lane-working").getByTestId("list-row"),
+      ).toHaveText([/Web build/]);
+      const idle = page.getByTestId("board-strip-idle");
+      await expect(idle.getByTestId("board-strip-count")).toHaveText("1");
+      const wentHome = page.getByTestId("board-strip-wentHome");
+      await expect(wentHome.getByTestId("board-strip-count")).toHaveText("1");
+
+      // And the list panel's Went home section holds the same one
+      const panel = page.getByTestId("list-panel");
+      await expect(
+        panel.getByRole("button", { name: /^Went home today/ }),
+      ).toHaveText(/Went home today\s*1$/);
+
+      // And the tab title and the company badge are whole
+      await expect(page).toHaveTitle("(2) Claude Office");
+      expect(await page.getByTestId("company-tab").first().textContent()).toBe(
+        tabBefore,
+      );
+
+      // When the owner opens the Went home popup
+      await wentHome.click();
+
+      // Then it lists only the web departure
+      await expect(
+        page.getByTestId("board-popup").getByRole("button"),
+      ).toHaveCount(1);
+      await expect(page.getByTestId("board-popup")).toContainText("Web left");
+    } finally {
+      await clearBoard();
+    }
+  });
+});
+
+test.describe("the chip bar and an open strip popup", () => {
+  test("picking a tag chip by keyboard closes an open strip popup", async ({
+    context,
+    page,
+  }) => {
+    // Given an api and a web Idle desk, and the Idle popup open
+    const api = { name: "api", key: "aaaaaaaaaaaa" };
+    const web = { name: "web", key: "bbbbbbbbbbbb" };
+    await seedBoard([
+      { sessionId: "i1", state: "idle", deskName: "Api rest", tags: [api] },
+      { sessionId: "i2", state: "idle", deskName: "Web rest", tags: [web] },
+    ]);
+    await signInAsOwner(context);
+
+    try {
+      await page.goto("/");
+      await page.getByTestId("board-strip-idle").click();
+      const popup = page.getByTestId("board-popup");
+      await expect(popup).toContainText("Api rest");
+
+      // When the owner picks the web chip with the keyboard
+      const chip = page
+        .getByTestId("tag-chip-bar")
+        .getByRole("button", { name: "web 1" });
+      await chip.focus();
+      await page.keyboard.press("Enter");
+
+      // Then the chip is picked and the popup is closed
+      await expect(chip).toHaveAttribute("aria-pressed", "true");
+      await expect(popup).toHaveCount(0);
+    } finally {
+      await clearBoard();
+    }
+  });
+
+  test("a company with no tags still has Search and Hire in the top row and no chip bar", async ({
+    context,
+    page,
+  }) => {
+    // Given a company whose desks carry no tags
+    await seedBoard([
+      { sessionId: "w1", state: "working", deskName: "Plain desk" },
+    ]);
+    await signInAsOwner(context);
+
+    try {
+      await page.goto("/");
+
+      // Then the top row holds Search and Hire and there is no chip bar
+      const row = page.getByTestId("board-top-row");
+      await expect(row.getByRole("button", { name: /Search/ })).toBeVisible();
+      await expect(row.getByRole("button", { name: /Hire/ })).toBeVisible();
+      await expect(page.getByTestId("tag-chip-bar")).toHaveCount(0);
+    } finally {
+      await clearBoard();
+    }
+  });
+});
+
 test.describe("switching the view in Settings", () => {
   test("the owner switches to the pixel office and back, and the desktop remembers it", async ({
     context,
@@ -1086,6 +1252,43 @@ test.describe("switching the view in Settings", () => {
       await expect.poll(() => zoomOf(page)).toBe(expected);
     } finally {
       await fresh.close();
+      await clearBoard();
+    }
+  });
+});
+
+test.describe("the search palette opened with its button", () => {
+  test("Enter on a match opens its card and leaves the palette closed", async ({
+    context,
+    page,
+  }) => {
+    // Given a named desk
+    await seedBoard([
+      { sessionId: "i1", state: "idle", deskName: "Deploy production" },
+    ]);
+    await signInAsOwner(context);
+
+    try {
+      await page.goto("/");
+
+      // When the owner opens Search with its button, types and presses Enter on the match
+      await page
+        .getByTestId("board-top-row")
+        .getByRole("button", { name: /Search/ })
+        .click();
+      const palette = page.getByRole("dialog", { name: "Find an employee" });
+      await palette
+        .getByRole("combobox", { name: "Find an employee" })
+        .fill("deploy");
+      await expect(page.getByRole("option")).toHaveCount(1);
+      await page.keyboard.press("Enter");
+
+      // Then the card is open and the same key press did not press the Search button again
+      await expect(page.getByTestId("details-panel")).toContainText(
+        "Deploy production",
+      );
+      await expect(palette).toHaveCount(0);
+    } finally {
       await clearBoard();
     }
   });
