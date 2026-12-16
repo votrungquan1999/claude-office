@@ -61,11 +61,32 @@ interface LoadedCharacterData {
 
 let loadedCharacters: LoadedCharacterData[] | null = null;
 
+// Counts the loads, so pictures drawn from placeholder sprites can draw again.
+let characterTemplatesVersion = 0;
+const templateListeners = new Set<() => void>();
+
+/**
+ * Lets a component redraw when the character pictures arrive.
+ * @param onChange - Called after each load.
+ * @returns A function that stops the calls.
+ */
+export function subscribeCharacterTemplates(onChange: () => void): () => void {
+  templateListeners.add(onChange);
+  return () => void templateListeners.delete(onChange);
+}
+
+/** The number of character loads so far; it changes when the pictures arrive. */
+export function getCharacterTemplatesVersion(): number {
+  return characterTemplatesVersion;
+}
+
 /** Set pre-colored character sprites loaded from PNG assets. Call this when characterSpritesLoaded message arrives. */
 export function setCharacterTemplates(data: LoadedCharacterData[]): void {
   loadedCharacters = data;
   // Clear cache so sprites are rebuilt from loaded data
   spriteCache.clear();
+  characterTemplatesVersion += 1;
+  for (const listener of templateListeners) listener();
 }
 
 /** Return the number of loaded character palettes, or PALETTE_COUNT as fallback. */

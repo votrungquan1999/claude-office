@@ -55,7 +55,6 @@ describe("the office polls for changes", () => {
     const onUnauthorized = vi.fn();
     const hook = renderHook(() =>
       useOfficeChanges({
-        enabled: true,
         intervalMs: INTERVAL,
         dayStart: DAY_START,
         onAnswer,

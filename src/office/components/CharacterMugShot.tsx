@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import {
   MUGSHOT_CROP_LEFT_COL,
   MUGSHOT_CROP_SIDE_PX,
@@ -7,7 +7,11 @@ import {
   MUGSHOT_RENDER_ZOOM,
 } from "../constants";
 import { getCachedSprite } from "../sprites/spriteCache";
-import { getCharacterSprites } from "../sprites/spriteData";
+import {
+  getCharacterSprites,
+  getCharacterTemplatesVersion,
+  subscribeCharacterTemplates,
+} from "../sprites/spriteData";
 import { Direction } from "../types";
 
 interface CharacterMugShotProps {
@@ -22,7 +26,14 @@ interface CharacterMugShotProps {
  */
 export function CharacterMugShot({ palette, hueShift }: CharacterMugShotProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  // Rows can mount before the pictures load; the head draws again once they arrive.
+  const picturesVersion = useSyncExternalStore(
+    subscribeCharacterTemplates,
+    getCharacterTemplatesVersion,
+    getCharacterTemplatesVersion,
+  );
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: picturesVersion is not read; it only triggers the redraw
   useEffect(() => {
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext("2d");
@@ -45,7 +56,7 @@ export function CharacterMugShot({ palette, hueShift }: CharacterMugShotProps) {
       side,
       side,
     );
-  }, [palette, hueShift]);
+  }, [palette, hueShift, picturesVersion]);
 
   return (
     <canvas

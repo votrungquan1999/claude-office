@@ -12,8 +12,6 @@ const POLL_TIMEOUT_MS = 10_000;
 class SessionExpiredError extends Error {}
 
 export interface UseOfficeChangesOptions {
-  /** Polling starts once the office can show sessions. */
-  enabled: boolean;
   /** Pause between the end of one poll and the start of the next. */
   intervalMs?: number;
   /** ISO time of the browser's local midnight, sent with the first load. */
@@ -44,7 +42,7 @@ export interface OfficeChanges extends OfficeChangesStatus {
 export function useOfficeChanges(
   options: UseOfficeChangesOptions,
 ): OfficeChanges {
-  const { enabled, intervalMs = 3000, dayStart } = options;
+  const { intervalMs = 3000, dayStart } = options;
   const [status, setStatus] = useState<OfficeChangesStatus>({
     lastUpdatedAt: null,
     connectionLost: false,
@@ -54,7 +52,6 @@ export function useOfficeChanges(
   const pollsStarted = useRef(0);
 
   useEffect(() => {
-    if (!enabled) return;
     let cursor: string | undefined;
     let failures = 0;
     let expired = false;
@@ -117,7 +114,7 @@ export function useOfficeChanges(
       stop();
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [enabled, intervalMs, dayStart]);
+  }, [intervalMs, dayStart]);
 
   return { ...status, lastStartedPoll: () => pollsStarted.current };
 }

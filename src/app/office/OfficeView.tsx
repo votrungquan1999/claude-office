@@ -236,6 +236,11 @@ export function OfficeView() {
   // The poll reads refs only, so the picked company lives in one too.
   const companyRef = useRef<string | null>(null);
   const tagPickRef = useRef<TagPick>({ companyKey: null, selection: SHOW_ALL });
+  // The office has no seats until its layout is in, so the scene is left alone until then.
+  const picturesInRef = useRef(false);
+  // The loader's callback holds the first render's closure, so it reads the open card through a ref.
+  const selectedKeyRef = useRef<string | null>(null);
+  selectedKeyRef.current = selectedKey;
   // Numbers each rename request, so an answer to an old one never touches a newer name.
   const renameTokenRef = useRef(0);
   // The browser's own midnight decides which departures count as today.
@@ -281,13 +286,15 @@ export function OfficeView() {
         )
         .map(sessionKey),
     );
-    sceneSync.apply(sessionList, {
-      firstLoad: options.sitDown,
-      offlineMachineIds: data.offline,
-      only,
-      companyOf: overview.tree.companyOf,
-    });
-    setAgentIds(sceneSync.agentIds());
+    if (picturesInRef.current) {
+      sceneSync.apply(sessionList, {
+        firstLoad: options.sitDown,
+        offlineMachineIds: data.offline,
+        only,
+        companyOf: overview.tree.companyOf,
+      });
+      setAgentIds(sceneSync.agentIds());
+    }
     // An earlier day's departure is never in a refresh, so the one the owner picked stays open in its own company.
     const past = pastPickRef.current;
     const pastKey =
@@ -567,17 +574,25 @@ export function OfficeView() {
     showCompany(dataRef.current, key, { sitDown: true });
   };
 
-  // Employees need the layout's seats, so polling starts only after the assets.
   const { lastUpdatedAt, connectionLost, lastStartedPoll } = useOfficeChanges({
-    enabled: loaded,
     dayStart,
     onAnswer,
     onUnauthorized: () => window.location.assign("/sign-in?next=%2F"),
   });
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the loader runs once; sceneSync lives as long as officeState
   useEffect(() => {
     // Layout goes in last inside the loader; the signs read it once this flips.
-    void loadOfficeAssets(officeState).then(() => setLoaded(true));
+    void loadOfficeAssets(officeState).then(() => {
+      picturesInRef.current = true;
+      // Seats everyone at once, as a first load does; before `setLoaded` so both land in one render.
+      showCompany(dataRef.current, companyRef.current, { sitDown: true });
+      // A card opened from the list while the layout was loading gets its outline now that its desk exists.
+      const open = selectedKeyRef.current;
+      const id = open === null ? undefined : sceneSync.agentIdOf(open);
+      if (id !== undefined) officeState.selectedAgentId = id;
+      setLoaded(true);
+    });
   }, [officeState]);
 
   useEffect(() => {
@@ -777,8 +792,7 @@ export function OfficeView() {
       selectedKey,
       offlineIds,
       now,
-      // Sessions come with the first answer, not with the assets
-      loaded: loaded && lastUpdatedAt !== null,
+      loaded: lastUpdatedAt !== null,
     });
   const { phoneView } = useDeviceSettings();
   const palette = useSearchPalette(!isPhone);
@@ -823,9 +837,7 @@ export function OfficeView() {
     (session) => overview.tree.companyOf(session)?.companyKey === companyKey,
   );
 
-  const wentHomeRows = loaded
-    ? wentHomeRowsOf(departures, overview.tree.companyOf)
-    : [];
+  const wentHomeRows = wentHomeRowsOf(departures, overview.tree.companyOf);
   // A card opened while the went-home drawer is open is the newer overlay, however it was opened.
   const openDetails = (key: string | null) => {
     if (key !== null) seen.open(key);

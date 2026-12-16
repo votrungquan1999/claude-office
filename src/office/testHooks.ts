@@ -28,6 +28,8 @@ interface OfficeTestHooks {
     state: string;
     seatId: string | null;
     isActive: boolean;
+    /** The spawn or despawn effect playing on the character, or null once it is gone. */
+    matrixEffect: "spawn" | "despawn" | null;
     macOffline: boolean;
     bubbleType: "permission" | "waiting" | "asks" | "asleep" | "review" | null;
     pose: string;
@@ -104,6 +106,7 @@ export function installTestHooks(view: TestHookView): void {
           state: ch.state,
           seatId: ch.seatId,
           isActive: ch.isActive,
+          matrixEffect: ch.matrixEffect,
           macOffline: ch.macOffline === true,
           bubbleType: ch.bubbleType,
           pose: ch.pose,
