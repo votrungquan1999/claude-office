@@ -1,7 +1,12 @@
 import { readFileSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
 import { MongoClient } from "mongodb";
-import { E2E_BASE_URL, E2E_DB, E2E_MONGO_URI_FILE } from "./constants";
+import {
+  E2E_BASE_URL,
+  E2E_DB,
+  E2E_MONGO_URI_FILE,
+  OFFICE_VIEW_STORAGE,
+} from "./constants";
 import {
   openWentHome,
   seedFolders,
@@ -98,7 +103,10 @@ test("switching company mode off on git-repos makes its children companies for e
     if (request.url().includes("/api/office/folders/company-mode"))
       modeRequests.push(request.postData() ?? "");
   });
-  const second = await browser.newContext({ baseURL: E2E_BASE_URL });
+  const second = await browser.newContext({
+    baseURL: E2E_BASE_URL,
+    storageState: OFFICE_VIEW_STORAGE,
+  });
   await signInAsOwner(second);
   const otherPage = await second.newPage();
 

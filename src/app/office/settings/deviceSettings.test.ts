@@ -20,6 +20,7 @@ describe("the settings remembered on this device", () => {
     // Then nothing stored gives the defaults
     expect(parseDeviceSettings(null)).toEqual({
       phoneView: "list",
+      desktopView: "board",
       listStart: "open",
       tabCount: true,
       needsYouOtherCompanies: true,
@@ -45,6 +46,20 @@ describe("the settings remembered on this device", () => {
         '{"listStart":"half","tabCount":"no","phoneView":"rooms"}',
       ),
     ).toMatchObject({ listStart: "open", tabCount: true, phoneView: "rooms" });
+  });
+});
+
+describe("the desktop view", () => {
+  it("opens on the board unless the office is stored, and falls back to the board for anything unreadable", () => {
+    // Then the office is read back, and nothing, a wrong value and garbage all give the board
+    expect(parseDeviceSettings('{"desktopView":"office"}').desktopView).toBe(
+      "office",
+    );
+    expect(parseDeviceSettings(null).desktopView).toBe("board");
+    expect(parseDeviceSettings('{"desktopView":"grid"}').desktopView).toBe(
+      "board",
+    );
+    expect(parseDeviceSettings("{not json").desktopView).toBe("board");
   });
 });
 

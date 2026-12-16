@@ -43,6 +43,8 @@ export interface ListRowProps {
   onRequestRename: (key: string) => void;
   /** On a phone: touch-sized buttons, a grip that only shows, and no rename button. */
   phone?: boolean;
+  /** Lets the status line wrap onto more lines instead of cutting it short. */
+  wrapStatus?: boolean;
   /** Why a search found this employee; its line shows under the row's own and the grip hides. */
   why?: EmployeeMatch;
 }
@@ -98,6 +100,7 @@ export function ListRow({
   onMoveToIdle,
   onRequestRename,
   phone = false,
+  wrapStatus = false,
   why,
 }: ListRowProps) {
   // The clock lives in the row, so only the rows re-render every second.
@@ -234,7 +237,10 @@ export function ListRow({
             )}
           </span>
         )}
-        <span data-testid="list-row-status" className="w-full truncate text-xs">
+        <span
+          data-testid="list-row-status"
+          className={`w-full text-xs ${wrapStatus ? "break-words" : "truncate"}`}
+        >
           <span className={style.text}>{band.text}</span>
           {rest && <span className="text-text-muted"> · {rest}</span>}
         </span>

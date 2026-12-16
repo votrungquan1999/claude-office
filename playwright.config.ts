@@ -1,5 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
-import { E2E_BASE_URL } from "./e2e/constants";
+import { E2E_BASE_URL, OFFICE_VIEW_STORAGE } from "./e2e/constants";
 
 /**
  * One phone project (chromium). The server is started by a wrapper that owns its own in-memory
@@ -15,6 +15,8 @@ export default defineConfig({
   reporter: [["list"]],
   use: {
     baseURL: E2E_BASE_URL,
+    // Specs drive the pixel office; the board's own spec stores no view and gets the default
+    storageState: OFFICE_VIEW_STORAGE,
     trace: "retain-on-failure",
   },
   webServer: {

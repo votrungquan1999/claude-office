@@ -1,5 +1,5 @@
 import { devices, expect, type Page, test } from "@playwright/test";
-import { E2E_BASE_URL } from "./constants";
+import { E2E_BASE_URL, OFFICE_VIEW_STORAGE } from "./constants";
 import {
   centerOf,
   countRankRequests,
@@ -1027,6 +1027,7 @@ test.describe("holding a row's grip", () => {
       baseURL: E2E_BASE_URL,
       viewport: { width: 1280, height: 800 },
       hasTouch: false,
+      storageState: OFFICE_VIEW_STORAGE,
     });
     try {
       await signInAsOwner(mac);
@@ -1482,6 +1483,7 @@ test.describe("the phone's settings", () => {
       baseURL: E2E_BASE_URL,
       viewport: { width: 1280, height: 800 },
       hasTouch: false,
+      storageState: OFFICE_VIEW_STORAGE,
     });
     try {
       await signInAsOwner(phone);

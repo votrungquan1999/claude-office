@@ -25,6 +25,7 @@ import {
   todaysDepartures,
   wentHomeRowsOf,
 } from "@/office/wentHome";
+import { boardGroups } from "@/shared/board";
 import { employeeName } from "@/shared/employee-name";
 import type { FolderDto } from "@/shared/folders";
 import { resolveSelection } from "@/shared/overview";
@@ -37,6 +38,7 @@ import {
   sessionKey,
 } from "@/shared/session";
 import { SHOW_ALL, type TagFilterSelection } from "@/shared/tag-filter";
+import { StatusBoard } from "./board/StatusBoard";
 import { CompanyDrawer } from "./CompanyDrawer";
 import { CompanyStrip } from "./CompanyStrip";
 import { ConnectionStatus } from "./ConnectionStatus";
@@ -697,12 +699,12 @@ export function OfficeView() {
     block: macBlock(machine, serverNowIso),
     takesBlank: takesBlankHire(machine.agentVersion),
   }));
-  const hireButton = (
+  const hireButton = (inBoardRow: boolean) => (
     <button
       type="button"
       data-testid="hire-button"
       onClick={() => setHireOpen(true)}
-      className="absolute right-2 bottom-2 z-30 flex min-h-[44px] min-w-[44px] items-center gap-6 border-2 border-border bg-btn-bg px-12 text-sm font-bold hover:bg-btn-hover"
+      className={`flex min-h-[44px] min-w-[44px] items-center gap-6 border-2 border-border bg-btn-bg px-12 text-sm font-bold hover:bg-btn-hover ${inBoardRow ? "" : "absolute right-2 bottom-2 z-30"}`}
     >
       <span aria-hidden="true">+</span>
       Hire
@@ -794,7 +796,9 @@ export function OfficeView() {
       now,
       loaded: lastUpdatedAt !== null,
     });
-  const { phoneView } = useDeviceSettings();
+  const { phoneView, desktopView, needsYouOtherCompanies } =
+    useDeviceSettings();
+  const boardMode = !isPhone && desktopView === "board";
   const palette = useSearchPalette(!isPhone);
   // Settings opens alone: no card, drawer or sheet stays open behind it
   const settings = useSettingsPanel(isPhone, () => {
@@ -838,6 +842,17 @@ export function OfficeView() {
   );
 
   const wentHomeRows = wentHomeRowsOf(departures, overview.tree.companyOf);
+  const board = boardGroups({
+    sessions: sessions.values(),
+    rows: searchPool.own,
+    departures,
+    companyOf: overview.tree.companyOf,
+    viewedCompany: companyKey,
+    companyOrder: searchPool.companyOrder,
+    offlineMachineIds: offlineIds,
+    includeOtherCompanies: needsYouOtherCompanies,
+    matches: tagFilterView.matches,
+  });
   // A card opened while the went-home drawer is open is the newer overlay, however it was opened.
   const openDetails = (key: string | null) => {
     if (key !== null) seen.open(key);
@@ -1012,6 +1027,48 @@ export function OfficeView() {
                   onHire: () => setHireOpen(true),
                 }}
               />
+            ) : boardMode ? (
+              <StatusBoard
+                answered={lastUpdatedAt !== null}
+                groups={board}
+                selectedKey={selectedKey}
+                seenKeys={seen.seenKeys}
+                offlineMachineIds={offlineIds}
+                tagLabels={tagFilterView.labels}
+                serverOffsetMs={serverOffsetMs}
+                onSelect={sharedList.onSelect}
+                onSelectOther={selectNeedsYouRow}
+                onMoveToIdle={sharedList.onMoveToIdle}
+                onRename={renameEmployee}
+                topRow={
+                  <div
+                    data-testid="board-top-row"
+                    className="relative z-[65] flex h-[52px] shrink-0 items-center gap-8 border-b-2 border-border px-8"
+                  >
+                    <TagFilter
+                      view={tagFilterView}
+                      onSelect={selectTag}
+                      sheet={isMobile}
+                      covered={rightPanel !== null || selectedSession !== null}
+                    />
+                    <button
+                      type="button"
+                      onClick={palette.openPalette}
+                      className="border-2 border-border px-8 py-2 text-xs hover:bg-btn-hover"
+                    >
+                      ⌘K Search
+                    </button>
+                    <span className="flex-1" />
+                    <ConnectionStatus
+                      lastUpdatedAt={lastUpdatedAt}
+                      connectionLost={connectionLost}
+                      now={now.getTime()}
+                      inFlow
+                    />
+                    {hireButton(true)}
+                  </div>
+                }
+              />
             ) : (
               <>
                 <OfficeCanvas
@@ -1049,7 +1106,7 @@ export function OfficeView() {
               </>
             )}
             {/* Above the details card (z-60) so the pill stays pressable while a card is open. */}
-            {!isPhone && (
+            {!isPhone && !boardMode && (
               <div className="absolute top-2 left-2 z-[65]">
                 <TagFilter
                   view={tagFilterView}
@@ -1059,7 +1116,7 @@ export function OfficeView() {
                 />
               </div>
             )}
-            {!isPhone && (
+            {!isPhone && !boardMode && (
               <ConnectionStatus
                 lastUpdatedAt={lastUpdatedAt}
                 connectionLost={connectionLost}
@@ -1106,11 +1163,12 @@ export function OfficeView() {
                 onClose={settings.close}
               />
             )}
-            {/* Not on a phone (the bottom bar has its own Hire); hidden while a right panel or a details sheet is open, so it never sits over or beside them. */}
+            {/* Not on a phone or the board (the bottom bar and the board's top row have their own Hire); hidden while a right panel or a details sheet is open, so it never sits over or beside them. */}
             {!isPhone &&
+              !boardMode &&
               !drawerOpen &&
               !(isMobile && selectedSession) &&
-              hireButton}
+              hireButton(false)}
             {hireOpen && (
               <HireDialog
                 macs={hireMacs}
