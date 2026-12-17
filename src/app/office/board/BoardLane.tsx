@@ -5,8 +5,8 @@ interface BoardLaneProps {
   title: string;
   /** How many desks the lane holds; null before the first answer, when no count is true yet. */
   count: number | null;
-  /** The line shown when the lane holds nobody. */
-  emptyText: string;
+  /** The line shown when the lane holds nobody; none when its sections say it themselves. */
+  emptyText?: string;
   /** Lane events, so a caller can hold the lane's order while the pointer or focus is inside. */
   laneProps?: React.HTMLAttributes<HTMLElement>;
   children: ReactNode;
@@ -41,7 +41,7 @@ export function BoardLane({
         )}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
-        {count === 0 && (
+        {count === 0 && emptyText && (
           <p className="px-8 py-8 text-xs text-text-muted">{emptyText}</p>
         )}
         {children}

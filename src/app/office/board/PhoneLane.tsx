@@ -5,8 +5,8 @@ interface PhoneLaneProps {
   id: string;
   title: string;
   count: number;
-  /** The line shown when the lane holds nobody. */
-  emptyText: string;
+  /** The line shown when the lane holds nobody; none when its sections say it themselves. */
+  emptyText?: string;
   /** Room under the last row, so it scrolls above a software keyboard. */
   bottomInset: number;
   /** A button beside the count, such as Wake all. */
@@ -53,7 +53,7 @@ export function PhoneLane({
         className="min-h-0 flex-1 overflow-y-auto"
         style={{ paddingBottom: bottomInset }}
       >
-        {count === 0 && (
+        {count === 0 && emptyText && (
           <p className="px-12 pb-10 text-text-muted">{emptyText}</p>
         )}
         {children}

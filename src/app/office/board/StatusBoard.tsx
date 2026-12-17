@@ -9,6 +9,8 @@ import { RenameEmployeeDialog } from "../RenameEmployeeDialog";
 import { BoardLane } from "./BoardLane";
 import { BoardRow } from "./BoardRow";
 import { BoardStrips, type StripId, type StripSpec } from "./BoardStrips";
+import { NeedsYouSections } from "./NeedsYouSections";
+import type { BoardFoldState } from "./useBoardFolds";
 import { useHeldOrder } from "./useHeldOrder";
 import { useLaneHold } from "./useLaneHold";
 
@@ -18,6 +20,10 @@ interface StatusBoardProps {
   /** The top row's content: repo chips, search, hire and the update status. */
   topRow: React.ReactNode;
   groups: BoardGroups;
+  /** The company being viewed and its shown name, for the Needs you lane's first section. */
+  viewedCompany: { key: string; name: string };
+  /** Which Needs you sections are open. */
+  folds: BoardFoldState;
   selectedKey: string | null;
   /** Keys the device had not seen when it first showed the list; null before that. */
   seenKeys: ReadonlySet<string> | null;
@@ -47,6 +53,8 @@ export function StatusBoard({
   answered,
   topRow,
   groups,
+  viewedCompany,
+  folds,
   selectedKey,
   seenKeys,
   offlineMachineIds,
@@ -98,10 +106,6 @@ export function StatusBoard({
       onMoveToIdle={onMoveToIdle}
       onRequestRename={setRenamingKey}
     />
-  );
-  const othersTotal = groups.others.reduce(
-    (sum, group) => sum + group.rows.length,
-    0,
   );
   const count = (n: number) => (answered ? n : null);
   const strips: StripSpec[] = [
@@ -158,25 +162,19 @@ export function StatusBoard({
           <BoardLane
             testId="board-lane-needs-you"
             title="Needs you"
-            count={answered ? groups.needsYou.length + othersTotal : null}
-            emptyText="Nobody needs you"
+            count={answered ? groups.needsYou.length : null}
           >
-            <ul>{groups.needsYou.map((session) => row(session, onSelect))}</ul>
-            {groups.others.map((group) => (
-              <div key={group.companyKey}>
-                <h3
-                  data-testid="board-other-company"
-                  className="px-8 pt-8 text-xs font-bold text-text-muted"
-                >
-                  {group.companyName}
-                </h3>
-                <ul>
-                  {group.rows.map((session) =>
-                    row(session, (key) => onSelectOther(key, group.companyKey)),
-                  )}
-                </ul>
-              </div>
-            ))}
+            <NeedsYouSections
+              groups={groups}
+              answered={answered}
+              viewedKey={viewedCompany.key}
+              viewedName={viewedCompany.name}
+              folds={folds}
+              row={row}
+              onSelect={onSelect}
+              onSelectOther={onSelectOther}
+              otherNameTestId="board-other-company"
+            />
           </BoardLane>
           <BoardLane
             testId="board-lane-working"

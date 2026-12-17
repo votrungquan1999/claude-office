@@ -207,11 +207,10 @@ test("tapping a row, in its lane or under another company, opens the employee's 
   await expect(page.getByTestId("phone-bottom-bar")).toBeVisible();
   await expect(page.getByTestId("phone-board")).toBeVisible();
 
-  // When the owner taps the other company's desk under its heading
-  await page
-    .getByTestId("phone-lane-needs-you")
-    .getByRole("button", { name: /Foxtrot other/ })
-    .click();
+  // When the owner opens the other company's section and taps its desk
+  const needs = page.getByTestId("phone-lane-needs-you");
+  await needs.getByRole("button", { name: /^work / }).click();
+  await needs.getByRole("button", { name: /Foxtrot other/ }).click();
 
   // Then that employee's details open
   await expect(panel).toContainText("Foxtrot other");

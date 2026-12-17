@@ -34,6 +34,8 @@ function board(of: BoardGroups) {
       answered
       topRow={null}
       groups={of}
+      viewedCompany={{ key: "personal", name: "personal" }}
+      folds={{ isOpen: () => true, toggle: vi.fn() }}
       selectedKey={null}
       seenKeys={null}
       offlineMachineIds={new Set()}

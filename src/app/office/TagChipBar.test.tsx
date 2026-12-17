@@ -10,6 +10,15 @@ import {
 } from "@/shared/tag-filter";
 import { TagChipBar } from "./TagChipBar";
 
+// jsdom has no ResizeObserver and no layout, so the bar never folds here
+vi.stubGlobal(
+  "ResizeObserver",
+  class {
+    observe() {}
+    disconnect() {}
+  },
+);
+
 /**
  * A live session of one Mac with the given repo tag names.
  * @param id - The session id.

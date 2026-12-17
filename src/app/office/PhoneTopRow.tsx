@@ -6,7 +6,7 @@ import { TagChipBar, type TagChipBarProps } from "./TagChipBar";
 
 interface PhoneTopRowProps {
   /** The repo chips. */
-  tags: Omit<TagChipBarProps, "tall">;
+  tags: Omit<TagChipBarProps, "tall" | "scroll">;
   /** How fresh the answer is. */
   status: Omit<ConnectionStatusProps, "inFlow">;
 }
@@ -19,7 +19,7 @@ interface PhoneTopRowProps {
 export function PhoneTopRow({ tags, status }: PhoneTopRowProps) {
   return (
     <div className="flex shrink-0 items-start justify-between gap-8 px-10 pt-4">
-      <TagChipBar {...tags} tall />
+      <TagChipBar {...tags} tall scroll />
       <div className="ml-auto shrink-0">
         <ConnectionStatus {...status} inFlow />
       </div>

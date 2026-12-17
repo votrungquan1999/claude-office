@@ -27,6 +27,8 @@ interface ListPanelProps {
   >;
   /** The viewed company's shown name. */
   companyName: string;
+  /** Whether the status board shows beside the list; its Needs you lane then holds what Needs you and In other companies would. */
+  boardView: boolean;
   /** The company's live employees in the owner's order. */
   employees: SessionDto[];
   /** The conversations this device has opened or already had; null when it cannot remember, so no row is new. */
@@ -69,6 +71,7 @@ export function ListPanel({
   fold,
   needsYou,
   companyName,
+  boardView,
   employees,
   seenKeys,
   selectedKey,
@@ -151,24 +154,28 @@ export function ListPanel({
           {moveError}
         </p>
       )}
-      <NeedsYouSection
-        scope="own"
-        {...needsYou}
-        selectedKey={selectedKey}
-        serverOffsetMs={serverOffsetMs}
-        onMoveToIdle={onMoveToIdle}
-        open={fold.folds.needsYou}
-        onToggle={() => fold.toggle("needsYou")}
-      />
-      <NeedsYouSection
-        scope="others"
-        {...needsYou}
-        selectedKey={selectedKey}
-        serverOffsetMs={serverOffsetMs}
-        onMoveToIdle={onMoveToIdle}
-        open={fold.folds.otherCompanies}
-        onToggle={() => fold.toggle("otherCompanies")}
-      />
+      {!boardView && (
+        <>
+          <NeedsYouSection
+            scope="own"
+            {...needsYou}
+            selectedKey={selectedKey}
+            serverOffsetMs={serverOffsetMs}
+            onMoveToIdle={onMoveToIdle}
+            open={fold.folds.needsYou}
+            onToggle={() => fold.toggle("needsYou")}
+          />
+          <NeedsYouSection
+            scope="others"
+            {...needsYou}
+            selectedKey={selectedKey}
+            serverOffsetMs={serverOffsetMs}
+            onMoveToIdle={onMoveToIdle}
+            open={fold.folds.otherCompanies}
+            onToggle={() => fold.toggle("otherCompanies")}
+          />
+        </>
+      )}
       {/* Open, it keeps its header and about two rows however full Needs you is */}
       <section
         aria-label="Everyone"
@@ -197,7 +204,8 @@ export function ListPanel({
               id="list-everyone"
               hidden={!fold.folds.everyone}
               data-testid="list-everyone"
-              className="relative min-h-0 flex-1 overflow-y-auto"
+              // The colour row buttons float on while the pointer is over a row
+              className="relative min-h-0 flex-1 overflow-y-auto [--row-bg:var(--color-bg-dark)]"
             >
               {drag.shown.map((session) => (
                 <ListRow

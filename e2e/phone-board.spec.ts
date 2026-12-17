@@ -109,13 +109,21 @@ test.describe("the phone's status board", () => {
     ).toEqual(["Needs you", "Working", "Idle", "Asleep", "Went home", "All"]);
     await expect(board.getByTestId("phone-board-dot")).toHaveCount(6);
 
-    // And Needs you holds the Review desk and, under its company, the other company's desk
+    // And Needs you counts and shows the Review desk, with the other company folded to its heading below
     const needs = page.getByTestId("phone-lane-needs-you");
+    await expect(needs.getByTestId("phone-lane-count")).toHaveText("1");
+    await expect(needs.getByTestId("list-row-name")).toHaveText([
+      "Check report",
+    ]);
+    const theirs = needs.getByRole("button", { name: "work 1" });
+    await expect(theirs).toHaveAttribute("aria-expanded", "false");
+
+    // And tapping that heading shows the other company's desk under it
+    await theirs.tap();
     await expect(needs.getByTestId("list-row-name")).toHaveText([
       "Check report",
       "Foxtrot other",
     ]);
-    await expect(needs.getByTestId("phone-lane-count")).toHaveText("2");
 
     // And each other desk shows in its own lane
     await expect(

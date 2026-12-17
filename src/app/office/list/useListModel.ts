@@ -72,13 +72,14 @@ export function useListModel({
       ownShown.length +
       shown.others.reduce((sum, group) => sum + group.rows.length, 0),
   };
+  const needingKeys = new Set(
+    [...everywhere.own, ...everywhere.others.flatMap((g) => g.rows)].map(
+      sessionKey,
+    ),
+  );
   const listFold = useListFolds(
     new Set(needsYou.own.map(sessionKey)),
-    new Set(
-      [...everywhere.own, ...everywhere.others.flatMap((g) => g.rows)].map(
-        sessionKey,
-      ),
-    ),
+    needingKeys,
     loaded,
   );
   return {
@@ -87,6 +88,8 @@ export function useListModel({
     // The card's place counts the whole company, so a repo filter never changes it
     selectedPlace: selectedKey ? placeOf(rows, selectedKey) : null,
     needsYou,
+    /** Every desk that needs the owner in any company, whatever the list shows. */
+    needingKeys,
     listFold,
     // Everything a phone search reads; the repo filter does not narrow it
     searchPool: {

@@ -9,7 +9,9 @@ import type { DepartureRow } from "../list/WentHomeSection";
 import { WakeAllButton } from "../QuickWake";
 import { AllLane } from "./AllLane";
 import { BoardRow } from "./BoardRow";
+import { NeedsYouSections } from "./NeedsYouSections";
 import { PhoneLane } from "./PhoneLane";
+import type { BoardFoldState } from "./useBoardFolds";
 import { useHeldOrder } from "./useHeldOrder";
 import { useLaneHold } from "./useLaneHold";
 
@@ -26,6 +28,8 @@ interface PhoneBoardProps {
   tagLabels: ReadonlyMap<string, string>;
   serverOffsetMs: number;
   viewedCompanyKey: string | null;
+  /** Which Needs you sections are open. */
+  folds: BoardFoldState;
   /** Opens a desk of the viewed company. */
   onSelect: (key: string) => void;
   /** Opens another company's desk in its own company. */
@@ -66,6 +70,7 @@ export function PhoneBoard({
   tagLabels,
   serverOffsetMs,
   viewedCompanyKey,
+  folds,
   onSelect,
   onSelectOther,
   onSelectDeparture,
@@ -85,7 +90,6 @@ export function PhoneBoard({
   const placeLanes = useRef((el: HTMLDivElement | null) => {
     if (el) el.scrollLeft = laneIndexRef.current * el.clientWidth;
   }).current;
-  const othersTotal = groups.others.reduce((sum, g) => sum + g.rows.length, 0);
   // The Working lane keeps its order while a finger, the pointer or focus is on it, and the rows read live data
   const hold = useLaneHold();
   const workingByKey = new Map(
@@ -183,30 +187,21 @@ export function PhoneBoard({
             <PhoneLane
               id="needs-you"
               title="Needs you"
-              count={groups.needsYou.length + othersTotal}
-              emptyText="Nobody needs you"
+              count={groups.needsYou.length}
               bottomInset={keyboardInset}
             >
-              <ul>
-                {groups.needsYou.map((session) => row(session, onSelect))}
-              </ul>
-              {groups.others.map((group) => (
-                <div key={group.companyKey}>
-                  <h3
-                    data-testid="phone-other-company"
-                    className="px-12 pt-8 text-xs font-bold text-text-muted"
-                  >
-                    {group.companyName}
-                  </h3>
-                  <ul>
-                    {group.rows.map((session) =>
-                      row(session, (key) =>
-                        onSelectOther(key, group.companyKey),
-                      ),
-                    )}
-                  </ul>
-                </div>
-              ))}
+              <NeedsYouSections
+                groups={groups}
+                answered
+                viewedKey={viewedCompanyKey ?? ""}
+                viewedName={companyName}
+                folds={folds}
+                row={row}
+                onSelect={onSelect}
+                onSelectOther={onSelectOther}
+                otherNameTestId="phone-other-company"
+                phone
+              />
             </PhoneLane>
             <PhoneLane
               id="working"

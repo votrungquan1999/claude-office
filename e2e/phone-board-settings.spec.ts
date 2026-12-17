@@ -142,6 +142,8 @@ test.describe("the phone's settings", () => {
     const needs = page.getByTestId("phone-lane-needs-you");
     const others = needs.getByTestId("phone-other-company");
     await expect(others).toHaveText("work");
+    // The other company's section starts folded; the owner opens it
+    await needs.getByRole("button", { name: /^work / }).tap();
     await expect(needs).toContainText("Their review");
     await expect(
       needs.getByRole("button", { name: "Move to Idle" }),

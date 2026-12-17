@@ -35,6 +35,7 @@ import {
 import { SHOW_ALL, type TagFilterSelection } from "@/shared/tag-filter";
 import type { StripId } from "./board/BoardStrips";
 import { StatusBoard } from "./board/StatusBoard";
+import { useBoardFolds } from "./board/useBoardFolds";
 import { CompanyDrawer } from "./CompanyDrawer";
 import { CompanyStrip } from "./CompanyStrip";
 import { ConnectionStatus } from "./ConnectionStatus";
@@ -677,7 +678,7 @@ export function OfficeView() {
       type="button"
       data-testid="hire-button"
       onClick={() => setHireOpen(true)}
-      className={`flex min-h-[44px] min-w-[44px] items-center gap-6 border-2 border-border bg-btn-bg px-12 text-sm font-bold hover:bg-btn-hover ${inBoardRow ? "" : "absolute right-2 bottom-2 z-30"}`}
+      className={`flex min-h-[44px] min-w-[44px] shrink-0 items-center gap-6 border-2 border-border bg-btn-bg px-12 text-sm font-bold whitespace-nowrap hover:bg-btn-hover ${inBoardRow ? "" : "absolute right-2 bottom-2 z-30"}`}
     >
       <span aria-hidden="true">+</span>
       Hire
@@ -758,17 +759,23 @@ export function OfficeView() {
       ),
     );
   };
-  const { everyone, selectedPlace, needsYou, listFold, searchPool } =
-    useListModel({
-      sessions,
-      overview,
-      companyKey,
-      matches: tagFilterView.matches,
-      selectedKey,
-      offlineIds,
-      now,
-      loaded: lastUpdatedAt !== null,
-    });
+  const {
+    everyone,
+    selectedPlace,
+    needsYou,
+    needingKeys,
+    listFold,
+    searchPool,
+  } = useListModel({
+    sessions,
+    overview,
+    companyKey,
+    matches: tagFilterView.matches,
+    selectedKey,
+    offlineIds,
+    now,
+    loaded: lastUpdatedAt !== null,
+  });
   const { desktopView, needsYouOtherCompanies } = useDeviceSettings();
   const boardMode = !isPhone && desktopView === "board";
   const palette = useSearchPalette(!isPhone);
@@ -833,6 +840,12 @@ export function OfficeView() {
     includeOtherCompanies: needsYouOtherCompanies,
     matches: tagFilterView.matches,
   });
+  const boardFolds = useBoardFolds(
+    companyKey ?? "",
+    new Set(board.needsYou.map(sessionKey)),
+    needingKeys,
+    lastUpdatedAt !== null,
+  );
   const openDetails = (key: string | null) => {
     if (key !== null) {
       seen.open(key);
@@ -952,6 +965,7 @@ export function OfficeView() {
                   tagLabels: tagFilterView.labels,
                   serverOffsetMs,
                   viewedCompanyKey: companyKey,
+                  folds: boardFolds,
                   onSelect: sharedList.onSelect,
                   onSelectOther: selectNeedsYouRow,
                   onSelectDeparture: sharedList.onSelectDeparture,
@@ -976,6 +990,11 @@ export function OfficeView() {
               <StatusBoard
                 answered={lastUpdatedAt !== null}
                 groups={board}
+                viewedCompany={{
+                  key: companyKey ?? "",
+                  name: viewedCompany?.name ?? "",
+                }}
+                folds={boardFolds}
                 selectedKey={selectedKey}
                 seenKeys={seen.seenKeys}
                 offlineMachineIds={offlineIds}
@@ -993,28 +1012,30 @@ export function OfficeView() {
                 topRow={
                   <div
                     data-testid="board-top-row"
-                    className="relative z-[65] flex h-[52px] shrink-0 items-center gap-8 border-b-2 border-border px-8"
+                    // Grows with the chips, which fold to two lines unless the owner shows them all; Search, the status and Hire keep their own column on the right
+                    className="relative z-[65] flex min-h-[52px] shrink-0 items-start gap-8 border-b-2 border-border px-8 py-6"
                   >
                     <TagChipBar
                       view={tagFilterView}
                       onSelect={selectTag}
                       tall={isMobile}
                     />
-                    <button
-                      type="button"
-                      onClick={palette.openPalette}
-                      className="border-2 border-border px-8 py-2 text-xs hover:bg-btn-hover"
-                    >
-                      ⌘K Search
-                    </button>
-                    <span className="flex-1" />
-                    <ConnectionStatus
-                      lastUpdatedAt={lastUpdatedAt}
-                      connectionLost={connectionLost}
-                      now={now.getTime()}
-                      inFlow
-                    />
-                    {hireButton(true)}
+                    <div className="ml-auto flex min-h-40 shrink-0 items-center gap-8">
+                      <button
+                        type="button"
+                        onClick={palette.openPalette}
+                        className="shrink-0 border-2 border-border px-8 py-2 text-xs whitespace-nowrap hover:bg-btn-hover"
+                      >
+                        ⌘K Search
+                      </button>
+                      <ConnectionStatus
+                        lastUpdatedAt={lastUpdatedAt}
+                        connectionLost={connectionLost}
+                        now={now.getTime()}
+                        inFlow
+                      />
+                      {hireButton(true)}
+                    </div>
                   </div>
                 }
               />
@@ -1056,7 +1077,7 @@ export function OfficeView() {
             )}
             {/* Above the details card (z-60) so the chips stay pressable while a card is open; the right margin leaves the status line clear. */}
             {!isPhone && !boardMode && (
-              <div className="absolute top-2 left-2 z-[65] flex max-w-[calc(100%-260px)]">
+              <div className="pointer-events-none absolute top-2 left-2 z-[65] flex w-[calc(100%-260px)]">
                 <TagChipBar
                   view={tagFilterView}
                   onSelect={selectTag}
@@ -1200,6 +1221,7 @@ export function OfficeView() {
             <ListPanel
               {...sharedList}
               companyName={viewedCompany?.name ?? ""}
+              boardView={boardMode}
               seenKeys={seen.seenKeys}
               reveal={reveal}
               onSearch={palette.openPalette}

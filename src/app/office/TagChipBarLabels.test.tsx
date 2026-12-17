@@ -1,9 +1,18 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SessionDto } from "@/shared/session";
 import { buildTagFilter, SHOW_ALL, TagFilterKind } from "@/shared/tag-filter";
 import { TagChipBar } from "./TagChipBar";
+
+// jsdom has no ResizeObserver and no layout, so the bar never folds here
+vi.stubGlobal(
+  "ResizeObserver",
+  class {
+    observe() {}
+    disconnect() {}
+  },
+);
 
 const tag = (name: string, key = name, parent?: string) => ({
   name,

@@ -192,7 +192,7 @@ test.describe("the status board", () => {
     }
   });
 
-  test("lists other companies' needing desks under their company's name and opens one in its own company", async ({
+  test("lists other companies' needing desks in a folded section under their company's name and opens one in its own company", async ({
     context,
     page,
   }) => {
@@ -231,12 +231,14 @@ test.describe("the status board", () => {
       await page.goto("/");
       const needs = page.getByTestId("board-lane-needs-you");
 
-      // Then the other company's desk sits under that company's name, counted in the lane
-      await expect(needs.getByTestId("board-other-company")).toHaveCount(1);
-      await expect(needs.getByTestId("list-row")).toHaveCount(2);
-      await expect(needs.getByTestId("board-lane-count")).toHaveText("2");
+      // Then the other company's section sits folded under that company's name, and the lane counts only this company
+      await expect(needs.getByTestId("board-other-company")).toHaveText("work");
+      await expect(needs.getByTestId("list-row")).toHaveCount(1);
+      await expect(needs.getByTestId("board-lane-count")).toHaveText("1");
 
-      // When the owner presses it
+      // When the owner opens that section and presses the desk
+      await needs.getByRole("button", { name: /^work / }).click();
+      await expect(needs.getByTestId("list-row")).toHaveCount(2);
       await needs.getByText("Their question").click();
 
       // Then its card opens in its own company

@@ -129,12 +129,61 @@ export function ListRow({
   const labelled = approving && !phone;
   const tags = session.tags ?? [];
   const grip = touchGrip ? "Hold and drag to reorder" : "Drag to reorder";
+  // With a mouse the buttons stay out of sight until the row is pointed at or holds keyboard focus; a finger cannot hover, so touch screens and the phone always show them
+  const quiet = phone
+    ? ""
+    : "[@media(hover:hover)]:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100";
+  // With a mouse the quiet buttons take no width: they float over the row's right end, left of Wake and Approve, on the row's colour with a short fade, so the name and status use the whole row
+  const tray =
+    "[@media(hover:hover)]:pointer-events-none [@media(hover:hover)]:absolute [@media(hover:hover)]:top-1/2 [@media(hover:hover)]:right-full [@media(hover:hover)]:-translate-y-1/2 [@media(hover:hover)]:bg-[linear-gradient(to_right,transparent,var(--row-bg,var(--color-bg))_20px)] [@media(hover:hover)]:py-4 [@media(hover:hover)]:pl-24 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:*:pointer-events-auto group-hover:opacity-100 group-focus-within:opacity-100";
   // A positioned row with its own background paints over the rows it passes; without them its neighbours show through.
   const rowLook = sortable.isDragging
-    ? "relative z-10 bg-btn-bg outline-2 outline-accent-bright shadow-[6px_6px_0_var(--color-bg-dark)]"
+    ? "relative z-10 bg-btn-bg [--row-bg:var(--color-btn-bg)] outline-2 outline-accent-bright shadow-[6px_6px_0_var(--color-bg-dark)]"
     : selected
-      ? "bg-btn-hover shadow-[inset_4px_0_0_var(--color-accent-bright)]"
+      ? "bg-btn-hover [--row-bg:var(--color-btn-hover)] shadow-[inset_4px_0_0_var(--color-accent-bright)]"
       : "";
+  // A sleeping desk waits to be woken or dismissed, not read
+  const idleButton = (session.state === "review" ||
+    (session.state === "waitingForYou" && !isSleeping(session)) ||
+    canMoveWorkingToIdle(session)) && (
+    <button
+      type="button"
+      aria-label="Move to Idle"
+      onClick={() => onMoveToIdle(key)}
+      className={`shrink-0 hover:bg-btn-hover ${phone ? "h-44 min-w-44 border-2 border-room-review px-8 text-xs" : `h-24 border border-room-review px-6 text-2xs text-text-muted hover:text-text ${quiet}`}`}
+    >
+      Idle
+    </button>
+  );
+  const renameButton = !phone && (
+    <button
+      type="button"
+      aria-label={`Rename ${name}`}
+      onClick={() => onRequestRename(key)}
+      className={`size-24 shrink-0 border border-border text-2xs text-text-muted hover:bg-btn-hover hover:text-text ${quiet}`}
+    >
+      ✎
+    </button>
+  );
+  const link = remoteControl && (
+    <a
+      href={remoteControl}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label={
+        approving ? "Approve in Remote Control" : "Open Remote Control"
+      }
+      className={`flex shrink-0 items-center justify-center border-border ${phone ? "size-44 border-2" : labelled ? "h-30 border-2 px-8 text-xs font-bold" : `size-24 border text-2xs ${quiet}`} ${
+        approving
+          ? "bg-approve text-bg-dark hover:brightness-110"
+          : phone
+            ? "bg-btn-bg hover:bg-btn-hover"
+            : "text-text-muted hover:bg-btn-hover hover:text-text"
+      }`}
+    >
+      {labelled ? "Approve ↗" : "↗"}
+    </a>
+  );
   return (
     <li
       ref={(node) => {
@@ -151,7 +200,7 @@ export function ListRow({
       data-testid="list-row"
       data-key={key}
       aria-current={selected ? "true" : undefined}
-      className={`flex items-stretch gap-8 border-b border-bg-thumb px-8 py-8 ${phone ? "min-h-56" : ""} ${offline ? "opacity-60" : ""} ${rowLook}`}
+      className={`group flex items-stretch gap-8 border-b border-bg-thumb px-8 py-8 ${phone ? "min-h-56" : ""} ${offline ? "opacity-60" : ""} ${rowLook}`}
     >
       {draggable && !why && (
         <span
@@ -246,51 +295,28 @@ export function ListRow({
         </span>
         {why && <MatchWhy match={why} />}
       </button>
-      <QuickWakeButton
-        sessionKey={key}
-        asleep={isSleeping(session)}
-        phone={phone}
-      />
-      {/* A sleeping desk waits to be woken or dismissed, not read */}
-      {(session.state === "review" ||
-        (session.state === "waitingForYou" && !isSleeping(session)) ||
-        canMoveWorkingToIdle(session)) && (
-        <button
-          type="button"
-          aria-label="Move to Idle"
-          onClick={() => onMoveToIdle(key)}
-          className={`shrink-0 self-center border-2 border-room-review px-8 text-xs hover:bg-btn-hover ${phone ? "h-44 min-w-44" : "h-30"}`}
-        >
-          Idle
-        </button>
-      )}
-      {!phone && (
-        <button
-          type="button"
-          aria-label={`Rename ${name}`}
-          onClick={() => onRequestRename(key)}
-          className="size-30 shrink-0 self-center border-2 border-border bg-btn-bg hover:bg-btn-hover"
-        >
-          ✎
-        </button>
-      )}
-      {remoteControl && (
-        <a
-          href={remoteControl}
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label={
-            approving ? "Approve in Remote Control" : "Open Remote Control"
-          }
-          className={`flex shrink-0 items-center justify-center self-center border-2 border-border ${phone ? "size-44" : labelled ? "h-30 px-8 text-xs font-bold" : "size-30"} ${
-            approving
-              ? "bg-approve text-bg-dark hover:brightness-110"
-              : "bg-btn-bg hover:bg-btn-hover"
-          }`}
-        >
-          {labelled ? "Approve ↗" : "↗"}
-        </a>
-      )}
+      <span className="relative flex shrink-0 items-center gap-8 self-center">
+        <QuickWakeButton
+          sessionKey={key}
+          asleep={isSleeping(session)}
+          phone={phone}
+        />
+        {phone ? (
+          <>
+            {idleButton}
+            {link}
+          </>
+        ) : (
+          (idleButton || renameButton || (link && !approving)) && (
+            <span className={`flex items-center gap-8 ${tray}`}>
+              {idleButton}
+              {renameButton}
+              {!approving && link}
+            </span>
+          )
+        )}
+        {!phone && approving && link}
+      </span>
     </li>
   );
 }

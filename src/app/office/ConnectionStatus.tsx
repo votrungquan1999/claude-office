@@ -27,7 +27,7 @@ export function ConnectionStatus({
       : Math.max(0, Math.floor((now - lastUpdatedAt) / 60_000));
   return (
     <div
-      className={`flex flex-col items-end gap-1 text-xs ${inFlow ? "" : `absolute top-2 z-20 ${besideDrawer ? "right-[428px] max-w-[calc(100%-580px)]" : "right-2"}`}`}
+      className={`flex flex-col items-end gap-1 text-xs ${inFlow ? "shrink-0" : `absolute top-2 z-20 ${besideDrawer ? "right-[428px] max-w-[calc(100%-580px)]" : "right-2"}`}`}
     >
       {connectionLost && (
         <p role="alert" className="border-2 border-border bg-bg p-1 font-bold">
@@ -35,7 +35,7 @@ export function ConnectionStatus({
         </p>
       )}
       {minutes !== null && (
-        <p data-testid="last-updated">
+        <p data-testid="last-updated" className="whitespace-nowrap">
           {minutes === 0 ? "Updated just now" : `Updated ${minutes} min ago`}
         </p>
       )}
