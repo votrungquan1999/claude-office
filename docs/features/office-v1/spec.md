@@ -34,7 +34,7 @@ Design background lives in `docs/brainstorm/`. Where it disagrees with this file
 - **Details:** clicking or tapping an employee opens a pixel card: a state band (with how long the session has been in that state, or for a Working desk how long ago it was last active, and the project and tags), the desk name, a terminal-style box for what it is doing or wants to run, the Remote Control button with a ? beside it, the recent steps, and the Mac and folder. The ? opens a fixed help list of commands to type in the conversation, for what Remote Control has no button for: `/mcp reconnect all` and `/mcp reconnect <name>` when MCP servers dropped (the text is selectable; there is no copy button). The card is 360px wide on a desktop and a bottom sheet on a phone, an iPad or a narrow window.
 - **Sleeping:** a conversation that closes for any reason except Dismiss (its window or editor closed, `/exit`, quitting Terminal, a Mac restart) stays at its desk asleep until the owner wakes or dismisses it (see [Sleeping at the desk](#sleeping-at-the-desk)).
 - **Went home:** dismissed sessions, ones `/clear` replaced and ones that never got a prompt leave the office and appear in the list's folded "Went home today" section, in the board's Went home strip and in the phone's Went home lane.
-- **Sign-in:** Google only; one allowed account.
+- **Sign-in:** Google only; the allowed accounts are a comma-separated list, and every listed account has the same full access.
 - **Machines:** each Mac runs a small background agent that reports to the shared database; the hosted app reads it.
 
 ## Behaviors
@@ -42,7 +42,7 @@ Design background lives in `docs/brainstorm/`. Where it disagrees with this file
 ### Sign-in
 
 - A signed-out visitor sees only the sign-in page; every page and office API checks the owner.
-- Any Google account other than the allowed, verified email is refused, both when the user is created and when a session is created.
+- Any Google account whose verified email is not on the allowed list is refused (letter case ignored), both when the user is created and when a session is created.
 - Every page forbids being framed (`X-Frame-Options: DENY`, `frame-ancestors 'none'`).
 
 ### Office and rooms
@@ -476,7 +476,7 @@ Design background lives in `docs/brainstorm/`. Where it disagrees with this file
 ## Deployment
 
 - The web app runs on any Node host (Vercel works) with a MongoDB database and a Google OAuth client; the environment variables and redirect URIs are in `README.md`, and `.env.example` lists them.
-- The allowed Google account is an environment setting of the host.
+- The allowed Google accounts are an environment setting of the host (`ALLOWED_EMAIL`, comma-separated).
 - Running locally needs the redirect `http://localhost:3000/api/auth/callback/google` and `BETTER_AUTH_URL=http://localhost:3000`.
 
 ## Decisions worth knowing

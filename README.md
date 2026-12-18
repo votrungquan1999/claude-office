@@ -85,7 +85,7 @@ Set these environment variables on your host. All are required except `MONGODB_D
 - `BETTER_AUTH_URL`: the public URL of your deployment, for example `https://office.example.com`.
 - `GOOGLE_CLIENT_ID`: from your Google OAuth client.
 - `GOOGLE_CLIENT_SECRET`: from your Google OAuth client.
-- `ALLOWED_EMAIL`: the only Google account allowed in. Any other account is refused.
+- `ALLOWED_EMAIL`: the Google accounts allowed in, comma-separated (for example `me@example.com,friend@example.com`). Any other account is refused.
 - `MONGODB_URI`: your MongoDB connection string.
 - `MONGODB_DB`: the database name. Defaults to `claude-office`.
 

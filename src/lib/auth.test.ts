@@ -110,3 +110,31 @@ describe("who can get into the office", () => {
     expect(await authRowCounts()).toMatchObject({ session: 0 });
   });
 });
+
+describe("who can get into the office when several emails are allowed", () => {
+  useTestMongo();
+
+  useTestAuth("owner@example.com, Friend@Example.com");
+
+  it("lets every listed email in and still refuses anyone else", async () => {
+    // Given better-auth running with two allowed emails
+    const { internalAdapter } = await (await getAuth()).$context;
+
+    // When the second listed person and a stranger sign in
+    const friend = await internalAdapter.createUser(
+      { email: "friend@example.com", emailVerified: true, name: "Friend" },
+      GOOGLE_SIGN_UP,
+    );
+    const friendSession =
+      friend && (await internalAdapter.createSession(friend.id));
+    const stranger = await internalAdapter.createUser(
+      { email: "stranger@example.com", emailVerified: true, name: "Stranger" },
+      GOOGLE_SIGN_UP,
+    );
+
+    // Then the friend gets a session and the stranger gets nothing
+    expect(friend?.email).toBe("friend@example.com");
+    expect(friendSession?.token).toEqual(expect.any(String));
+    expect(stranger).toBeNull();
+  });
+});

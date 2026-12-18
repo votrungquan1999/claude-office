@@ -15,10 +15,7 @@ export async function requireOwner(headers: Headers): Promise<Owner | null> {
   const session = await (await getAuth()).api.getSession({ headers });
   const email = session?.user.email;
   // The email is checked again here so a session that predates a changed ALLOWED_EMAIL gets nothing.
-  if (
-    !email ||
-    email.toLowerCase() !== readAuthEnv().ALLOWED_EMAIL.toLowerCase()
-  ) {
+  if (!email || !readAuthEnv().ALLOWED_EMAIL.includes(email.toLowerCase())) {
     return null;
   }
   return { email };

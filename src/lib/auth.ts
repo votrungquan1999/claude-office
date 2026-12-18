@@ -15,9 +15,8 @@ declare global {
 async function createAuth() {
   const env = readAuthEnv();
   const db = await getDb();
-  const allowedEmail = env.ALLOWED_EMAIL.toLowerCase();
   const isOwner = (email: string | undefined) =>
-    email?.toLowerCase() === allowedEmail;
+    email !== undefined && env.ALLOWED_EMAIL.includes(email.toLowerCase());
   return betterAuth({
     database: mongodbAdapter(db),
     basePath: "/api/auth",

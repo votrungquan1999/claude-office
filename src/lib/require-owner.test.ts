@@ -50,3 +50,20 @@ describe("the owner gate every office page and API relies on", () => {
     expect([signedOut, forged, stranger]).toEqual([null, null, null]);
   });
 });
+
+describe("the owner gate with several allowed emails", () => {
+  useTestMongo();
+
+  useTestAuth("owner@example.com,friend@example.com");
+
+  it("lets the second listed person in, the same as the first", async () => {
+    // Given the second listed person signed in
+    const friendHeaders = await sessionHeadersFor("friend@example.com");
+
+    // When they call a page or API
+    const friend = await requireOwner(friendHeaders ?? new Headers());
+
+    // Then they get through
+    expect(friend).toEqual({ email: "friend@example.com" });
+  });
+});
