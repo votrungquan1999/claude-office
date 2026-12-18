@@ -1,5 +1,6 @@
 import { expect, type Locator, test } from "@playwright/test";
 import {
+  type SeedSession,
   seedFolders,
   seedOnlineMachine,
   seedSessions,
@@ -46,31 +47,36 @@ function lineFit(locator: Locator) {
   });
 }
 
-/** Seeds sixteen desks, each with its own long repo tag. */
-async function seedManyTags() {
+/**
+ * Seeds sixteen desks in the personal company, each with its own long repo tag, plus any other company's desks.
+ * @param others - Desks of other companies, each in a folder of its own.
+ */
+async function seedManyTags(others: SeedSession[] = []) {
   await withE2eDb(async (db) => {
     await seedFolders(db.collection("folders"), [
       { machineId: "air", path: "/Users/q/personal" },
+      ...[...new Set(others.map((desk) => desk.cwd ?? ""))].map((path) => ({
+        machineId: "air",
+        path,
+      })),
     ]);
     await db.collection("machines").deleteMany({});
-    await seedSessions(
-      db.collection("sessions"),
-      Array.from({ length: 16 }, (_, i) => ({
-        sessionId: `s${i}`,
-        machineId: "air",
-        machineName: "Air",
-        cwd: "/Users/q/personal",
-        startCwd: "/Users/q/personal",
-        state: "working",
-        deskName: `Desk ${i}`,
-        tags: [
-          {
-            name: `repository-number-${i}`,
-            key: `${String(i).padStart(2, "0")}aaaaaaaaaa`,
-          },
-        ],
-      })),
-    );
+    const personal: SeedSession[] = Array.from({ length: 16 }, (_, i) => ({
+      sessionId: `s${i}`,
+      machineId: "air",
+      machineName: "Air",
+      cwd: "/Users/q/personal",
+      startCwd: "/Users/q/personal",
+      state: "working",
+      deskName: `Desk ${i}`,
+      tags: [
+        {
+          name: `repository-number-${i}`,
+          key: `${String(i).padStart(2, "0")}aaaaaaaaaa`,
+        },
+      ],
+    }));
+    await seedSessions(db.collection("sessions"), [...personal, ...others]);
   });
   await seedOnlineMachine("air", "Air");
 }
@@ -163,3 +169,76 @@ for (const width of [1200, 1440]) {
     ).toBeLessThanOrEqual(2);
   });
 }
+
+test("switching from a folded chip bar to a company with fewer chips shows that company's chips and keeps the page up", async ({
+  context,
+  page,
+}) => {
+  // Given a company whose sixteen tags fold, and a second company with two tags
+  await seedManyTags(
+    [0, 1].map((i) => ({
+      sessionId: `w${i}`,
+      machineId: "air",
+      machineName: "Air",
+      cwd: "/Users/q/work",
+      startCwd: "/Users/q/work",
+      state: "working",
+      deskName: `Work desk ${i}`,
+      tags: [{ name: `work-repo-${i}`, key: `w${i}bbbbbbbbbb` }],
+    })),
+  );
+  await signInAsOwner(context);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+
+  // When the owner opens the folded company, then switches to the other one
+  await page.goto("/");
+  await page.locator('[data-company-name="personal"]').click();
+  const bar = page.getByTestId("tag-chip-bar");
+  await expect(bar.getByRole("button", { name: /^\+\d+ more$/ })).toBeVisible();
+  await page.locator('[data-company-name="work"]').click();
+
+  // Then the bar shows exactly that company's chips, nothing folded, and the page never failed
+  await expect(bar.getByTestId("tag-chip")).toHaveText([
+    /work-repo-\d/,
+    /work-repo-\d/,
+  ]);
+  await expect(bar.getByRole("button", { name: /more$/ })).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test("when most tags leave while the chip bar is folded, the bar shows the chips that are left and keeps the page up", async ({
+  context,
+  page,
+}) => {
+  // Given a company whose sixteen tags fold
+  await seedManyTags();
+  await signInAsOwner(context);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto("/");
+  const bar = page.getByTestId("tag-chip-bar");
+  await expect(bar.getByRole("button", { name: /^\+\d+ more$/ })).toBeVisible();
+
+  // When fourteen of the desks go home, taking their tags with them
+  await withE2eDb((db) =>
+    db.collection("sessions").updateMany(
+      { sessionId: { $nin: ["s0", "s1"] } },
+      {
+        $set: {
+          state: "wentHome",
+          endedAt: new Date(),
+          changedAt: new Date(),
+        },
+      },
+    ),
+  );
+
+  // Then the bar shows the two tags left, nothing folded, and the page never failed
+  await expect(bar.getByTestId("tag-chip")).toHaveText([
+    /repository-number-\d/,
+    /repository-number-\d/,
+  ]);
+  await expect(bar.getByRole("button", { name: /more$/ })).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
