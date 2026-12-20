@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { hasArrival } from "../list/arrivals";
-import {
-  type BoardFolds,
-  isSectionOpen,
-  readBoardFolds,
-  storeBoardFolds,
-} from "./boardFolds";
+import { type BoardFolds, isSectionOpen } from "./boardFolds";
+
+/** The owner's folds and the company they were made in. */
+interface ViewFolds {
+  viewedKey: string;
+  folds: BoardFolds;
+}
 
 /**
- * Which company sections of the Needs you lane are open, remembered on this device.
+ * Which company sections of the Needs you lane are open. Every company switch starts fresh: the viewed company open, the others folded.
  * @param viewedKey - The company being viewed.
  * @param ownKeys - The keys of the viewed company's desks in the Needs you lane.
  * @param existingKeys - The keys of every desk that needs the owner anywhere, in the lane or not (another company, an offline Mac, asleep).
@@ -21,7 +22,9 @@ export function useBoardFolds(
   existingKeys: ReadonlySet<string>,
   loaded: boolean,
 ) {
-  const [folds, setFolds] = useState<BoardFolds>(readBoardFolds);
+  const [state, setState] = useState<ViewFolds>({ viewedKey, folds: {} });
+  // Folds made while viewing another company do not apply here
+  const folds = state.viewedKey === viewedKey ? state.folds : {};
   const lastExisting = useRef<ReadonlySet<string> | null>(null);
   // The sets change identity on every render, so the effect watches their content
   const signature = [...ownKeys].sort().join("|");
@@ -33,27 +36,31 @@ export function useBoardFolds(
     // The first look records what is there; a desk already waiting elsewhere (offline Mac, the company switched from) is no arrival
     // Only the viewed company's section reopens; other companies' sections never open on their own
     if (hasArrival(lastExisting.current, ownKeys)) {
-      setFolds((current) => {
-        const next = { ...current, [viewedKey]: true };
-        storeBoardFolds(next);
-        return next;
-      });
+      setState((current) => ({
+        viewedKey,
+        folds: {
+          ...(current.viewedKey === viewedKey ? current.folds : {}),
+          [viewedKey]: true,
+        },
+      }));
     }
     lastExisting.current = existingKeys;
   }, [signature, existingSignature, loaded]);
 
   /**
-   * Opens or folds a company's section and remembers it.
+   * Opens or folds a company's section until the owner switches company.
    * @param companyKey - The section's company.
    */
   const toggle = (companyKey: string) =>
-    setFolds((current) => {
-      const next = {
-        ...current,
-        [companyKey]: !isSectionOpen(current, companyKey, viewedKey),
+    setState((current) => {
+      const own = current.viewedKey === viewedKey ? current.folds : {};
+      return {
+        viewedKey,
+        folds: {
+          ...own,
+          [companyKey]: !isSectionOpen(own, companyKey, viewedKey),
+        },
       };
-      storeBoardFolds(next);
-      return next;
     });
 
   return {

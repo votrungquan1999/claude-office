@@ -1,10 +1,7 @@
 // @vitest-environment jsdom
 import { act, renderHook } from "@testing-library/react";
-import { beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { useBoardFolds } from "./useBoardFolds";
-
-// Folds are remembered in localStorage, which jsdom keeps across tests in a file
-beforeEach(() => window.localStorage?.clear());
 
 const keys = (...list: string[]) => new Set(list);
 

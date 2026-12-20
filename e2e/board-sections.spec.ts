@@ -58,7 +58,7 @@ const review = (sessionId: string, cwd: string, deskName: string) => ({
 });
 
 test.describe("the Needs you lane's company sections", () => {
-  test("shows the viewed company open and another company folded to its heading, counts only the viewed company, and remembers a fold after a reload", async ({
+  test("shows the viewed company open and another company folded to its heading, counts only the viewed company, and starts that way again after a reload", async ({
     context,
     page,
   }) => {
@@ -98,14 +98,61 @@ test.describe("the Needs you lane's company sections", () => {
     await expect(own).toHaveAttribute("aria-expanded", "false");
     await expect(needs.getByText("My review")).toHaveCount(0);
 
-    // And both folds hold after a reload
+    // And a reload starts fresh: the viewed company open, the other folded
     await page.reload();
+    await expect(
+      needs.getByRole("button", { name: /^personal 1$/ }),
+    ).toHaveAttribute("aria-expanded", "true");
+    await expect(
+      needs.getByRole("button", { name: /^work 2$/ }),
+    ).toHaveAttribute("aria-expanded", "false");
+  });
+
+  test("every company switch starts fresh: the viewed company open on top and every other company folded, whatever was opened or folded before", async ({
+    context,
+    page,
+  }) => {
+    // Given a Review desk here and two waiting in another company
+    await seed([
+      review("mine", PERSONAL, "My review"),
+      review("t1", WORK, "Their first"),
+      review("t2", WORK, "Their second"),
+    ]);
+    await signInAsOwner(context);
+    await page.goto("/");
+    const needs = page.getByTestId("board-lane-needs-you");
+    const sections = needs.getByRole("button", {
+      name: /^(personal|work) \d+$/,
+    });
+
+    // When the owner, on personal, opens work and folds personal
+    await needs.getByRole("button", { name: /^work 2$/ }).click();
+    await needs.getByRole("button", { name: /^personal 1$/ }).click();
     await expect(
       needs.getByRole("button", { name: /^work 2$/ }),
     ).toHaveAttribute("aria-expanded", "true");
-    await expect(
-      needs.getByRole("button", { name: /^personal 1$/ }),
-    ).toHaveAttribute("aria-expanded", "false");
+
+    // And switches to work
+    await page.locator('[data-company-name="work"]').click();
+
+    // Then work is on top and open, and personal is folded
+    await expect(sections).toHaveText([/work 2$/, /personal 1$/]);
+    await expect(sections.nth(0)).toHaveAttribute("aria-expanded", "true");
+    await expect(sections.nth(1)).toHaveAttribute("aria-expanded", "false");
+    await expect(needs.getByText("Their first")).toBeVisible();
+    await expect(needs.getByText("My review")).toHaveCount(0);
+
+    // When the owner opens personal there, then switches back to personal
+    await sections.nth(1).click();
+    await expect(sections.nth(1)).toHaveAttribute("aria-expanded", "true");
+    await page.locator('[data-company-name="personal"]').click();
+
+    // Then personal is on top and open, and work is folded again
+    await expect(sections).toHaveText([/personal 1$/, /work 2$/]);
+    await expect(sections.nth(0)).toHaveAttribute("aria-expanded", "true");
+    await expect(sections.nth(1)).toHaveAttribute("aria-expanded", "false");
+    await expect(needs.getByText("My review")).toBeVisible();
+    await expect(needs.getByText("Their first")).toHaveCount(0);
   });
 
   test("reopens the viewed company's folded section when a new desk needs the owner, while another company's folded section stays folded", async ({
