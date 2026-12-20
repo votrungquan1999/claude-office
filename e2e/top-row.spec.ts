@@ -1,4 +1,5 @@
 import { expect, type Locator, test } from "@playwright/test";
+import { OFFICE_VIEW_STORAGE } from "./constants";
 import {
   type SeedSession,
   seedFolders,
@@ -92,6 +93,94 @@ async function chipLines(chips: Locator[]): Promise<number> {
   );
   return new Set(tops).size;
 }
+
+/**
+ * Where the open card starts against the chips, and what a press just inside its top-left corner lands on.
+ * @param chips - The chips' box: the board's top row or the floating chip bar.
+ * @returns The gap from the chips' bottom to the card's top, and whether the point near the card's top-left belongs to the card.
+ */
+function cardBelow(chips: Locator) {
+  return chips.evaluate((el) => {
+    const card = document.querySelector('[data-testid="details-panel"]');
+    if (!card) return { gap: null, onCard: false };
+    const box = card.getBoundingClientRect();
+    const hit = document.elementFromPoint(box.left + 20, box.top + 6);
+    return {
+      gap: Math.round(box.top - el.getBoundingClientRect().bottom),
+      onCard: hit !== null && card.contains(hit),
+    };
+  });
+}
+
+test("a desk's card opened on the board starts below the chips, also after the owner shows them all", async ({
+  context,
+  page,
+}) => {
+  // Given the board with sixteen repo tags folded to two lines
+  await seedManyTags();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await signInAsOwner(context);
+  await page.goto("/");
+  const row = page.getByTestId("board-top-row");
+  const more = row.getByRole("button", { name: /^\+\d+ more$/ });
+  await expect(more).toBeVisible();
+
+  // When the owner presses a desk's row
+  await page.getByTestId("board-lane-working").getByText("Desk 0").click();
+  const card = page.getByTestId("details-panel");
+  await expect(card).toContainText("Desk 0");
+
+  // Then the card starts below the top row and draws over everything at its top edge
+  await expect
+    .poll(async () => (await cardBelow(row)).gap)
+    .toBeGreaterThanOrEqual(0);
+  expect((await cardBelow(row)).onCard).toBe(true);
+
+  // When the owner shows every chip, making the row taller
+  const before = await row.boundingBox();
+  await more.click();
+  await expect(row.getByRole("button", { name: "Show less" })).toBeVisible();
+  expect((await row.boundingBox())?.height).toBeGreaterThan(
+    before?.height ?? 0,
+  );
+
+  // Then the card still starts below the row
+  await expect
+    .poll(async () => (await cardBelow(row)).gap)
+    .toBeGreaterThanOrEqual(0);
+  expect((await cardBelow(row)).onCard).toBe(true);
+});
+
+test.describe("the pixel office", () => {
+  test.use({ storageState: OFFICE_VIEW_STORAGE });
+
+  test("a desk's card starts below the floating chip bar when the chips take two lines", async ({
+    context,
+    page,
+  }) => {
+    // Given the pixel office with sixteen repo tags folded to two lines
+    await seedManyTags();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await signInAsOwner(context);
+    await page.goto("/");
+    const bar = page.getByTestId("tag-chip-bar");
+    await expect(
+      bar.getByRole("button", { name: /^\+\d+ more$/ }),
+    ).toBeVisible();
+    expect(await chipLines(await bar.getByRole("button").all())).toBe(2);
+
+    // When the owner opens a desk from the list
+    await page.getByTestId("list-panel").getByText("Desk 0").click();
+    const card = page.getByTestId("details-panel");
+    await expect(card).toContainText("Desk 0");
+
+    // Then the card starts below the chips and draws over everything at its top edge
+    await expect
+      .poll(async () => (await cardBelow(bar)).gap)
+      .toBeGreaterThanOrEqual(0);
+    expect((await cardBelow(bar)).onCard).toBe(true);
+  });
+});
 
 for (const width of [1200, 1440]) {
   test(`at ${width} px many repo tags fold to two lines with a "+N more" chip that shows the rest, and Search, Updated and Hire stay on one line right of the chips`, async ({

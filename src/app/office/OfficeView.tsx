@@ -82,6 +82,7 @@ import { SettingsSheet } from "./settings/SettingsSheet";
 import { useAgentRestarts } from "./settings/useAgentRestarts";
 import { useSettingsPanel } from "./settings/useSettingsPanel";
 import { TagChipBar } from "./TagChipBar";
+import { useCardTop } from "./useCardTop";
 import { useOfficeChanges } from "./useOfficeChanges";
 import { useOrderPhases } from "./useOrderStatus";
 import { postWake, postWakeAll, wakeRefusalText } from "./wake";
@@ -202,6 +203,7 @@ export function OfficeView() {
   const zoomRef = useRef(zoom);
   zoomRef.current = zoom;
   const containerRef = useRef<HTMLDivElement>(null);
+  const { chipRowRef, cardTop } = useCardTop(containerRef);
   // Once the owner zooms by hand, resizing no longer re-fits the office.
   const userZoomed = useRef(false);
   const isMobile = useIsMobile();
@@ -1011,9 +1013,10 @@ export function OfficeView() {
                 onCloseStrip={() => setOpenStrip(null)}
                 topRow={
                   <div
+                    ref={chipRowRef}
                     data-testid="board-top-row"
                     // Grows with the chips, which fold to two lines unless the owner shows them all; Search, the status and Hire keep their own column on the right
-                    className="relative z-[65] flex min-h-[52px] shrink-0 items-start gap-8 border-b-2 border-border px-8 py-6"
+                    className="flex min-h-[52px] shrink-0 items-start gap-8 border-b-2 border-border px-8 py-6"
                   >
                     <TagChipBar
                       view={tagFilterView}
@@ -1075,9 +1078,12 @@ export function OfficeView() {
                 )}
               </>
             )}
-            {/* Above the details card (z-60) so the chips stay pressable while a card is open; the right margin leaves the status line clear. */}
+            {/* Just above the office's labels and speech bubbles (z 41-43) and below the details card (z-60), which starts under the chips; the right margin leaves the status line clear. */}
             {!isPhone && !boardMode && (
-              <div className="pointer-events-none absolute top-2 left-2 z-[65] flex w-[calc(100%-260px)]">
+              <div
+                ref={chipRowRef}
+                className="pointer-events-none absolute top-2 left-2 z-[44] flex w-[calc(100%-260px)]"
+              >
                 <TagChipBar
                   view={tagFilterView}
                   onSelect={selectTag}
@@ -1214,6 +1220,7 @@ export function OfficeView() {
                 selectedKey && void moveToEnd(selectedKey, "bottom")
               }
               sheet={isMobile}
+              top={cardTop}
               onClose={closeCard}
             />
           </div>

@@ -18,6 +18,7 @@ import { RequestPopup } from "./RequestPopup";
 import { type BandKey, bandOf } from "./rowText";
 import { rowTimeOf } from "./rowTime";
 import { StepsList } from "./StepsList";
+import { DEFAULT_CARD_TOP } from "./useCardTop";
 import { useNow } from "./useNow";
 import { WakeControl } from "./WakeControl";
 
@@ -40,6 +41,8 @@ interface DetailsPanelProps {
   offlineMachineIds: ReadonlySet<string>;
   /** Phones get a bottom sheet instead of a side panel. */
   sheet: boolean;
+  /** Where the desktop card starts, in px from the office area's top: just below the chips. */
+  top?: number;
   onClose: () => void;
   /** Known folders of every Mac, to warn when the start folder is untrusted. */
   folders?: FolderDto[];
@@ -226,6 +229,7 @@ function Card({
   serverOffsetMs = 0,
   offlineMachineIds,
   sheet,
+  top = DEFAULT_CARD_TOP,
   onClose,
   folders = [],
   macBlock,
@@ -264,14 +268,17 @@ function Card({
   const box =
     offline || session.notRunning || launching ? null : boxOf(session, nowMs);
   const tags = session.tags ?? [];
-  // The desktop card starts below the repo pill's spot, tags or not, so it never covers the pill or jumps.
+  // The desktop card starts below the chips, however many lines they take, and keeps an 8 px margin at the bottom.
   return (
     <aside
       data-testid="details-panel"
+      style={
+        sheet ? undefined : { top, maxHeight: `calc(100% - ${top + 8}px)` }
+      }
       className={`absolute z-[60] flex flex-col border-2 border-border bg-bg text-sm [@media(max-height:500px)]:overflow-y-auto ${
         sheet
           ? "inset-x-0 bottom-0 max-h-[80%] border-x-0 border-b-0"
-          : "top-[60px] left-2 max-h-[calc(100%-68px)] w-[360px] max-w-[calc(100%-1rem)] shadow-[6px_6px_0_var(--color-bg-dark)]"
+          : "left-2 w-[360px] max-w-[calc(100%-1rem)] shadow-[6px_6px_0_var(--color-bg-dark)]"
       }`}
     >
       <div
