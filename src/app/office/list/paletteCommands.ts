@@ -47,7 +47,7 @@ export interface PaletteCommandHandlers {
   onSelectTag: (selection: TagFilterSelection) => void;
   /** Every company of every Mac, in tab order, with the viewed one. */
   companies: PaletteCompany[];
-  /** The company on screen, which has no command of its own. */
+  /** The company on screen, which no command switches to. */
   viewedCompanyKey: string | null;
   onSelectCompany: (key: string) => void;
   /** The tag filter of every company that is not on screen, in tab order. */

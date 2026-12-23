@@ -28,7 +28,6 @@ import type { FolderDto } from "@/shared/folders";
 import { resolveSelection } from "@/shared/overview";
 import {
   type ChangesResponse,
-  isSleeping,
   type MachineDto,
   type SessionDto,
   sessionKey,
@@ -76,7 +75,7 @@ import {
   settleOverrides,
 } from "./officeStore";
 import { PhoneOffice } from "./PhoneOffice";
-import { QuickWakeProvider, wakeableKeys } from "./QuickWake";
+import { QuickWakeProvider } from "./QuickWake";
 import { RoomSigns } from "./RoomSigns";
 import { settleReviewMoves } from "./reviewSeen";
 import { useDeviceSettings } from "./settings/deviceSettings";
@@ -87,7 +86,11 @@ import { TagChipBar } from "./TagChipBar";
 import { useCardTop } from "./useCardTop";
 import { useOfficeChanges } from "./useOfficeChanges";
 import { useOrderPhases } from "./useOrderStatus";
-import { useWakeAllPopup, wakeAllOffer } from "./useWakeAllPopup";
+import {
+  useWakeAllPopup,
+  wakeAllOffers,
+  wakeableSleepers,
+} from "./useWakeAllPopup";
 import { WakeAllPopup } from "./WakeAllPopup";
 import { postWake, postWakeAll, wakeRefusalText } from "./wake";
 
@@ -926,15 +929,9 @@ export function OfficeView() {
     },
     onWakeAll: wakeAll,
   };
-  // Desks still asleep, on a Mac that takes orders, with no wake on their way
+  /** Which of these desks can still be woken, as they stand in this render. */
   const stillWakeable = (keys: string[]) =>
-    wakeableKeys(
-      keys.filter((key) => {
-        const session = sessions.get(key);
-        return session !== undefined && isSleeping(session);
-      }),
-      quickWake.stateOf,
-    );
+    wakeableSleepers(keys, sessions, quickWake.stateOf);
   const wakePopup = useWakeAllPopup();
   const companies = paletteCompanies(overview.macs);
 
@@ -1259,17 +1256,18 @@ export function OfficeView() {
             companyNameOf={(s) => overview.tree.companyOf(s)?.companyName ?? ""}
             offlineMachineIds={offlineIds}
             commands={buildPaletteCommands({
-              wakeAll:
-                viewedCompany !== undefined
-                  ? wakeAllOffer({
-                      company: viewedCompany,
-                      macs: overview.macs,
-                      tags: tagFilterView,
-                      keys: stillWakeable(board.asleep.map(sessionKey)),
-                      ask: wakePopup.show,
-                    })
-                  : undefined,
-              wakeAllIn: [],
+              ...wakeAllOffers({
+                companies,
+                viewedKey: companyKey,
+                macs: overview.macs,
+                tags: tagFilterView,
+                shownSleepers: board.asleep,
+                sessions,
+                companyKeyOf: (session) =>
+                  overview.tree.companyOf(session)?.companyKey,
+                stateOf: quickWake.stateOf,
+                ask: wakePopup.show,
+              }),
               companies,
               otherCompanyTags: companies
                 .filter((company) => company.key !== companyKey)

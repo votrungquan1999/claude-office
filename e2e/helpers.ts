@@ -350,6 +350,19 @@ export function seedOnlineMachine(
 }
 
 /**
+ * Opens the Cmd+K palette and types a query into it.
+ * @param page - The office page.
+ * @param query - What to type.
+ */
+export async function search(page: Page, query: string): Promise<void> {
+  await page.keyboard.press("Meta+k");
+  await expect(
+    page.getByRole("dialog", { name: "Find an employee" }),
+  ).toBeVisible();
+  await page.getByRole("combobox", { name: "Find an employee" }).fill(query);
+}
+
+/**
  * Whether two on-screen elements share any pixels.
  * @param a - The first element.
  * @param b - The second element.

@@ -4,6 +4,7 @@ import {
   clearCommands,
   readCommands,
   type SeedSession,
+  search,
   seedFolders,
   seedOnlineMachine,
   seedSessions,
@@ -75,15 +76,6 @@ async function seed(rows: SeedSession[]) {
   );
 }
 
-/** Opens the palette and types a query. */
-async function search(page: Page, query: string) {
-  await page.keyboard.press("Meta+k");
-  await expect(
-    page.getByRole("dialog", { name: "Find an employee" }),
-  ).toBeVisible();
-  await page.getByRole("combobox", { name: "Find an employee" }).fill(query);
-}
-
 /** Counts the wake-all requests the page sends, keeping their bodies. */
 function watchWakeAll(page: Page) {
   const bodies: string[] = [];
@@ -130,7 +122,7 @@ test.describe("Wake all from Cmd+K", () => {
     await search(page, "wake");
 
     // Then Wake all is the highlighted row, counting only personal's two sleepers
-    const row = page.getByRole("option", { name: /Wake all/ });
+    const row = page.getByRole("option", { name: /^Wake all \(/ });
     await expect(row).toHaveAttribute("aria-selected", "true");
     await expect(row).toContainText("(2)");
 
@@ -157,7 +149,7 @@ test.describe("Wake all from Cmd+K", () => {
 
     // When the owner clicks the command and, once the pop-up lets presses through, presses Wake with the mouse
     await search(page, "wake all");
-    await page.getByRole("option", { name: /Wake all/ }).click();
+    await page.getByRole("option", { name: /^Wake all \(/ }).click();
     await expect(popup).toBeVisible();
     await page.waitForTimeout(700);
     await popup.getByRole("button", { name: "Wake" }).click();
@@ -182,7 +174,7 @@ test.describe("Wake all from Cmd+K", () => {
 
     // When the owner clicks the command, waits out the pop-up's first moments and presses Enter on Wake
     await search(page, "wake");
-    await page.getByRole("option", { name: /Wake all/ }).click();
+    await page.getByRole("option", { name: /^Wake all \(/ }).click();
     await expect(popup).toBeVisible();
     await page.waitForTimeout(700);
     await page.keyboard.press("Enter");
@@ -196,7 +188,9 @@ test.describe("Wake all from Cmd+K", () => {
     await search(page, "wake");
 
     // Then Wake all is not offered, so a second press cannot resend them
-    await expect(page.getByRole("option", { name: /Wake all/ })).toHaveCount(0);
+    await expect(
+      page.getByRole("option", { name: /^Wake all \(/ }),
+    ).toHaveCount(0);
   });
 
   test("Cancel and the dark area wake nobody, and Cmd+K does nothing over the pop-up", async ({
@@ -251,7 +245,9 @@ test.describe("Wake all from Cmd+K", () => {
     await page.goto("/");
     await expect(page.getByTestId("list-row").first()).toBeVisible();
     await search(page, "wake");
-    await expect(page.getByRole("option", { name: /Wake all/ })).toHaveCount(1);
+    await expect(
+      page.getByRole("option", { name: /^Wake all \(/ }),
+    ).toHaveCount(1);
     await page.keyboard.press("Escape");
 
     // When the Mac's agent turns out older than the one that can wake
@@ -264,7 +260,9 @@ test.describe("Wake all from Cmd+K", () => {
 
     // Then the command is gone
     await search(page, "wake");
-    await expect(page.getByRole("option", { name: /Wake all/ })).toHaveCount(0);
+    await expect(
+      page.getByRole("option", { name: /^Wake all \(/ }),
+    ).toHaveCount(0);
   });
 
   test("a desk that falls asleep after the pop-up opened is not woken", async ({
@@ -387,7 +385,7 @@ test.describe("Wake all from Cmd+K", () => {
     await expect(page.getByTestId("list-row").first()).toBeVisible();
     await search(page, "wake all");
     const row = await page
-      .getByRole("option", { name: /Wake all/ })
+      .getByRole("option", { name: /^Wake all \(/ })
       .boundingBox();
     if (!row) throw new Error("the Wake all row has no box");
     const popup = page.getByRole("dialog", { name: "Wake sleeping desks" });
@@ -446,7 +444,7 @@ test.describe("Wake all from Cmd+K", () => {
     await expect(page.getByTestId("list-row").first()).toBeVisible();
     await search(page, "wake all");
     const row = await page
-      .getByRole("option", { name: /Wake all/ })
+      .getByRole("option", { name: /^Wake all \(/ })
       .boundingBox();
     if (!row) throw new Error("the Wake all row has no box");
     const popup = page.getByRole("dialog", { name: "Wake sleeping desks" });
@@ -725,9 +723,9 @@ test.describe("Wake all from Cmd+K", () => {
     // Then the pop-up closes, and Wake all is offered again for both desks
     await expect(popup).toHaveCount(0);
     await search(page, "wake");
-    await expect(page.getByRole("option", { name: /Wake all/ })).toContainText(
-      "(2)",
-    );
+    await expect(
+      page.getByRole("option", { name: /^Wake all \(/ }),
+    ).toContainText("(2)");
   });
 
   test("under a tag pick the command counts, names and wakes only the desks shown", async ({
@@ -746,7 +744,7 @@ test.describe("Wake all from Cmd+K", () => {
     await signInAsOwner(context);
     await page.goto("/");
     const chips = page.getByTestId("tag-chip-bar");
-    const row = page.getByRole("option", { name: /Wake all/ });
+    const row = page.getByRole("option", { name: /^Wake all \(/ });
     const popup = page.getByRole("dialog", { name: "Wake sleeping desks" });
 
     // When the owner picks No tag and runs the command
@@ -793,9 +791,9 @@ test.describe("Wake all from Cmd+K", () => {
 
       // Then the command is not offered
       await search(page, "wake");
-      await expect(page.getByRole("option", { name: /Wake all/ })).toHaveCount(
-        0,
-      );
+      await expect(
+        page.getByRole("option", { name: /^Wake all \(/ }),
+      ).toHaveCount(0);
       await page.keyboard.press("Escape");
 
       // When two desks fall asleep and the owner folds the list on the right
@@ -807,7 +805,7 @@ test.describe("Wake all from Cmd+K", () => {
       // And wakes them from the palette
       await search(page, "wake all");
       await expect(
-        page.getByRole("option", { name: /Wake all/ }),
+        page.getByRole("option", { name: /^Wake all \(/ }),
       ).toContainText("(2)");
       await page.keyboard.press("Enter");
       const popup = page.getByRole("dialog", { name: "Wake sleeping desks" });

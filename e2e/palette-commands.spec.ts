@@ -2,6 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 import {
   type SeedFolder,
   type SeedSession,
+  search,
   seedFolders,
   seedOnlineMachine,
   seedSessions,
@@ -60,15 +61,6 @@ async function seed(rows: SeedSession[]) {
       })),
     ),
   );
-}
-
-/** Opens the palette and types a query. */
-async function search(page: Page, query: string) {
-  await page.keyboard.press("Meta+k");
-  await expect(
-    page.getByRole("dialog", { name: "Find an employee" }),
-  ).toBeVisible();
-  await page.getByRole("combobox", { name: "Find an employee" }).fill(query);
 }
 
 test.describe("commands in Cmd+K", () => {

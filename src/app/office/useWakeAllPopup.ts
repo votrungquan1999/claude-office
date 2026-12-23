@@ -1,6 +1,15 @@
 import { useRef, useState } from "react";
 import { WAKE_ALL_MAX } from "@/shared/commands";
-import { TagFilterKind, type TagFilterView } from "@/shared/tag-filter";
+import { isSleeping, type SessionDto, sessionKey } from "@/shared/session";
+import {
+  SHOW_ALL,
+  TagFilterKind,
+  type TagFilterView,
+} from "@/shared/tag-filter";
+import { companyRows } from "./list/companyRows";
+import type { PaletteCompany } from "./list/paletteCommands";
+import type { SessionMap } from "./officeStore";
+import { wakeableKeys } from "./QuickWake";
 
 /** What the Wake all pop-up says and the desks it counted when it opened. */
 export interface WakeAllTarget {
@@ -24,6 +33,23 @@ interface WakeAllSource {
   keys: string[];
   /** Opens the pop-up. */
   ask: (target: WakeAllTarget) => void;
+}
+
+/** What every company's Wake all is worked out from. */
+interface WakeAllOffersSource extends Pick<WakeAllSource, "macs" | "ask"> {
+  /** Every company of every Mac, in tab order. */
+  companies: PaletteCompany[];
+  /** The company on screen. */
+  viewedKey: string | null;
+  /** The viewed company's tag filter. */
+  tags: WakeAllSource["tags"];
+  /** The viewed company's sleepers the tag filter shows, in list order. */
+  shownSleepers: SessionDto[];
+  /** Every session of every company. */
+  sessions: SessionMap;
+  companyKeyOf: (session: SessionDto) => string | undefined;
+  /** How each desk's Mac and wake stand. */
+  stateOf: Parameters<typeof wakeableKeys>[1];
 }
 
 /**
@@ -58,6 +84,72 @@ export function wakeAllOffer({
     company: target.company,
     run: () => ask(target),
   };
+}
+
+/**
+ * The desks of a list that can be woken now: still asleep, on a Mac that takes orders, with no wake on their way.
+ * @param keys - The desks' keys.
+ * @param sessions - Every session as it is now.
+ * @param stateOf - How each desk's Mac and wake stand.
+ * @returns The keys that can be woken, in order, with no limit.
+ */
+export function wakeableSleepers(
+  keys: string[],
+  sessions: SessionMap,
+  stateOf: Parameters<typeof wakeableKeys>[1],
+): string[] {
+  const asleep = keys.filter((key) => {
+    const session = sessions.get(key);
+    return session !== undefined && isSleeping(session);
+  });
+  return wakeableKeys(asleep, stateOf);
+}
+
+/**
+ * The Wake all commands the palette offers.
+ * @param source - The companies, the viewed one with its tag filter and shown sleepers, every session, how each desk stands and how to ask.
+ * @returns `wakeAll` for the viewed company's shown sleepers, and `wakeAllIn` for whole companies in tab order; the viewed one is among them only while its tag pick hides sleepers and the whole company's count, at most the request's limit, is higher.
+ */
+export function wakeAllOffers({
+  companies,
+  viewedKey,
+  macs,
+  tags,
+  shownSleepers,
+  sessions,
+  companyKeyOf,
+  stateOf,
+  ask,
+}: WakeAllOffersSource) {
+  /** The keys of the given desks that can be woken now. */
+  const wakeable = (desks: SessionDto[]) =>
+    wakeableSleepers(desks.map(sessionKey), sessions, stateOf);
+  const viewed = companies.find((company) => company.key === viewedKey);
+  const wakeAll =
+    viewed &&
+    wakeAllOffer({
+      company: viewed,
+      macs,
+      tags,
+      keys: wakeable(shownSleepers),
+      ask,
+    });
+  const wakeAllIn = companies.flatMap((company) => {
+    if (company.key === viewedKey && tags.selection.kind === TagFilterKind.All)
+      return [];
+    const offer = wakeAllOffer({
+      company,
+      macs,
+      tags: { selection: SHOW_ALL, labels: new Map() },
+      keys: wakeable(companyRows(sessions.values(), companyKeyOf, company.key)),
+      ask,
+    });
+    if (offer === undefined) return [];
+    if (company.key === viewedKey && offer.count <= (wakeAll?.count ?? 0))
+      return [];
+    return [{ company, count: offer.count, run: offer.run }];
+  });
+  return { wakeAll, wakeAllIn };
 }
 
 /** One opened pop-up; each opening gets its own id. */
