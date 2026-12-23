@@ -7,7 +7,7 @@ import { NEEDS_YOU_STATES } from "@/shared/needs-you";
 import { type SessionDto, sessionKey } from "@/shared/session";
 import { bandOf } from "../rowText";
 import { MatchWhy } from "./MatchWhy";
-import { matchCommands, type PaletteCommand } from "./paletteCommands";
+import { type PaletteCommand, placeCommands } from "./paletteCommands";
 import { usePastDepartures } from "./usePastDepartures";
 
 const GROUPS = [
@@ -32,6 +32,15 @@ function groupOf(
   return asks && !offline ? "Needs you" : "Everyone";
 }
 
+/**
+ * The highlighted row, remembered so rows arriving or leaving do not hand Enter to another one.
+ * A command is kept by its id, a desk by its place among the desks only.
+ */
+type Highlight =
+  | { kind: "top" }
+  | { kind: "command"; id: string }
+  | { kind: "desk"; index: number };
+
 interface SearchPaletteProps {
   /** Every employee of every company, went-home ones of today included. */
   sessions: SessionDto[];
@@ -49,6 +58,18 @@ interface SearchPaletteProps {
 }
 
 /**
+ * Whether two highlights point at the same row.
+ * @param a - One highlight.
+ * @param b - The other.
+ * @returns True when both are the same command or the same place among the desks.
+ */
+function sameHighlight(a: Highlight, b: Highlight): boolean {
+  if (a.kind === "command") return b.kind === "command" && a.id === b.id;
+  if (a.kind === "desk") return b.kind === "desk" && a.index === b.index;
+  return b.kind === "top";
+}
+
+/**
  * The Cmd+K palette: finds an employee in any company and says why it matched, and runs office actions by name.
  * @param props - The employees, the commands and what to do with a pick.
  * @returns The palette.
@@ -63,7 +84,7 @@ export function SearchPalette({
   onClose,
 }: SearchPaletteProps) {
   const [query, setQuery] = useState("");
-  const [active, setActive] = useState(0);
+  const [highlight, setHighlight] = useState<Highlight>({ kind: "top" });
   // The match Cmd+Enter could not open, so its row can say why
   const [noRemoteKey, setNoRemoteKey] = useState<string | null>(null);
   // The effect below must outlive re-renders, which hand it a new onClose each time
@@ -109,12 +130,87 @@ export function SearchPalette({
       [...found, ...foundEarlier].filter((hit) => hit.group === name),
     ),
   })).filter((group) => group.hits.length > 0);
-  // Arrow keys walk the commands, then the groups, top to bottom
-  const foundCommands = matchCommands(query, commands);
+  // Arrow keys walk the commands above, the groups, then the commands below, top to bottom
+  const placed = placeCommands(query, commands);
   const matches = groups.flatMap((group) => group.hits);
-  const rowCount = foundCommands.length + matches.length;
-  const activeCommand = foundCommands[active];
-  const activeHit = matches[active - foundCommands.length];
+  const belowFrom = placed.above.length + matches.length;
+  const rowCount = belowFrom + placed.below.length;
+  /** The screen position of the highlighted row; -1 when none is. */
+  const positionOf = (now: Highlight): number => {
+    if (now.kind === "desk") {
+      return now.index < matches.length ? placed.above.length + now.index : -1;
+    }
+    if (now.kind === "command") {
+      const above = placed.above.findIndex((command) => command.id === now.id);
+      if (above !== -1) return above;
+      const below = placed.below.findIndex((command) => command.id === now.id);
+      return below === -1 ? -1 : belowFrom + below;
+    }
+    return -1;
+  };
+  const active = positionOf(highlight);
+  const activeCommand =
+    placed.above[active] ?? placed.below[active - belowFrom];
+  const activeHit = matches[active - placed.above.length];
+  // Enter does nothing here, so the footer must not promise it; "top" is the empty palette
+  const nothingHighlighted = active === -1 && highlight.kind !== "top";
+  /**
+   * Highlights the row at a screen position.
+   * @param index - The position, counting commands above the desks, the desks, then commands below.
+   */
+  const setActive = (index: number) => {
+    const command = placed.above[index] ?? placed.below[index - belowFrom];
+    const next: Highlight = command
+      ? { kind: "command", id: command.id }
+      : { kind: "desk", index: index - placed.above.length };
+    // Every mouse move lands here; keeping the same object spares a redraw and a full search
+    setHighlight((now) => (sameHighlight(now, next) ? now : next));
+  };
+  // Typing starts on the top row and pins it, or a command arriving above it later would take the Enter
+  if (highlight.kind === "top" && rowCount > 0) setActive(0);
+  /**
+   * One block of command rows.
+   * @param block - The commands to draw.
+   * @param from - The screen position of the block's first row.
+   * @param key - A key that differs between the blocks above and below the desks.
+   * @returns The block under its heading.
+   */
+  const commandBlock = (block: PaletteCommand[], from: number, key: string) =>
+    block.length > 0 && (
+      // biome-ignore lint/a11y/useSemanticElements: a listbox group is not a form fieldset
+      <div key={key} role="group" aria-label="Commands">
+        <h3 className="px-12 pt-8 pb-2 text-xs text-text-muted">Commands</h3>
+        {block.map((command, at) => {
+          const index = from + at;
+          return (
+            // biome-ignore lint/a11y/useKeyWithClickEvents: the combobox input takes the keys
+            <div
+              key={command.id}
+              id={`search-option-${index}`}
+              role="option"
+              tabIndex={-1}
+              aria-selected={index === active}
+              // Cmd or Ctrl means Remote Control, which a command has none of; the search box keeps the focus
+              onMouseDown={(event) => {
+                if (event.metaKey || event.ctrlKey) event.preventDefault();
+              }}
+              onClick={(event) => {
+                if (!(event.metaKey || event.ctrlKey)) runCommand(command);
+              }}
+              onMouseMove={() => setActive(index)}
+              ref={
+                index === active
+                  ? (row) => row?.scrollIntoView?.({ block: "nearest" })
+                  : undefined
+              }
+              className={`flex cursor-pointer items-center gap-8 px-12 py-6 ${index === active ? "bg-btn-hover" : ""}`}
+            >
+              <span className="min-w-0 flex-1 truncate">{command.name}</span>
+            </div>
+          );
+        })}
+      </div>
+    );
   /** Closes the palette, then runs the command. */
   const runCommand = (command: PaletteCommand) => {
     onClose();
@@ -136,13 +232,13 @@ export function SearchPalette({
           aria-expanded="true"
           aria-controls="search-results"
           aria-activedescendant={
-            active < rowCount ? `search-option-${active}` : undefined
+            active >= 0 ? `search-option-${active}` : undefined
           }
           aria-label="Find an employee"
           value={query}
           onChange={(event) => {
             setQuery(event.target.value);
-            setActive(0);
+            setHighlight({ kind: "top" });
           }}
           onKeyDown={(event) => {
             // A Telex or other composition uses these keys to finish a letter; Safari ends it before the key reports 229
@@ -150,9 +246,11 @@ export function SearchPalette({
             if (event.key === "ArrowDown" || event.key === "ArrowUp") {
               event.preventDefault();
               const step = event.key === "ArrowDown" ? 1 : -1;
-              setActive((now) =>
-                Math.min(Math.max(now + step, 0), rowCount - 1),
-              );
+              if (rowCount === 0) return;
+              // With nothing highlighted, Down goes to the first row and Up to the last
+              const from =
+                active === -1 ? (step === 1 ? -1 : rowCount) : active;
+              setActive(Math.min(Math.max(from + step, 0), rowCount - 1));
             } else if (event.key === "Enter" && activeCommand) {
               // Closing hands focus back to a button, and the key's press must not activate it
               event.preventDefault();
@@ -177,36 +275,7 @@ export function SearchPalette({
           aria-label="Matches"
           className="overflow-y-auto"
         >
-          {foundCommands.length > 0 && (
-            // biome-ignore lint/a11y/useSemanticElements: a listbox group is not a form fieldset
-            <div role="group" aria-label="Commands">
-              <h3 className="px-12 pt-8 pb-2 text-xs text-text-muted">
-                Commands
-              </h3>
-              {foundCommands.map((command, index) => (
-                // biome-ignore lint/a11y/useKeyWithClickEvents: the combobox input takes the keys
-                <div
-                  key={command.id}
-                  id={`search-option-${index}`}
-                  role="option"
-                  tabIndex={-1}
-                  aria-selected={index === active}
-                  onClick={() => runCommand(command)}
-                  onMouseMove={() => setActive(index)}
-                  ref={
-                    index === active
-                      ? (row) => row?.scrollIntoView?.({ block: "nearest" })
-                      : undefined
-                  }
-                  className={`flex cursor-pointer items-center gap-8 px-12 py-6 ${index === active ? "bg-btn-hover" : ""}`}
-                >
-                  <span className="min-w-0 flex-1 truncate">
-                    {command.name}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
+          {commandBlock(placed.above, 0, "commands-top")}
           {groups.map((group) => (
             // biome-ignore lint/a11y/useSemanticElements: a listbox group is not a form fieldset
             <div key={group.name} role="group" aria-label={group.name}>
@@ -215,7 +284,7 @@ export function SearchPalette({
               </h3>
               {group.hits.map((hit) => {
                 const { session, match, offline, group: hitGroup } = hit;
-                const index = foundCommands.length + matches.indexOf(hit);
+                const index = placed.above.length + matches.indexOf(hit);
                 const key = sessionKey(session);
                 return (
                   // biome-ignore lint/a11y/useKeyWithClickEvents: the combobox input takes the keys
@@ -257,6 +326,7 @@ export function SearchPalette({
               })}
             </div>
           ))}
+          {commandBlock(placed.below, belowFrom, "commands-bottom")}
         </div>
         {(past.searching || past.failed) && (
           <p role="status" className="px-12 py-6 text-xs text-text-muted">
@@ -270,10 +340,12 @@ export function SearchPalette({
           {activeCommand ? (
             <span>Enter run</span>
           ) : (
-            <>
-              <span>Enter show in the office</span>
-              <span>⌘ Enter open Remote Control</span>
-            </>
+            !nothingHighlighted && (
+              <>
+                <span>Enter show in the office</span>
+                <span>⌘ Enter open Remote Control</span>
+              </>
+            )
           )}
           <span>Search never changes your order</span>
         </p>

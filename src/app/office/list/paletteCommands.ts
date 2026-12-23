@@ -1,4 +1,4 @@
-import { matchEmployee } from "@/shared/employee-search";
+import { matchEmployee, queryWords } from "@/shared/employee-search";
 
 /** One office action the Cmd+K palette can run. */
 export interface PaletteCommand {
@@ -42,20 +42,73 @@ export function buildPaletteCommands(
   ];
 }
 
+/** How well typed text fits a command's name; lower is better. */
+enum NameFit {
+  /** The text is the whole name. */
+  Full = 0,
+  /** The text starts the name. */
+  Starts = 1,
+  /** The text starts a later word of the name. */
+  LaterWord = 2,
+}
+
+/** The commands a query finds, split around the desks. */
+export interface PlacedCommands {
+  /** Names the text is or starts, best first. */
+  above: PaletteCommand[];
+  /** Names the text only starts a later word of. */
+  below: PaletteCommand[];
+}
+
 /**
- * The commands whose name a query matches from the start of a word.
+ * The words of a text with punctuation read as spaces, accents and capitals ignored.
+ * @param text - A typed text or a command name.
+ * @returns Its words.
+ */
+function wordsOf(text: string): string[] {
+  return queryWords(text.replace(/[^\p{L}\p{N}]+/gu, " "));
+}
+
+/**
+ * How well a query fits the start of a command name.
+ * @param typed - The typed words.
+ * @param name - The command's name words.
+ * @returns Full or Starts when the typed words are the name's first words (the last may be a prefix); null otherwise.
+ */
+function fitAtStart(typed: string[], name: string[]): NameFit | null {
+  if (typed.length === 0 || typed.length > name.length) return null;
+  const last = typed.length - 1;
+  const leading = typed.slice(0, last).every((word, at) => word === name[at]);
+  if (!leading || !name[last].startsWith(typed[last])) return null;
+  return typed.length === name.length && typed[last] === name[last]
+    ? NameFit.Full
+    : NameFit.Starts;
+}
+
+/**
+ * Finds the commands a query matches from the start of a word and says where each goes.
  * @param query - What the owner typed.
  * @param commands - Every command on offer.
- * @returns The matching commands in their own order.
+ * @returns The commands above the desks and those below every desk group, each in rank order then list order.
  */
-export function matchCommands(
+export function placeCommands(
   query: string,
   commands: PaletteCommand[],
-): PaletteCommand[] {
-  // Punctuation alone would otherwise match the "(" of a company's Mac name
-  if (!/[\p{L}\p{N}]/u.test(query)) return [];
-  return commands.filter((command) => {
+): PlacedCommands {
+  // Punctuation alone finds no command, even one with a bracket in its name
+  if (!/[\p{L}\p{N}]/u.test(query)) return { above: [], below: [] };
+  const typed = wordsOf(query);
+  const fitted = commands.flatMap((command) => {
+    const fit = fitAtStart(typed, wordsOf(command.name));
+    if (fit !== null) return [{ command, fit }];
     const match = matchEmployee(query, { names: [command.name] });
-    return match !== null && !match.inside;
+    return match && !match.inside ? [{ command, fit: NameFit.LaterWord }] : [];
   });
+  // The sort is stable, so equal fits keep the list order
+  fitted.sort((a, b) => a.fit - b.fit);
+  const commandsOf = (later: boolean) =>
+    fitted
+      .filter((hit) => (hit.fit === NameFit.LaterWord) === later)
+      .map((hit) => hit.command);
+  return { above: commandsOf(false), below: commandsOf(true) };
 }

@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SessionDto } from "@/shared/session";
+import type { PaletteCommand } from "./paletteCommands";
 import { SearchPalette } from "./SearchPalette";
 
 const session = (id: string, extra: Partial<SessionDto> = {}): SessionDto => ({
@@ -107,4 +108,212 @@ describe("the Cmd+K palette", () => {
       );
     },
   );
+
+  describe("which row stays highlighted when the rows change", () => {
+    const command = (name: string, run = vi.fn()): PaletteCommand => ({
+      id: name,
+      name,
+      run,
+    });
+
+    /** Renders the palette and returns a way to hand it other commands. */
+    function openWithCommands(
+      sessions: SessionDto[],
+      commands: PaletteCommand[],
+      onShow = vi.fn(),
+    ) {
+      vi.spyOn(globalThis, "fetch").mockResolvedValue(
+        Response.json({ sessions: [] }),
+      );
+      const element = (next: PaletteCommand[]) => (
+        <SearchPalette
+          sessions={sessions}
+          dayStart="2026-11-14T00:00:00.000Z"
+          companyNameOf={() => "personal"}
+          offlineMachineIds={new Set()}
+          commands={next}
+          onShow={onShow}
+          onClose={() => {}}
+        />
+      );
+      const { rerender } = render(element(commands));
+      return {
+        input: screen.getByRole("combobox", { name: "Find an employee" }),
+        onShow,
+        setCommands: (next: PaletteCommand[]) => rerender(element(next)),
+      };
+    }
+
+    it("keeps the top command highlighted when a higher-ranked command appears", () => {
+      // Given the top row is the command "Beta tools", which the text only starts
+      const tools = vi.fn();
+      const whole = vi.fn();
+      const { input, setCommands } = openWithCommands(
+        [],
+        [command("Beta tools", tools)],
+      );
+      fireEvent.change(input, { target: { value: "beta" } });
+
+      // When the command "Beta", which the text spells in full, appears above it
+      setCommands([command("Beta", whole), command("Beta tools", tools)]);
+      fireEvent.keyDown(input, { key: "Enter", keyCode: 13 });
+
+      // Then Enter still runs "Beta tools"
+      expect(tools).toHaveBeenCalledTimes(1);
+      expect(whole).not.toHaveBeenCalled();
+    });
+
+    it("keeps a highlighted desk when a command appears above it and when it goes again", () => {
+      // Given two matching desks with the second highlighted
+      const { input, onShow, setCommands } = openWithCommands(
+        [
+          session("one", { deskName: "Ledger one" }),
+          session("two", { deskName: "Ledger two" }),
+        ],
+        [],
+      );
+      fireEvent.change(input, { target: { value: "ledger" } });
+      fireEvent.keyDown(input, { key: "ArrowDown" });
+
+      // When a command the text starts appears above the desks
+      setCommands([command("Ledger tools")]);
+      fireEvent.keyDown(input, { key: "Enter", keyCode: 13 });
+
+      // Then Enter still shows the second desk
+      expect(onShow).toHaveBeenLastCalledWith(
+        expect.objectContaining({ sessionId: "two" }),
+      );
+
+      // When the command goes away again
+      setCommands([]);
+      fireEvent.keyDown(input, { key: "Enter", keyCode: 13 });
+
+      // Then Enter still shows the second desk
+      expect(onShow).toHaveBeenCalledTimes(2);
+      expect(onShow).toHaveBeenLastCalledWith(
+        expect.objectContaining({ sessionId: "two" }),
+      );
+    });
+
+    it("keeps the top desk highlighted when a command appears above it before any arrow key", () => {
+      // Given a desk on top, highlighted by typing alone
+      const run = vi.fn();
+      const { input, onShow, setCommands } = openWithCommands(
+        [session("one", { deskName: "Ledger one" })],
+        [],
+      );
+      fireEvent.change(input, { target: { value: "ledger" } });
+
+      // When a command the text starts appears above the desk
+      setCommands([command("Ledger tools", run)]);
+      fireEvent.keyDown(input, { key: "Enter", keyCode: 13 });
+
+      // Then Enter shows the desk and does not run the command
+      expect(onShow).toHaveBeenCalledWith(
+        expect.objectContaining({ sessionId: "one" }),
+      );
+      expect(run).not.toHaveBeenCalled();
+    });
+
+    it("highlights nothing when the highlighted command goes away, and the arrows then start from an end", () => {
+      // Given a command and a desk, with the command highlighted
+      const run = vi.fn();
+      const { input, onShow, setCommands } = openWithCommands(
+        [session("one", { deskName: "Ledger one" })],
+        [command("Ledger tools", run)],
+      );
+      fireEvent.change(input, { target: { value: "ledger" } });
+
+      // When the command goes away
+      setCommands([]);
+      fireEvent.keyDown(input, { key: "Enter", keyCode: 13 });
+
+      // Then Enter does nothing
+      expect(run).not.toHaveBeenCalled();
+      expect(onShow).not.toHaveBeenCalled();
+
+      // And the footer offers no Enter or Cmd+Enter hint
+      expect(screen.getByText("↑ ↓ move")).toBeTruthy();
+      expect(screen.queryAllByText(/Enter/)).toHaveLength(0);
+
+      // When the arrow up is pressed
+      fireEvent.keyDown(input, { key: "ArrowUp" });
+      fireEvent.keyDown(input, { key: "Enter", keyCode: 13 });
+
+      // Then the last row, the desk, is shown
+      expect(onShow).toHaveBeenCalledWith(
+        expect.objectContaining({ sessionId: "one" }),
+      );
+    });
+
+    describe("under the mouse", () => {
+      afterEach(() => {
+        Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+      });
+
+      /** Opens the palette on two commands above two desks, in that order, and records which rows are scrolled into view. */
+      function openRows() {
+        const scrolled: Array<string | null> = [];
+        // jsdom has no scrollIntoView
+        Element.prototype.scrollIntoView = function (this: Element) {
+          scrolled.push(this.textContent);
+        };
+        const { input } = openWithCommands(
+          [
+            session("one", { deskName: "Ledger one" }),
+            session("two", { deskName: "Ledger two" }),
+          ],
+          [command("Ledger tools"), command("Ledger totals")],
+        );
+        fireEvent.change(input, { target: { value: "ledger" } });
+        return { input, scrolled, rows: screen.getAllByRole("option") };
+      }
+
+      /** The place of the highlighted row among all rows. */
+      const highlighted = () =>
+        screen
+          .getAllByRole("option")
+          .findIndex((row) => row.getAttribute("aria-selected") === "true");
+
+      it.each([
+        ["command", 1],
+        ["employee", 3],
+      ])(
+        "does not scroll the highlighted %s row into view again when the mouse moves within it",
+        (_kind, at) => {
+          // Given the mouse highlighted the row, which scrolled it into view
+          const { rows, scrolled } = openRows();
+          fireEvent.mouseMove(rows[at]);
+          expect(highlighted()).toBe(at);
+          expect(scrolled.length).toBeGreaterThan(0);
+          scrolled.length = 0;
+
+          // When the mouse moves again within the same row
+          fireEvent.mouseMove(rows[at]);
+
+          // Then the row stays highlighted and is not scrolled
+          expect(highlighted()).toBe(at);
+          expect(scrolled).toEqual([]);
+        },
+      );
+
+      it("follows the mouse to another row, and the arrows go on from there", () => {
+        const { input, rows } = openRows();
+
+        // Between two commands, on to the desks, and between two desks
+        for (const at of [0, 1, 2, 3]) {
+          fireEvent.mouseMove(rows[at]);
+          expect(highlighted()).toBe(at);
+        }
+
+        // Up from the last desk to the last command, then down again
+        fireEvent.keyDown(input, { key: "ArrowUp" });
+        expect(highlighted()).toBe(2);
+        fireEvent.keyDown(input, { key: "ArrowUp" });
+        expect(highlighted()).toBe(1);
+        fireEvent.keyDown(input, { key: "ArrowDown" });
+        expect(highlighted()).toBe(2);
+      });
+    });
+  });
 });
