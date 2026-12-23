@@ -70,12 +70,14 @@ export interface PaletteCommandHandlers {
   onHire: () => void;
   onOpenCompanies: () => void;
   onOpenSettings: () => void;
+  /** What this device shows now, and how to swap it for the other. */
+  view: { current: "board" | "office"; onSwap: () => void };
 }
 
 /**
  * The commands the palette offers right now.
  * @param handlers - The office's actions and what is open.
- * @returns Wake all (when a desk can be woken), Hire, All companies (unless its panel is open), Settings, one command per company that is not on screen, then the viewed company's tags: each one not picked, No tag and Tag filter off when they would change what is shown.
+ * @returns Wake all (when a desk can be woken), Wake all in each company of `wakeAllIn`, Hire, All companies (unless its panel is open), Settings, the swap between the board and the pixel office, one command per company that is not on screen, the viewed company's tags (each one not picked, No tag and Tag filter off when they would change what is shown), then every other company's tags.
  */
 export function buildPaletteCommands(
   handlers: PaletteCommandHandlers,
@@ -110,6 +112,14 @@ export function buildPaletteCommands(
           },
         ]),
     { id: "settings", name: "Settings", run: handlers.onOpenSettings },
+    handlers.view.current === "board"
+      ? { id: "view", name: "Pixel office on", run: handlers.view.onSwap }
+      : {
+          id: "view",
+          name: "Pixel office off",
+          note: "shows the board",
+          run: handlers.view.onSwap,
+        },
     ...handlers.companies
       .filter((company) => company.key !== handlers.viewedCompanyKey)
       .map((company) => ({

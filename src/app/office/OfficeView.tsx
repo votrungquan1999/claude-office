@@ -78,7 +78,10 @@ import { PhoneOffice } from "./PhoneOffice";
 import { QuickWakeProvider } from "./QuickWake";
 import { RoomSigns } from "./RoomSigns";
 import { settleReviewMoves } from "./reviewSeen";
-import { useDeviceSettings } from "./settings/deviceSettings";
+import {
+  storeDeviceSettings,
+  useDeviceSettings,
+} from "./settings/deviceSettings";
 import { SettingsSheet } from "./settings/SettingsSheet";
 import { useAgentRestarts } from "./settings/useAgentRestarts";
 import { useSettingsPanel } from "./settings/useSettingsPanel";
@@ -1305,6 +1308,16 @@ export function OfficeView() {
               onHire: () => setHireOpen(true),
               onOpenCompanies: openDrawer,
               onOpenSettings: settings.stripProps.onOpenSettings,
+              view: {
+                current: desktopView,
+                // The panel covers the office, so the swap closes it; an open card stays
+                onSwap: () => {
+                  storeDeviceSettings({
+                    desktopView: desktopView === "board" ? "office" : "board",
+                  });
+                  setRightPanel(null);
+                },
+              },
             })}
             onShow={showEmployee}
             onClose={palette.closePalette}
