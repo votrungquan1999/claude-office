@@ -1318,6 +1318,10 @@ export function OfficeView() {
                   setRightPanel(null);
                 },
               },
+              employeeList: {
+                open: listFold.listOpen,
+                onSet: listFold.setListOpen,
+              },
               // An explicit open, not pressStrip, which would close a list that is already open
               onOpenList: (id: StripId) => {
                 closeCard();

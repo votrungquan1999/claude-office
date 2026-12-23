@@ -84,12 +84,14 @@ export interface PaletteCommandHandlers {
   view: { current: "board" | "office"; onSwap: () => void };
   /** Opens a board list; from the pixel office it shows the board with the list open. */
   onOpenList: (id: PaletteList) => void;
+  /** Whether the employee list on the right is open, and how to fold or open it. */
+  employeeList: { open: boolean; onSet: (open: boolean) => void };
 }
 
 /**
  * The commands the palette offers right now.
  * @param handlers - The office's actions and what is open.
- * @returns Wake all (when a desk can be woken), Wake all in each company of `wakeAllIn`, Hire, All companies (unless its panel is open), Settings, the swap between the board and the pixel office, Idle list, Asleep list and Went home list, one command per company that is not on screen, the viewed company's tags (each one not picked, No tag and Tag filter off when they would change what is shown), then every other company's tags.
+ * @returns Wake all (when a desk can be woken), Wake all in each company of `wakeAllIn`, Hire, All companies (unless its panel is open), Settings, the swap between the board and the pixel office, Idle list, Asleep list and Went home list, Fold the list or Open the list, one command per company that is not on screen, the viewed company's tags (each one not picked, No tag and Tag filter off when they would change what is shown), then every other company's tags.
  */
 export function buildPaletteCommands(
   handlers: PaletteCommandHandlers,
@@ -139,6 +141,17 @@ export function buildPaletteCommands(
       ...(handlers.view.current === "office" ? { note: "on the board" } : {}),
       run: () => handlers.onOpenList(id),
     })),
+    handlers.employeeList.open
+      ? {
+          id: "list-fold",
+          name: "Fold the list",
+          run: () => handlers.employeeList.onSet(false),
+        }
+      : {
+          id: "list-open",
+          name: "Open the list",
+          run: () => handlers.employeeList.onSet(true),
+        },
     ...handlers.companies
       .filter((company) => company.key !== handlers.viewedCompanyKey)
       .map((company) => ({
