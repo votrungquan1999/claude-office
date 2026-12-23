@@ -1318,6 +1318,15 @@ export function OfficeView() {
                   setRightPanel(null);
                 },
               },
+              // An explicit open, not pressStrip, which would close a list that is already open
+              onOpenList: (id: StripId) => {
+                closeCard();
+                setRightPanel(null);
+                // From the pixel office this shows the board, which mounts with the list already open
+                if (desktopView !== "board")
+                  storeDeviceSettings({ desktopView: "board" });
+                setOpenStrip(id);
+              },
             })}
             onShow={showEmployee}
             onClose={palette.closePalette}

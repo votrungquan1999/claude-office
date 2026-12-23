@@ -41,6 +41,16 @@ export interface PaletteTags {
   selection: TagFilterSelection;
 }
 
+/** A board list a command can open. */
+export type PaletteList = "idle" | "asleep" | "wentHome";
+
+/** The list commands, in the order they are offered. */
+const LIST_COMMANDS: Array<{ id: PaletteList; name: string }> = [
+  { id: "idle", name: "Idle list" },
+  { id: "asleep", name: "Asleep list" },
+  { id: "wentHome", name: "Went home list" },
+];
+
 /** What the commands need from the office. */
 export interface PaletteCommandHandlers {
   tags: PaletteTags;
@@ -72,12 +82,14 @@ export interface PaletteCommandHandlers {
   onOpenSettings: () => void;
   /** What this device shows now, and how to swap it for the other. */
   view: { current: "board" | "office"; onSwap: () => void };
+  /** Opens a board list; from the pixel office it shows the board with the list open. */
+  onOpenList: (id: PaletteList) => void;
 }
 
 /**
  * The commands the palette offers right now.
  * @param handlers - The office's actions and what is open.
- * @returns Wake all (when a desk can be woken), Wake all in each company of `wakeAllIn`, Hire, All companies (unless its panel is open), Settings, the swap between the board and the pixel office, one command per company that is not on screen, the viewed company's tags (each one not picked, No tag and Tag filter off when they would change what is shown), then every other company's tags.
+ * @returns Wake all (when a desk can be woken), Wake all in each company of `wakeAllIn`, Hire, All companies (unless its panel is open), Settings, the swap between the board and the pixel office, Idle list, Asleep list and Went home list, one command per company that is not on screen, the viewed company's tags (each one not picked, No tag and Tag filter off when they would change what is shown), then every other company's tags.
  */
 export function buildPaletteCommands(
   handlers: PaletteCommandHandlers,
@@ -120,6 +132,13 @@ export function buildPaletteCommands(
           note: "shows the board",
           run: handlers.view.onSwap,
         },
+    ...LIST_COMMANDS.map(({ id, name }) => ({
+      id: `list:${id}`,
+      name,
+      // In the pixel office the list opens on the board
+      ...(handlers.view.current === "office" ? { note: "on the board" } : {}),
+      run: () => handlers.onOpenList(id),
+    })),
     ...handlers.companies
       .filter((company) => company.key !== handlers.viewedCompanyKey)
       .map((company) => ({
