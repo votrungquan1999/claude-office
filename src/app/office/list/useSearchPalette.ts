@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 
-/** The palette's dialog and its input, whose Enter presses begin a held Enter. */
-const PALETTE_SELECTOR = '[aria-label="Find an employee"]';
+/** A row of the palette. */
+const PALETTE_ROW_SELECTOR = '[data-press-guard="palette"] [role="option"]';
+
+/** What must be open for a fresh Enter to begin a hold: the palette, or the Wake all pop-up it opens. */
+const HOLD_SELECTOR = "[data-press-guard]";
 
 /** A second press this soon after a click on a palette row, and this close to it, counts as the same click. */
 const DOUBLE_CLICK_MS = 500;
@@ -37,7 +40,7 @@ export function useSearchPalette(enabled: boolean) {
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [enabled]);
-  // True from the first Enter pressed in the palette until the key is released
+  // True from an Enter pressed while the palette or the Wake all pop-up is open until the key is released, so a hold begun there stays ignored after they close
   const enterHeld = useRef(false);
   useEffect(() => {
     if (!enabled) return;
@@ -45,13 +48,14 @@ export function useSearchPalette(enabled: boolean) {
     const onEnterDown = (event: KeyboardEvent) => {
       if (event.key !== "Enter") return;
       if (!event.repeat) {
-        // A fresh Enter anywhere else ends a hold whose release was missed
-        enterHeld.current =
-          event.target instanceof Element &&
-          event.target.closest(PALETTE_SELECTOR) !== null;
+        // Wherever the focus is: a click on the palette's footer or the pop-up's text leaves it on the page.
+        // With neither open, a fresh Enter ends a hold whose release was missed
+        enterHeld.current = document.querySelector(HOLD_SELECTOR) !== null;
         return;
       }
-      if (!enterHeld.current) return;
+      // While either is open every repeat is ignored, also one whose key went down before they opened
+      if (!enterHeld.current && document.querySelector(HOLD_SELECTOR) === null)
+        return;
       // Without preventDefault the browser still clicks the focused button or types a line
       event.preventDefault();
       event.stopImmediatePropagation();
@@ -94,7 +98,7 @@ export function useSearchPalette(enabled: boolean) {
       if (
         event.type === "click" &&
         event.target instanceof Element &&
-        event.target.closest(`${PALETTE_SELECTOR} [role="option"]`)
+        event.target.closest(PALETTE_ROW_SELECTOR)
       ) {
         rowClick.current = {
           x: event.clientX,

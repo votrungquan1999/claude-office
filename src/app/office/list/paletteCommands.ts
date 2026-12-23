@@ -6,12 +6,18 @@ export interface PaletteCommand {
   id: string;
   /** The name shown and matched. */
   name: string;
+  /** A number shown after the name; never matched. */
+  count?: number;
+  /** A grey word at the right of the row; never matched. */
+  note?: string;
   /** Runs the action; the palette is already closed. */
   run: () => void;
 }
 
 /** What the commands need from the office. */
 export interface PaletteCommandHandlers {
+  /** The viewed company's sleepers Wake all may wake, with its name; absent when there are none. */
+  wakeAll?: { count: number; company: string; run: () => void };
   /** Whether the All companies panel is already open. */
   companiesOpen: boolean;
   onHire: () => void;
@@ -22,12 +28,23 @@ export interface PaletteCommandHandlers {
 /**
  * The commands the palette offers right now.
  * @param handlers - The office's actions and what is open.
- * @returns Hire, All companies (unless its panel is open) and Settings.
+ * @returns Wake all (when a desk can be woken), Hire, All companies (unless its panel is open) and Settings.
  */
 export function buildPaletteCommands(
   handlers: PaletteCommandHandlers,
 ): PaletteCommand[] {
   return [
+    ...(handlers.wakeAll
+      ? [
+          {
+            id: "wake-all",
+            name: "Wake all",
+            count: handlers.wakeAll.count,
+            note: handlers.wakeAll.company,
+            run: handlers.wakeAll.run,
+          },
+        ]
+      : []),
     { id: "hire", name: "Hire", run: handlers.onHire },
     ...(handlers.companiesOpen
       ? []

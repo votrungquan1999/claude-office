@@ -15,7 +15,7 @@ interface QuickWakeActions {
   };
   onWake: (key: string) => void;
   /** Wakes the conversations with one request. */
-  onWakeAll: (keys: string[]) => void;
+  onWakeAll: (keys: string[]) => Promise<void>;
 }
 
 interface QuickWakeButtonProps {
@@ -45,6 +45,22 @@ function wakeUnderWay(state: ReturnType<QuickWakeActions["stateOf"]>): boolean {
   if (!state.wake?.orderId) return false;
   const phase = state.phase?.phase ?? "pending";
   return phase !== "failed" && phase !== "notSent";
+}
+
+/**
+ * The sleepers Wake all may wake: their Mac takes orders and no wake of theirs is on its way. Whether a desk still sleeps is the caller's to check.
+ * @param keys - The sleepers' keys.
+ * @param stateOf - How each one's Mac and wake stand.
+ * @returns The keys that may be woken, in order, with no limit.
+ */
+export function wakeableKeys(
+  keys: string[],
+  stateOf: QuickWakeActions["stateOf"],
+): string[] {
+  return keys.filter((key) => {
+    const state = stateOf(key);
+    return state.block === undefined && !wakeUnderWay(state);
+  });
 }
 
 /** Lets every row and tile below it wake a sleeper with one click. */
@@ -87,17 +103,15 @@ export function WakeAllButton({ sessionKeys, phone }: WakeAllButtonProps) {
   const actions = useContext(QuickWakeContext);
   if (!actions) return null;
   // One request carries at most the route's limit; a later click wakes the rest
-  const wakeable = sessionKeys
-    .filter((key) => {
-      const state = actions.stateOf(key);
-      return state.block === undefined && !wakeUnderWay(state);
-    })
-    .slice(0, WAKE_ALL_MAX);
+  const wakeable = wakeableKeys(sessionKeys, actions.stateOf).slice(
+    0,
+    WAKE_ALL_MAX,
+  );
   if (wakeable.length === 0) return null;
   return (
     <button
       type="button"
-      onClick={() => actions.onWakeAll(wakeable)}
+      onClick={() => void actions.onWakeAll(wakeable)}
       className={`ml-auto shrink-0 border-2 border-bg-dark bg-accent px-8 text-xs font-bold hover:bg-accent-bright ${phone ? "h-44 min-w-44" : "h-30"}`}
     >
       Wake all ({wakeable.length})

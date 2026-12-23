@@ -328,6 +328,40 @@ test.describe("commands in Cmd+K", () => {
     await expect(message).toHaveValue("\n\n");
   });
 
+  test("an Enter held down before ⌘K opened does not run the highlighted command", async ({
+    context,
+    page,
+  }) => {
+    // Given the board with the Search button focused
+    await signInAsOwner(context);
+    await page.goto("/");
+    await expect(page.getByTestId("list-row")).toHaveCount(1);
+    await page
+      .getByRole("button", { name: /⌘K Search/ })
+      .first()
+      .focus();
+
+    // When the owner opens the palette with Enter, keeps it down and types a command's name
+    await page.keyboard.down("Enter");
+    const input = page.getByRole("combobox", { name: "Find an employee" });
+    await expect(input).toBeVisible();
+    await input.fill("settings");
+    await expect(page.getByRole("option", { name: "Settings" })).toBeVisible();
+    // One repeat only: a second would close Settings again and hide the failure
+    await page.keyboard.down("Enter");
+    await page.waitForTimeout(300);
+    await page.keyboard.up("Enter");
+
+    // Then the held key ran nothing
+    await expect(page.getByRole("dialog", { name: "Settings" })).toHaveCount(0);
+
+    // When the owner presses Enter afresh
+    await page.keyboard.press("Enter");
+
+    // Then Settings opens
+    await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
+  });
+
   test("a double-click on Hire leaves the cursor in the message box, so typing and Escape work", async ({
     context,
     page,

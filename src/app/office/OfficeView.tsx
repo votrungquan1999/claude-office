@@ -28,6 +28,7 @@ import type { FolderDto } from "@/shared/folders";
 import { resolveSelection } from "@/shared/overview";
 import {
   type ChangesResponse,
+  isSleeping,
   type MachineDto,
   type SessionDto,
   sessionKey,
@@ -75,7 +76,7 @@ import {
   settleOverrides,
 } from "./officeStore";
 import { PhoneOffice } from "./PhoneOffice";
-import { QuickWakeProvider } from "./QuickWake";
+import { QuickWakeProvider, wakeableKeys } from "./QuickWake";
 import { RoomSigns } from "./RoomSigns";
 import { settleReviewMoves } from "./reviewSeen";
 import { useDeviceSettings } from "./settings/deviceSettings";
@@ -86,6 +87,8 @@ import { TagChipBar } from "./TagChipBar";
 import { useCardTop } from "./useCardTop";
 import { useOfficeChanges } from "./useOfficeChanges";
 import { useOrderPhases } from "./useOrderStatus";
+import { useWakeAllPopup, wakeAllOffer } from "./useWakeAllPopup";
+import { WakeAllPopup } from "./WakeAllPopup";
 import { postWake, postWakeAll, wakeRefusalText } from "./wake";
 
 const COMPANY_STORAGE_KEY = "claude-office.company";
@@ -921,8 +924,18 @@ export function OfficeView() {
       const session = sessions.get(key);
       if (session) void wakeSession(session);
     },
-    onWakeAll: (keys: string[]) => void wakeAll(keys),
+    onWakeAll: wakeAll,
   };
+  // Desks still asleep, on a Mac that takes orders, with no wake on their way
+  const stillWakeable = (keys: string[]) =>
+    wakeableKeys(
+      keys.filter((key) => {
+        const session = sessions.get(key);
+        return session !== undefined && isSleeping(session);
+      }),
+      quickWake.stateOf,
+    );
+  const wakePopup = useWakeAllPopup();
 
   return (
     <QuickWakeProvider value={quickWake}>
@@ -1245,6 +1258,16 @@ export function OfficeView() {
             companyNameOf={(s) => overview.tree.companyOf(s)?.companyName ?? ""}
             offlineMachineIds={offlineIds}
             commands={buildPaletteCommands({
+              wakeAll:
+                viewedCompany !== undefined
+                  ? wakeAllOffer({
+                      company: viewedCompany,
+                      macs: overview.macs,
+                      tags: tagFilterView,
+                      keys: stillWakeable(board.asleep.map(sessionKey)),
+                      ask: wakePopup.show,
+                    })
+                  : undefined,
               companiesOpen: drawerOpen,
               onHire: () => setHireOpen(true),
               onOpenCompanies: openDrawer,
@@ -1252,6 +1275,15 @@ export function OfficeView() {
             })}
             onShow={showEmployee}
             onClose={palette.closePalette}
+          />
+        )}
+        {wakePopup.popup && (
+          <WakeAllPopup
+            key={wakePopup.popup.id}
+            target={wakePopup.popup.target}
+            stillWakeable={stillWakeable}
+            onWakeAll={wakeAll}
+            onClose={() => wakePopup.close(wakePopup.popup?.id ?? -1)}
           />
         )}
       </div>

@@ -205,7 +205,15 @@ export function SearchPalette({
               }
               className={`flex cursor-pointer items-center gap-8 px-12 py-6 ${index === active ? "bg-btn-hover" : ""}`}
             >
-              <span className="min-w-0 flex-1 truncate">{command.name}</span>
+              <span className="min-w-0 flex-1 truncate">
+                {command.name}
+                {command.count !== undefined && ` (${command.count})`}
+              </span>
+              {command.note && (
+                <span className="shrink-0 text-xs text-text-muted">
+                  {command.note}
+                </span>
+              )}
             </div>
           );
         })}
@@ -220,6 +228,7 @@ export function SearchPalette({
     <div className="fixed inset-0 z-[80] flex items-start justify-center bg-black/50 pt-80">
       <section
         role="dialog"
+        data-press-guard="palette"
         aria-modal="true"
         aria-label="Find an employee"
         className="flex max-h-[70%] w-[560px] max-w-[92%] flex-col border-2 border-border bg-bg-dark"
