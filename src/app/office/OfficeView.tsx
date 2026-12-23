@@ -48,6 +48,7 @@ import { postEmployeeName, settleEmployeeNames } from "./employeeName";
 import { HireDialog, type HireMac } from "./HireDialog";
 import { companyRowsOf } from "./list/companyRows";
 import { ListPanel } from "./list/ListPanel";
+import { buildPaletteCommands } from "./list/paletteCommands";
 import { settleRanks } from "./list/pendingRanks";
 import { SearchPalette } from "./list/SearchPalette";
 import { useListModel } from "./list/useListModel";
@@ -1243,6 +1244,12 @@ export function OfficeView() {
             dayStart={dayStartOf(now).toISOString()}
             companyNameOf={(s) => overview.tree.companyOf(s)?.companyName ?? ""}
             offlineMachineIds={offlineIds}
+            commands={buildPaletteCommands({
+              companiesOpen: drawerOpen,
+              onHire: () => setHireOpen(true),
+              onOpenCompanies: openDrawer,
+              onOpenSettings: settings.stripProps.onOpenSettings,
+            })}
             onShow={showEmployee}
             onClose={palette.closePalette}
           />

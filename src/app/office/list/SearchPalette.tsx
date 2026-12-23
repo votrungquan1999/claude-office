@@ -7,6 +7,7 @@ import { NEEDS_YOU_STATES } from "@/shared/needs-you";
 import { type SessionDto, sessionKey } from "@/shared/session";
 import { bandOf } from "../rowText";
 import { MatchWhy } from "./MatchWhy";
+import { matchCommands, type PaletteCommand } from "./paletteCommands";
 import { usePastDepartures } from "./usePastDepartures";
 
 const GROUPS = [
@@ -40,14 +41,16 @@ interface SearchPaletteProps {
   companyNameOf: (session: SessionDto) => string;
   /** The Macs that are offline. */
   offlineMachineIds: ReadonlySet<string>;
+  /** Office actions typed by name; each runs after the palette closes. */
+  commands?: PaletteCommand[];
   /** Shows the employee in the office. */
   onShow: (session: SessionDto) => void;
   onClose: () => void;
 }
 
 /**
- * The Cmd+K palette: finds an employee in any company and says why it matched.
- * @param props - The employees and what to do with a pick.
+ * The Cmd+K palette: finds an employee in any company and says why it matched, and runs office actions by name.
+ * @param props - The employees, the commands and what to do with a pick.
  * @returns The palette.
  */
 export function SearchPalette({
@@ -55,6 +58,7 @@ export function SearchPalette({
   dayStart,
   companyNameOf,
   offlineMachineIds,
+  commands = [],
   onShow,
   onClose,
 }: SearchPaletteProps) {
@@ -105,8 +109,17 @@ export function SearchPalette({
       [...found, ...foundEarlier].filter((hit) => hit.group === name),
     ),
   })).filter((group) => group.hits.length > 0);
-  // Arrow keys walk the groups top to bottom
+  // Arrow keys walk the commands, then the groups, top to bottom
+  const foundCommands = matchCommands(query, commands);
   const matches = groups.flatMap((group) => group.hits);
+  const rowCount = foundCommands.length + matches.length;
+  const activeCommand = foundCommands[active];
+  const activeHit = matches[active - foundCommands.length];
+  /** Closes the palette, then runs the command. */
+  const runCommand = (command: PaletteCommand) => {
+    onClose();
+    command.run();
+  };
   return (
     <div className="fixed inset-0 z-[80] flex items-start justify-center bg-black/50 pt-80">
       <section
@@ -123,7 +136,7 @@ export function SearchPalette({
           aria-expanded="true"
           aria-controls="search-results"
           aria-activedescendant={
-            matches[active] ? `search-option-${active}` : undefined
+            active < rowCount ? `search-option-${active}` : undefined
           }
           aria-label="Find an employee"
           value={query}
@@ -138,12 +151,15 @@ export function SearchPalette({
               event.preventDefault();
               const step = event.key === "ArrowDown" ? 1 : -1;
               setActive((now) =>
-                Math.min(Math.max(now + step, 0), matches.length - 1),
+                Math.min(Math.max(now + step, 0), rowCount - 1),
               );
-            } else if (event.key === "Enter" && matches[active]) {
+            } else if (event.key === "Enter" && activeCommand) {
               // Closing hands focus back to a button, and the key's press must not activate it
               event.preventDefault();
-              const { session } = matches[active];
+              if (!(event.metaKey || event.ctrlKey)) runCommand(activeCommand);
+            } else if (event.key === "Enter" && activeHit) {
+              event.preventDefault();
+              const { session } = activeHit;
               if (!(event.metaKey || event.ctrlKey)) {
                 onShow(session);
                 return;
@@ -161,6 +177,36 @@ export function SearchPalette({
           aria-label="Matches"
           className="overflow-y-auto"
         >
+          {foundCommands.length > 0 && (
+            // biome-ignore lint/a11y/useSemanticElements: a listbox group is not a form fieldset
+            <div role="group" aria-label="Commands">
+              <h3 className="px-12 pt-8 pb-2 text-xs text-text-muted">
+                Commands
+              </h3>
+              {foundCommands.map((command, index) => (
+                // biome-ignore lint/a11y/useKeyWithClickEvents: the combobox input takes the keys
+                <div
+                  key={command.id}
+                  id={`search-option-${index}`}
+                  role="option"
+                  tabIndex={-1}
+                  aria-selected={index === active}
+                  onClick={() => runCommand(command)}
+                  onMouseMove={() => setActive(index)}
+                  ref={
+                    index === active
+                      ? (row) => row?.scrollIntoView?.({ block: "nearest" })
+                      : undefined
+                  }
+                  className={`flex cursor-pointer items-center gap-8 px-12 py-6 ${index === active ? "bg-btn-hover" : ""}`}
+                >
+                  <span className="min-w-0 flex-1 truncate">
+                    {command.name}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
           {groups.map((group) => (
             // biome-ignore lint/a11y/useSemanticElements: a listbox group is not a form fieldset
             <div key={group.name} role="group" aria-label={group.name}>
@@ -169,7 +215,7 @@ export function SearchPalette({
               </h3>
               {group.hits.map((hit) => {
                 const { session, match, offline, group: hitGroup } = hit;
-                const index = matches.indexOf(hit);
+                const index = foundCommands.length + matches.indexOf(hit);
                 const key = sessionKey(session);
                 return (
                   // biome-ignore lint/a11y/useKeyWithClickEvents: the combobox input takes the keys
@@ -221,8 +267,14 @@ export function SearchPalette({
         )}
         <p className="flex flex-wrap gap-x-16 border-t-2 border-border px-12 py-6 text-xs text-text-muted">
           <span>↑ ↓ move</span>
-          <span>Enter show in the office</span>
-          <span>⌘ Enter open Remote Control</span>
+          {activeCommand ? (
+            <span>Enter run</span>
+          ) : (
+            <>
+              <span>Enter show in the office</span>
+              <span>⌘ Enter open Remote Control</span>
+            </>
+          )}
           <span>Search never changes your order</span>
         </p>
       </section>
