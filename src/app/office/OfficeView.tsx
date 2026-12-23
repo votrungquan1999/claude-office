@@ -49,7 +49,7 @@ import { postEmployeeName, settleEmployeeNames } from "./employeeName";
 import { HireDialog, type HireMac } from "./HireDialog";
 import { companyRowsOf } from "./list/companyRows";
 import { ListPanel } from "./list/ListPanel";
-import { buildPaletteCommands } from "./list/paletteCommands";
+import { buildPaletteCommands, paletteCompanies } from "./list/paletteCommands";
 import { settleRanks } from "./list/pendingRanks";
 import { SearchPalette } from "./list/SearchPalette";
 import { useListModel } from "./list/useListModel";
@@ -1268,6 +1268,13 @@ export function OfficeView() {
                       ask: wakePopup.show,
                     })
                   : undefined,
+              companies: paletteCompanies(overview.macs),
+              viewedCompanyKey: companyKey,
+              // The All companies panel covers the office, so the pick closes it; closeDrawer would take the focus
+              onSelectCompany: (key: string) => {
+                selectCompany(key);
+                setRightPanel(null);
+              },
               companiesOpen: drawerOpen,
               onHire: () => setHireOpen(true),
               onOpenCompanies: openDrawer,

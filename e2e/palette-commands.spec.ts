@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import {
+  type SeedFolder,
   type SeedSession,
   seedFolders,
   seedOnlineMachine,
@@ -434,5 +435,218 @@ test.describe("commands in Cmd+K", () => {
 
     // Then the second click works, and the click on the dimmed page closes Settings
     await expect(settings).toHaveCount(0);
+  });
+});
+
+/** Replaces the folders, the online Macs and the employees with a two-Mac office. */
+async function seedTwoMacs(folders: SeedFolder[], rows: SeedSession[]) {
+  await withE2eDb(async (db) => {
+    await seedFolders(db.collection("folders"), folders);
+    await db.collection("machines").deleteMany({});
+    await seedSessions(db.collection("sessions"), rows);
+  });
+  await seedOnlineMachine("air", "Air");
+  await seedOnlineMachine("mini", "Mini");
+}
+
+/** The title of the employee list, which names the company on screen. */
+const listTitle = (page: Page) => page.getByTestId("list-title");
+
+test.describe("company commands in Cmd+K", () => {
+  test("typing a company's name switches to it, the Mac's name tells same-named companies apart, and the viewed company is never listed", async ({
+    context,
+    page,
+  }) => {
+    // Given personal on Air and on Mini, work on Air, with the office on personal (Air)
+    await seedTwoMacs(
+      [
+        { machineId: "air", path: "/Users/q/personal" },
+        { machineId: "air", path: "/Users/q/work" },
+        { machineId: "mini", path: "/Users/q/personal" },
+      ],
+      [
+        {
+          machineId: "air",
+          machineName: "Air",
+          sessionId: "p1",
+          cwd: "/Users/q/personal/app",
+          startCwd: "/Users/q/personal/app",
+          deskName: "Air personal desk",
+        },
+        {
+          machineId: "air",
+          machineName: "Air",
+          sessionId: "w1",
+          cwd: "/Users/q/work/app",
+          startCwd: "/Users/q/work/app",
+          deskName: "Work desk",
+        },
+        {
+          machineId: "mini",
+          machineName: "Mini",
+          sessionId: "m1",
+          cwd: "/Users/q/personal/app",
+          startCwd: "/Users/q/personal/app",
+          deskName: "Mini personal desk",
+        },
+      ],
+    );
+    await signInAsOwner(context);
+    await page.goto("/");
+    await expect(listTitle(page)).toContainText("personal");
+    const options = page.getByRole("option");
+
+    // When the owner types "personal"
+    await search(page, "personal");
+
+    // Then only the other Mac's company is listed, with its Mac's name since the viewed one is also "personal"
+    await expect(
+      page.getByRole("option", { name: /personal \(Mini\)/ }),
+    ).toHaveCount(1);
+    await expect(
+      page.getByRole("option", { name: /personal \(Air\)/ }),
+    ).toHaveCount(0);
+
+    // When the owner types "wo" and presses Enter
+    await page.getByRole("combobox", { name: "Find an employee" }).fill("wo");
+    await page.keyboard.press("Enter");
+
+    // Then work is on screen, and its list shows work's desk
+    await expect(listTitle(page)).toContainText("work");
+    await expect(page.getByTestId("list-row")).toHaveCount(1);
+    await expect(page.getByTestId("list-row")).toContainText("Work desk");
+
+    // When the owner types "personal air"
+    await search(page, "personal air");
+
+    // Then personal (Air) is the only company listed, on top and highlighted, and Mini's is not
+    await expect(options.first()).toContainText("personal (Air)");
+    await expect(options.first()).toHaveAttribute("aria-selected", "true");
+    await expect(
+      page.getByRole("option", { name: /personal \(Mini\)/ }),
+    ).toHaveCount(0);
+
+    // And with only "personal", both are listed under the same names
+    await page
+      .getByRole("combobox", { name: "Find an employee" })
+      .fill("personal");
+    await expect(
+      page.getByRole("option", { name: /personal \(Air\)/ }),
+    ).toHaveCount(1);
+    await expect(
+      page.getByRole("option", { name: /personal \(Mini\)/ }),
+    ).toHaveCount(1);
+
+    // When the owner types only a bracket while "personal (Air)" and "personal (Mini)" are on offer
+    await page.getByRole("combobox", { name: "Find an employee" }).fill("(");
+
+    // Then no company is listed for it
+    await expect(options).toHaveCount(0);
+
+    // When the owner types "personal air" and presses Enter
+    await page
+      .getByRole("combobox", { name: "Find an employee" })
+      .fill("personal air");
+    await page.keyboard.press("Enter");
+
+    // Then personal (Air) is on screen
+    await expect(listTitle(page)).toContainText("personal");
+    await expect(page.getByTestId("list-row")).toContainText(
+      "Air personal desk",
+    );
+
+    // When the owner types "work" again
+    await search(page, "work");
+
+    // Then work reads "work" still: the Mac's name appears only for a name that two Macs share
+    await expect(page.getByRole("option", { name: /^work/ })).toHaveCount(1);
+    await expect(page.getByRole("option", { name: "work (Air)" })).toHaveCount(
+      0,
+    );
+  });
+
+  test("the Other company of each Mac is told apart by its Mac and switches to the right one", async ({
+    context,
+    page,
+  }) => {
+    // Given a switched-off folder on each Mac, so each has an Other company with a desk
+    await seedTwoMacs(
+      [
+        { machineId: "air", path: "/Users/q/personal" },
+        { machineId: "air", path: "/Users/q/off", companyMode: false },
+        { machineId: "mini", path: "/Users/q/off", companyMode: false },
+      ],
+      [
+        {
+          machineId: "air",
+          machineName: "Air",
+          sessionId: "p1",
+          cwd: "/Users/q/personal/app",
+          startCwd: "/Users/q/personal/app",
+          deskName: "Personal desk",
+        },
+        {
+          machineId: "air",
+          machineName: "Air",
+          sessionId: "o1",
+          cwd: "/Users/q/off",
+          startCwd: "/Users/q/off",
+          deskName: "Air spare desk",
+        },
+        {
+          machineId: "mini",
+          machineName: "Mini",
+          sessionId: "o2",
+          cwd: "/Users/q/off",
+          startCwd: "/Users/q/off",
+          deskName: "Mini spare desk",
+        },
+      ],
+    );
+    await signInAsOwner(context);
+    await page.goto("/");
+    await page
+      .getByTestId("company-tab")
+      .filter({ hasText: "personal" })
+      .click();
+    await expect(page.getByTestId("list-row")).toContainText("Personal desk");
+
+    // When the owner types "other"
+    await search(page, "other");
+
+    // Then both are listed with their Macs, Air's first as in the tabs
+    const options = page.getByRole("option");
+    await expect(options).toHaveCount(2);
+    await expect(options.first()).toContainText("Other (Air)");
+    await expect(options.last()).toContainText("Other (Mini)");
+
+    // When the owner clicks the second
+    await options.last().click();
+
+    // Then Mini's Other is on screen
+    await expect(page.getByTestId("list-row")).toHaveCount(1);
+    await expect(page.getByTestId("list-row")).toContainText("Mini spare desk");
+  });
+
+  test("picking a company while the All companies panel is open closes the panel", async ({
+    context,
+    page,
+  }) => {
+    // Given the All companies panel open over personal
+    await signInAsOwner(context);
+    await page.goto("/");
+    await expect(page.getByTestId("list-row")).toHaveCount(1);
+    await search(page, "all comp");
+    await page.keyboard.press("Enter");
+    const panel = page.getByRole("dialog", { name: "All companies" });
+    await expect(panel).toBeVisible();
+
+    // When the owner picks work from the palette
+    await search(page, "work");
+    await page.keyboard.press("Enter");
+
+    // Then the panel closes and work is on screen
+    await expect(panel).toHaveCount(0);
+    await expect(listTitle(page)).toContainText("work");
   });
 });

@@ -6,6 +6,8 @@ export interface PaletteCommand {
   id: string;
   /** The name shown and matched. */
   name: string;
+  /** What matching reads when the shown name carries an addition, such as a Mac's name. */
+  plainName?: string;
   /** A number shown after the name; never matched. */
   count?: number;
   /** A grey word at the right of the row; never matched. */
@@ -14,8 +16,21 @@ export interface PaletteCommand {
   run: () => void;
 }
 
+/** A company as the commands see it. */
+export interface PaletteCompany {
+  key: string;
+  name: string;
+  machineId: string;
+  machineName: string;
+}
+
 /** What the commands need from the office. */
 export interface PaletteCommandHandlers {
+  /** Every company of every Mac, in tab order, with the viewed one. */
+  companies: PaletteCompany[];
+  /** The company on screen, which has no command of its own. */
+  viewedCompanyKey: string | null;
+  onSelectCompany: (key: string) => void;
   /** The viewed company's sleepers Wake all may wake, with its name; absent when there are none. */
   wakeAll?: { count: number; company: string; run: () => void };
   /** Whether the All companies panel is already open. */
@@ -28,7 +43,7 @@ export interface PaletteCommandHandlers {
 /**
  * The commands the palette offers right now.
  * @param handlers - The office's actions and what is open.
- * @returns Wake all (when a desk can be woken), Hire, All companies (unless its panel is open) and Settings.
+ * @returns Wake all (when a desk can be woken), Hire, All companies (unless its panel is open), Settings, then one command per company that is not on screen.
  */
 export function buildPaletteCommands(
   handlers: PaletteCommandHandlers,
@@ -56,7 +71,55 @@ export function buildPaletteCommands(
           },
         ]),
     { id: "settings", name: "Settings", run: handlers.onOpenSettings },
+    ...handlers.companies
+      .filter((company) => company.key !== handlers.viewedCompanyKey)
+      .map((company) => ({
+        id: `company:${company.key}`,
+        name: companyLabel(company, handlers.companies),
+        plainName: company.name,
+        note: "company",
+        run: () => handlers.onSelectCompany(company.key),
+      })),
   ];
+}
+
+/**
+ * A company's name as ⌘K shows it: with its Mac's name when a company of another Mac has the same name, the company on screen counted, so a label never changes when the owner switches.
+ * @param company - The company to label.
+ * @param all - Every company of every Mac.
+ * @returns "personal", or "personal (Air)" when another Mac has a "personal" too.
+ */
+function companyLabel(
+  company: PaletteCompany,
+  all: PaletteCompany[],
+): string {
+  const shared = all.some(
+    (other) =>
+      other.name === company.name && other.machineId !== company.machineId,
+  );
+  return shared ? `${company.name} (${company.machineName})` : company.name;
+}
+
+/**
+ * Every company of every Mac as the commands see it.
+ * @param macs - The Macs with their companies, in tab order.
+ * @returns The companies in that order, each with its Mac's name.
+ */
+export function paletteCompanies(
+  macs: Array<{
+    machineId: string;
+    machineName: string;
+    companies: Array<{ company: { key: string; name: string } }>;
+  }>,
+): PaletteCompany[] {
+  return macs.flatMap(({ machineId, machineName, companies }) =>
+    companies.map(({ company }) => ({
+      key: company.key,
+      name: company.name,
+      machineId,
+      machineName,
+    })),
+  );
 }
 
 /** How well typed text fits a command's name; lower is better. */
@@ -116,9 +179,13 @@ export function placeCommands(
   if (!/[\p{L}\p{N}]/u.test(query)) return { above: [], below: [] };
   const typed = wordsOf(query);
   const fitted = commands.flatMap((command) => {
-    const fit = fitAtStart(typed, wordsOf(command.name));
-    if (fit !== null) return [{ command, fit }];
-    const match = matchEmployee(query, { names: [command.name] });
+    const names = [command.name, command.plainName ?? command.name];
+    const fits = names.flatMap((name) => {
+      const fit = fitAtStart(typed, wordsOf(name));
+      return fit === null ? [] : [fit];
+    });
+    if (fits.length > 0) return [{ command, fit: Math.min(...fits) }];
+    const match = matchEmployee(query, { names });
     return match && !match.inside ? [{ command, fit: NameFit.LaterWord }] : [];
   });
   // The sort is stable, so equal fits keep the list order
