@@ -936,6 +936,7 @@ export function OfficeView() {
       quickWake.stateOf,
     );
   const wakePopup = useWakeAllPopup();
+  const companies = paletteCompanies(overview.macs);
 
   return (
     <QuickWakeProvider value={quickWake}>
@@ -1268,7 +1269,28 @@ export function OfficeView() {
                       ask: wakePopup.show,
                     })
                   : undefined,
-              companies: paletteCompanies(overview.macs),
+              wakeAllIn: [],
+              companies,
+              otherCompanyTags: companies
+                .filter((company) => company.key !== companyKey)
+                .map((company) => ({
+                  company,
+                  tags: tagFilterOf(
+                    sessions,
+                    overview.tree.companyOf,
+                    company.key,
+                    tagPick,
+                  ),
+                })),
+              // Select the company first: it clears the tag pick, and the tag pick then lands on the new company
+              onSelectCompanyTag: (
+                key: string,
+                selection: TagFilterSelection,
+              ) => {
+                selectCompany(key);
+                selectTag(selection);
+                setRightPanel(null);
+              },
               viewedCompanyKey: companyKey,
               // The All companies panel covers the office, so the pick closes it; closeDrawer would take the focus
               onSelectCompany: (key: string) => {

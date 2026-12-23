@@ -797,3 +797,197 @@ test.describe("tag commands in Cmd+K", () => {
     await expect(options.nth(1)).toHaveText("api-toolscompany");
   });
 });
+
+/** One desk in a folder on a Mac. */
+const desk = (
+  machineId: string,
+  folder: string,
+  sessionId: string,
+  deskName: string,
+  extra: Partial<SeedSession> = {},
+): SeedSession => ({
+  machineId,
+  machineName: machineId === "air" ? "Air" : "Mini",
+  sessionId,
+  cwd: `/Users/q/${folder}/app`,
+  startCwd: `/Users/q/${folder}/app`,
+  deskName,
+  ...extra,
+});
+
+test.describe("another company's tags in Cmd+K", () => {
+  test("typing a tag only another company has opens that company with the tag picked, and No tag is offered only for companies that have tags", async ({
+    context,
+    page,
+  }) => {
+    // Given personal (viewed) with a web desk and an untagged desk, ubet with an api desk and an untagged desk, and plain with only untagged desks
+    await seedTwoMacs(
+      [
+        { machineId: "air", path: "/Users/q/personal" },
+        { machineId: "air", path: "/Users/q/ubet" },
+        { machineId: "air", path: "/Users/q/plain" },
+      ],
+      [
+        desk("air", "personal", "p1", "Personal web desk", { tags: [WEB] }),
+        desk("air", "personal", "p2", "Personal untagged desk"),
+        desk("air", "ubet", "u1", "Ubet api desk", { tags: [API] }),
+        desk("air", "ubet", "u2", "Ubet untagged desk"),
+        desk("air", "plain", "n1", "Plain desk"),
+      ],
+    );
+    await signInAsOwner(context);
+    await page.goto("/");
+    await page
+      .getByTestId("company-tab")
+      .filter({ hasText: "personal" })
+      .click();
+    await expect(page.getByTestId("list-row")).toHaveCount(2);
+    const chip = (name: string) =>
+      page
+        .getByTestId("tag-chip-bar")
+        .getByRole("button", { name: new RegExp(`^${name}`) });
+    const options = page.getByRole("option");
+
+    // When the owner types "no tag"
+    await search(page, "no tag");
+
+    // Then the viewed company's No tag and ubet's are offered, but not the one of plain, which has no tags
+    await expect(options.filter({ hasText: /^No tagtag$/ })).toHaveCount(1);
+    await expect(options.filter({ hasText: /^No tag \(ubet\)/ })).toHaveCount(
+      1,
+    );
+    await expect(options.filter({ hasText: /\(plain\)/ })).toHaveCount(0);
+
+    // When the owner types "api" and presses Enter
+    await page.getByRole("combobox", { name: "Find an employee" }).fill("api");
+    await expect(options.first()).toHaveText("api (ubet)tag");
+    await page.keyboard.press("Enter");
+
+    // Then ubet is on screen with the api chip pressed and only its api desk listed
+    await expect(listTitle(page)).toContainText("ubet");
+    await expect(chip("api")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("list-row")).toHaveCount(1);
+    await expect(page.getByTestId("list-row")).toContainText("Ubet api desk");
+
+    // When the owner goes back to personal
+    await page
+      .getByTestId("company-tab")
+      .filter({ hasText: "personal" })
+      .click();
+
+    // Then personal shows everyone, with no filter left over
+    await expect(listTitle(page)).toContainText("personal");
+    await expect(chip("All")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("list-row")).toHaveCount(2);
+
+    // When the owner picks "No tag (ubet)" while the All companies panel is open
+    await search(page, "all comp");
+    await page.keyboard.press("Enter");
+    const panel = page.getByRole("dialog", { name: "All companies" });
+    await expect(panel).toBeVisible();
+    await search(page, "no tag ubet");
+    await page.keyboard.press("Enter");
+
+    // Then the panel closes and ubet shows only its untagged desk, with the No tag chip pressed
+    await expect(panel).toHaveCount(0);
+    await expect(listTitle(page)).toContainText("ubet");
+    await expect(chip("No tag")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("list-row")).toHaveCount(1);
+    await expect(page.getByTestId("list-row")).toContainText(
+      "Ubet untagged desk",
+    );
+  });
+
+  test("two Macs with a company of the same name get the Mac's name in the tag command, and Enter opens the right one", async ({
+    context,
+    page,
+  }) => {
+    // Given personal on Air (viewed) and ubet on Air and on Mini, each with an api desk
+    await seedTwoMacs(
+      [
+        { machineId: "air", path: "/Users/q/personal" },
+        { machineId: "air", path: "/Users/q/ubet" },
+        { machineId: "mini", path: "/Users/q/ubet" },
+      ],
+      [
+        desk("air", "personal", "p1", "Personal desk"),
+        desk("air", "ubet", "a1", "Air ubet desk", { tags: [API] }),
+        desk("mini", "ubet", "m1", "Mini ubet desk", { tags: [API] }),
+      ],
+    );
+    await signInAsOwner(context);
+    await page.goto("/");
+    await page
+      .getByTestId("company-tab")
+      .filter({ hasText: "personal" })
+      .click();
+    await expect(page.getByTestId("list-row")).toHaveCount(1);
+    const options = page.getByRole("option");
+
+    // When the owner types "api"
+    await search(page, "api");
+
+    // Then both tag commands name their Mac, in tab order
+    await expect(options.nth(0)).toHaveText("api (ubet, Air)tag");
+    await expect(options.nth(1)).toHaveText("api (ubet, Mini)tag");
+
+    // When the owner picks the second one
+    await options.nth(1).click();
+
+    // Then the Mini's ubet is on screen with only its api desk
+    await expect(page.getByTestId("list-row")).toHaveCount(1);
+    await expect(page.getByTestId("list-row")).toContainText("Mini ubet desk");
+  });
+  test("the viewed company's tag comes before the same tag of another company, a tag typed in full comes before a viewed tag the text only starts, and Enter picks the viewed one without switching company", async ({
+    context,
+    page,
+  }) => {
+    // Given personal (viewed) with the tags api and apiary, and ubet with the tag api
+    const APIARY = { name: "apiary", key: "dddddddddddd" };
+    await seedTwoMacs(
+      [
+        { machineId: "air", path: "/Users/q/personal" },
+        { machineId: "air", path: "/Users/q/ubet" },
+      ],
+      [
+        desk("air", "personal", "p1", "Personal api desk", { tags: [API] }),
+        desk("air", "personal", "p2", "Personal apiary desk", {
+          tags: [APIARY],
+        }),
+        desk("air", "ubet", "u1", "Ubet api desk", { tags: [API] }),
+      ],
+    );
+    await signInAsOwner(context);
+    await page.goto("/");
+    await page
+      .getByTestId("company-tab")
+      .filter({ hasText: "personal" })
+      .click();
+    await expect(page.getByTestId("list-row")).toHaveCount(2);
+    const options = page.getByRole("option");
+
+    // When the owner types "no tag"
+    await search(page, "no tag");
+
+    // Then nothing is listed, since every desk of both companies has a tag
+    await expect(options).toHaveCount(0);
+
+    // When the owner types "api"
+    await page.getByRole("combobox", { name: "Find an employee" }).fill("api");
+
+    // Then the viewed tag api is first, ubet's api second, and the viewed apiary, which "api" only starts, third
+    await expect(options.nth(0)).toHaveText("apitag");
+    await expect(options.nth(1)).toHaveText("api (ubet)tag");
+    await expect(options.nth(2)).toHaveText("apiarytag");
+
+    // When the owner presses Enter
+    await page.keyboard.press("Enter");
+
+    // Then personal stays on screen with its api desk only
+    await expect(listTitle(page)).toContainText("personal");
+    await expect(page.getByTestId("list-row")).toHaveCount(1);
+    await expect(page.getByTestId("list-row")).toContainText(
+      "Personal api desk",
+    );
+  });
+});

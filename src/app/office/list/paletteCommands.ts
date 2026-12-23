@@ -29,7 +29,7 @@ export interface PaletteCompany {
   machineName: string;
 }
 
-/** The viewed company's tag filter as the commands see it. */
+/** A company's tag filter as the commands see it. */
 export interface PaletteTags {
   /** False when the company has no tags, so there is nothing to pick. */
   show: boolean;
@@ -50,8 +50,21 @@ export interface PaletteCommandHandlers {
   /** The company on screen, which has no command of its own. */
   viewedCompanyKey: string | null;
   onSelectCompany: (key: string) => void;
+  /** The tag filter of every company that is not on screen, in tab order. */
+  otherCompanyTags: Array<{ company: PaletteCompany; tags: PaletteTags }>;
+  /** Opens that company with the tag picked. */
+  onSelectCompanyTag: (
+    companyKey: string,
+    selection: TagFilterSelection,
+  ) => void;
   /** The viewed company's sleepers Wake all may wake, with its name; absent when there are none. */
   wakeAll?: { count: number; company: string; run: () => void };
+  /** Whole companies Wake all may wake, in tab order: each other company with sleepers, and the viewed one while a tag filter hides some. */
+  wakeAllIn: Array<{
+    company: PaletteCompany;
+    count: number;
+    run: () => void;
+  }>;
   /** Whether the All companies panel is already open. */
   companiesOpen: boolean;
   onHire: () => void;
@@ -79,6 +92,13 @@ export function buildPaletteCommands(
           },
         ]
       : []),
+    ...handlers.wakeAllIn.map(({ company, count, run }) => ({
+      id: `wake-all-in:${company.key}`,
+      name: `Wake all in ${companyLabel(company, handlers.companies)}`,
+      plainName: `Wake all in ${company.name}`,
+      count,
+      run,
+    })),
     { id: "hire", name: "Hire", run: handlers.onHire },
     ...(handlers.companiesOpen
       ? []
@@ -100,6 +120,47 @@ export function buildPaletteCommands(
         run: () => handlers.onSelectCompany(company.key),
       })),
     ...tagCommands(handlers),
+    ...handlers.otherCompanyTags.flatMap(({ company, tags }) =>
+      otherCompanyTagCommands(handlers, company, tags),
+    ),
+  ];
+}
+
+/**
+ * The tag commands of a company that is not on screen: each opens it with the tag picked.
+ * @param handlers - The office's actions and every company.
+ * @param company - The company the tags belong to.
+ * @param tags - Its tag filter, with nothing picked.
+ * @returns A command per tag, and No tag when some of its employees have none; none for a company without tags.
+ */
+function otherCompanyTagCommands(
+  handlers: PaletteCommandHandlers,
+  company: PaletteCompany,
+  tags: PaletteTags,
+): PaletteCommand[] {
+  if (!tags.show) return [];
+  const of = ` (${companyLabelInside(company, handlers.companies)})`;
+  const pick = (selection: TagFilterSelection) => () =>
+    handlers.onSelectCompanyTag(company.key, selection);
+  return [
+    ...tags.chips.map((chip) => ({
+      id: `company-tag:${company.key}:${chip.key}`,
+      name: `${chip.label}${of}`,
+      plainName: chip.name,
+      note: "tag",
+      run: pick({ kind: TagFilterKind.Tag, key: chip.key }),
+    })),
+    ...(tags.noTagCount > 0
+      ? [
+          {
+            id: `company-tag-none:${company.key}`,
+            name: `No tag${of}`,
+            plainName: "No tag",
+            note: "tag",
+            run: pick({ kind: TagFilterKind.NoTag }),
+          },
+        ]
+      : []),
   ];
 }
 
@@ -155,15 +216,33 @@ function tagCommands(handlers: PaletteCommandHandlers): PaletteCommand[] {
  * @param all - Every company of every Mac.
  * @returns "personal", or "personal (Air)" when another Mac has a "personal" too.
  */
-function companyLabel(
+function companyLabel(company: PaletteCompany, all: PaletteCompany[]): string {
+  return isShared(company, all)
+    ? `${company.name} (${company.machineName})`
+    : company.name;
+}
+
+/**
+ * A company's name for inside a bracket: the Mac's name follows after a comma when another Mac has a company of the same name.
+ * @param company - The company to label.
+ * @param all - Every company of every Mac.
+ * @returns "ubet", or "ubet, Air".
+ */
+function companyLabelInside(
   company: PaletteCompany,
   all: PaletteCompany[],
 ): string {
-  const shared = all.some(
+  return isShared(company, all)
+    ? `${company.name}, ${company.machineName}`
+    : company.name;
+}
+
+/** Whether a company of another Mac has the same name. */
+function isShared(company: PaletteCompany, all: PaletteCompany[]): boolean {
+  return all.some(
     (other) =>
       other.name === company.name && other.machineId !== company.machineId,
   );
-  return shared ? `${company.name} (${company.machineName})` : company.name;
 }
 
 /**
