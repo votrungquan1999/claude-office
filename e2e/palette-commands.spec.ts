@@ -650,3 +650,150 @@ test.describe("company commands in Cmd+K", () => {
     await expect(listTitle(page)).toContainText("work");
   });
 });
+
+const API = { name: "api", key: "aaaaaaaaaaaa" };
+const WEB = { name: "web", key: "bbbbbbbbbbbb" };
+
+test.describe("tag commands in Cmd+K", () => {
+  test("typing a tag's name picks it, the picked tag is not offered, and No tag and Tag filter off appear only when they change what is shown", async ({
+    context,
+    page,
+  }) => {
+    // Given personal with an api desk, a web desk and an untagged desk
+    await seed([
+      { sessionId: "a", deskName: "Api desk", tags: [API] },
+      { sessionId: "w", deskName: "Web desk", tags: [WEB] },
+      { sessionId: "u", deskName: "Untagged desk" },
+    ]);
+    await signInAsOwner(context);
+    await page.goto("/");
+    await expect(page.getByTestId("list-row")).toHaveCount(3);
+    const chip = (name: string) =>
+      page
+        .getByTestId("tag-chip-bar")
+        .getByRole("button", { name: new RegExp(`^${name}`) });
+    const options = page.getByRole("option");
+
+    // When the owner types "tag" before any pick
+    await search(page, "tag");
+
+    // Then No tag is offered but Tag filter off is not, since everyone is shown
+    await expect(page.getByRole("option", { name: /^No tag/ })).toHaveCount(1);
+    await expect(
+      page.getByRole("option", { name: /Tag filter off/ }),
+    ).toHaveCount(0);
+
+    // When the owner types "api" and presses Enter
+    await page.getByRole("combobox", { name: "Find an employee" }).fill("api");
+    await expect(options.first()).toHaveText("apitag");
+    await page.keyboard.press("Enter");
+
+    // Then the api chip is pressed and only the api desk is listed
+    await expect(chip("api")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("list-row")).toHaveCount(1);
+    await expect(page.getByTestId("list-row")).toContainText("Api desk");
+
+    // When the owner types "api" again
+    await search(page, "api");
+
+    // Then the picked tag is not offered as a command; the api desk is the only row
+    await expect(options).toHaveCount(1);
+    await expect(options.first()).toContainText("Api desk");
+
+    // When the owner types "tag filter" and presses Enter
+    await page
+      .getByRole("combobox", { name: "Find an employee" })
+      .fill("tag filter");
+    await page.keyboard.press("Enter");
+
+    // Then everyone is back
+    await expect(chip("All")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("list-row")).toHaveCount(3);
+
+    // When the owner picks No tag
+    await search(page, "no tag");
+    await page.keyboard.press("Enter");
+
+    // Then only the untagged desk is listed
+    await expect(chip("No tag")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("list-row")).toHaveCount(1);
+    await expect(page.getByTestId("list-row")).toContainText("Untagged desk");
+
+    // And No tag is not offered while it is the pick, but Tag filter off is
+    await search(page, "no tag");
+    await expect(options).toHaveCount(0);
+    await page.getByRole("combobox", { name: "Find an employee" }).fill("tag");
+    await expect(
+      page.getByRole("option", { name: /Tag filter off/ }),
+    ).toHaveCount(1);
+    await expect(page.getByRole("option", { name: /^No tag/ })).toHaveCount(0);
+  });
+
+  test("a company, a tag and a desk called hire list the Hire action, the company, the tag, then the desk; a tag typed in full comes before a company it only starts", async ({
+    context,
+    page,
+  }) => {
+    // Given personal with a desk and a tag called hire and a tag called api, and the companies hire and api-tools
+    await seedTwoMacs(
+      [
+        { machineId: "air", path: "/Users/q/personal" },
+        { machineId: "air", path: "/Users/q/hire" },
+        { machineId: "air", path: "/Users/q/api-tools" },
+      ],
+      [
+        {
+          machineId: "air",
+          machineName: "Air",
+          sessionId: "d1",
+          cwd: "/Users/q/personal/app",
+          startCwd: "/Users/q/personal/app",
+          deskName: "Hire the intern",
+          tags: [{ name: "hire", key: "cccccccccccc" }, API],
+        },
+        {
+          machineId: "air",
+          machineName: "Air",
+          sessionId: "h1",
+          cwd: "/Users/q/hire",
+          startCwd: "/Users/q/hire",
+          deskName: "Other hire desk",
+        },
+        {
+          machineId: "air",
+          machineName: "Air",
+          sessionId: "t1",
+          cwd: "/Users/q/api-tools",
+          startCwd: "/Users/q/api-tools",
+          deskName: "Tools desk",
+        },
+      ],
+    );
+    await signInAsOwner(context);
+    await page.goto("/");
+    await page
+      .getByTestId("company-tab")
+      .filter({ hasText: "personal" })
+      .click();
+    await expect(page.getByTestId("list-row")).toContainText("Hire the intern");
+    const options = page.getByRole("option");
+
+    // When the owner types "hire"
+    await search(page, "hire");
+
+    // Then the action comes first, then the company, then the tag, then the desks that match
+    await expect(options.nth(0)).toHaveText("Hire");
+    await expect(options.nth(1)).toHaveText("hirecompany");
+    await expect(options.nth(2)).toHaveText("hiretag");
+    await expect(options).toHaveCount(5);
+    await expect(options.nth(3)).toContainText(/hire/i);
+    await expect(options.nth(4)).toContainText(/hire/i);
+    await expect(options.filter({ hasText: "Hire the intern" })).toHaveCount(1);
+
+    // When the owner types "api"
+    await search(page, "api");
+
+    // Then the tag api, typed in full, is above the company api-tools, which it only starts
+    await expect(options.nth(0)).toHaveText("apitag");
+    await expect(options.nth(1)).toHaveText("api-toolscompany");
+  });
+});

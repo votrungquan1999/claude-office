@@ -1275,6 +1275,12 @@ export function OfficeView() {
                 selectCompany(key);
                 setRightPanel(null);
               },
+              tags: tagFilterView,
+              // Like a company pick, a tag pick closes the panel that covers the office
+              onSelectTag: (selection: TagFilterSelection) => {
+                selectTag(selection);
+                setRightPanel(null);
+              },
               companiesOpen: drawerOpen,
               onHire: () => setHireOpen(true),
               onOpenCompanies: openDrawer,

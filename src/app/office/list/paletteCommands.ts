@@ -1,4 +1,9 @@
 import { matchEmployee, queryWords } from "@/shared/employee-search";
+import {
+  SHOW_ALL,
+  TagFilterKind,
+  type TagFilterSelection,
+} from "@/shared/tag-filter";
 
 /** One office action the Cmd+K palette can run. */
 export interface PaletteCommand {
@@ -24,8 +29,22 @@ export interface PaletteCompany {
   machineName: string;
 }
 
+/** The viewed company's tag filter as the commands see it. */
+export interface PaletteTags {
+  /** False when the company has no tags, so there is nothing to pick. */
+  show: boolean;
+  /** One per tag, with how its chip reads and its plain name. */
+  chips: Array<{ key: string; name: string; label: string }>;
+  /** Employees with no tag. */
+  noTagCount: number;
+  /** The pick in force. */
+  selection: TagFilterSelection;
+}
+
 /** What the commands need from the office. */
 export interface PaletteCommandHandlers {
+  tags: PaletteTags;
+  onSelectTag: (selection: TagFilterSelection) => void;
   /** Every company of every Mac, in tab order, with the viewed one. */
   companies: PaletteCompany[];
   /** The company on screen, which has no command of its own. */
@@ -43,7 +62,7 @@ export interface PaletteCommandHandlers {
 /**
  * The commands the palette offers right now.
  * @param handlers - The office's actions and what is open.
- * @returns Wake all (when a desk can be woken), Hire, All companies (unless its panel is open), Settings, then one command per company that is not on screen.
+ * @returns Wake all (when a desk can be woken), Hire, All companies (unless its panel is open), Settings, one command per company that is not on screen, then the viewed company's tags: each one not picked, No tag and Tag filter off when they would change what is shown.
  */
 export function buildPaletteCommands(
   handlers: PaletteCommandHandlers,
@@ -80,6 +99,53 @@ export function buildPaletteCommands(
         note: "company",
         run: () => handlers.onSelectCompany(company.key),
       })),
+    ...tagCommands(handlers),
+  ];
+}
+
+/**
+ * The tag commands of the viewed company; none for a company without tags.
+ * @param handlers - The tag filter and what to do with a pick.
+ * @returns A command per tag not picked, No tag and Tag filter off when each would change what is shown.
+ */
+function tagCommands(handlers: PaletteCommandHandlers): PaletteCommand[] {
+  const { tags, onSelectTag } = handlers;
+  if (!tags.show) return [];
+  const { selection } = tags;
+  const pick = (next: TagFilterSelection) => () => onSelectTag(next);
+  return [
+    ...tags.chips
+      .filter(
+        (chip) =>
+          !(selection.kind === TagFilterKind.Tag && selection.key === chip.key),
+      )
+      .map((chip) => ({
+        id: `tag:${chip.key}`,
+        name: chip.label,
+        plainName: chip.name,
+        note: "tag",
+        run: pick({ kind: TagFilterKind.Tag, key: chip.key }),
+      })),
+    ...(tags.noTagCount > 0 && selection.kind !== TagFilterKind.NoTag
+      ? [
+          {
+            id: "tag-none",
+            name: "No tag",
+            note: "tag",
+            run: pick({ kind: TagFilterKind.NoTag }),
+          },
+        ]
+      : []),
+    ...(selection.kind === TagFilterKind.All
+      ? []
+      : [
+          {
+            id: "tag-off",
+            name: "Tag filter off",
+            note: "tag",
+            run: pick(SHOW_ALL),
+          },
+        ]),
   ];
 }
 
