@@ -250,4 +250,155 @@ test.describe("commands in Cmd+K", () => {
       page.getByRole("dialog", { name: "All companies" }),
     ).toBeVisible();
   });
+
+  test("a held Enter does nothing in Settings or in the Hire form that a command opened", async ({
+    context,
+    page,
+  }) => {
+    // Given the board
+    await signInAsOwner(context);
+    await page.goto("/");
+    await expect(page.getByTestId("list-row")).toHaveCount(1);
+
+    // When the owner runs Settings with Enter and keeps the key down
+    await search(page, "settings");
+    await page.keyboard.down("Enter");
+    const settings = page.getByRole("dialog", { name: "Settings" });
+    await expect(settings).toBeVisible();
+    // One repeat only: the first would close Settings and focus its button, and a second would open it again
+    await page.keyboard.down("Enter");
+    await page.waitForTimeout(300);
+    await page.keyboard.up("Enter");
+
+    // Then Settings is still open
+    await expect(settings).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(settings).toHaveCount(0);
+
+    // When the owner runs Hire with Enter and keeps the key down
+    await search(page, "hire");
+    await page.keyboard.down("Enter");
+    const message = page.getByTestId("hire-message");
+    await expect(message).toBeVisible();
+    await page.keyboard.down("Enter");
+    await page.keyboard.down("Enter");
+    await page.waitForTimeout(300);
+    await page.keyboard.up("Enter");
+
+    // Then the message box got no new line
+    await expect(message).toHaveValue("");
+  });
+
+  test("a held Enter on a desk does not press the button that regains focus, and an Enter first pressed in the Hire form still repeats there", async ({
+    context,
+    page,
+  }) => {
+    // Given the board with the Search button focused
+    await signInAsOwner(context);
+    await page.goto("/");
+    await expect(page.getByTestId("list-row")).toHaveCount(1);
+    await page
+      .getByRole("button", { name: /⌘K Search/ })
+      .first()
+      .focus();
+    const palette = page.getByRole("dialog", { name: "Find an employee" });
+
+    // When the owner opens the desk with Enter and keeps the key down
+    await search(page, "ledger");
+    await page.keyboard.down("Enter");
+    await expect(palette).toHaveCount(0);
+    await page.keyboard.down("Enter");
+    await page.keyboard.down("Enter");
+    await page.waitForTimeout(300);
+    await page.keyboard.up("Enter");
+
+    // Then the Search button was not pressed, so the palette did not open again
+    await expect(palette).toHaveCount(0);
+
+    // When the owner opens Hire, releases Enter, and holds Enter in the message box
+    await search(page, "hire");
+    await page.keyboard.press("Enter");
+    const message = page.getByTestId("hire-message");
+    await message.click();
+    await page.keyboard.down("Enter");
+    await page.keyboard.down("Enter");
+    await page.keyboard.up("Enter");
+
+    // Then both presses typed a new line
+    await expect(message).toHaveValue("\n\n");
+  });
+
+  test("a double-click on Hire leaves the cursor in the message box, so typing and Escape work", async ({
+    context,
+    page,
+  }) => {
+    // Given the board
+    await signInAsOwner(context);
+    await page.goto("/");
+    await expect(page.getByTestId("list-row")).toHaveCount(1);
+
+    // When the owner double-clicks Hire and types
+    await search(page, "hire");
+    await page.getByRole("option", { name: "Hire" }).dblclick();
+    const message = page.getByTestId("hire-message");
+    await expect(message).toBeVisible();
+    await page.keyboard.type("hello");
+
+    // Then the text lands in the message box
+    await expect(message).toHaveValue("hello");
+
+    // When the owner presses Escape
+    await page.keyboard.press("Escape");
+
+    // Then the form closes
+    await expect(message).toHaveCount(0);
+  });
+
+  test("a double-click on a command counts as one click, while a quick click elsewhere or the same place later still works", async ({
+    context,
+    page,
+  }) => {
+    // Given the board
+    await signInAsOwner(context);
+    await page.goto("/");
+    await expect(page.getByTestId("list-row")).toHaveCount(1);
+    const settings = page.getByRole("dialog", { name: "Settings" });
+
+    // When the owner double-clicks Settings
+    await search(page, "settings");
+    await page.getByRole("option", { name: "Settings" }).dblclick();
+
+    // Then Settings opens and the second click does not close it
+    await expect(settings).toBeVisible();
+    await page.waitForTimeout(300);
+    await expect(settings).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(settings).toHaveCount(0);
+
+    // When, after the window of the double-click has passed, the owner clicks Settings and, at once, a different place
+    await page.waitForTimeout(600);
+    await search(page, "settings");
+    await page.getByRole("option", { name: "Settings" }).click();
+    await expect(settings).toBeVisible();
+    await settings.getByRole("button", { name: "Close" }).click();
+
+    // Then the second click works
+    await expect(settings).toHaveCount(0);
+
+    // When the owner clicks Settings and clicks the same place after 600 ms
+    await page.waitForTimeout(600);
+    await search(page, "settings");
+    const row = await page
+      .getByRole("option", { name: "Settings" })
+      .boundingBox();
+    if (!row) throw new Error("the Settings row has no box");
+    const point = { x: row.x + row.width / 2, y: row.y + row.height / 2 };
+    await page.mouse.click(point.x, point.y);
+    await expect(settings).toBeVisible();
+    await page.waitForTimeout(600);
+    await page.mouse.click(point.x, point.y);
+
+    // Then the second click works, and the click on the dimmed page closes Settings
+    await expect(settings).toHaveCount(0);
+  });
 });
