@@ -631,6 +631,7 @@ describe("a question the owner settles at the employee", () => {
       ["leave", ["leave", "2", "--level", "medium", "--guess", "no"]],
       ["rights", ["rights"]],
       ["status", ["status"]],
+      ["log", ["log"]],
     ])(
       "says so before the reply of the leader's next command, here %s",
       async (_name, command) => {

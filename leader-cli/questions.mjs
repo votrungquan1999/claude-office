@@ -469,9 +469,9 @@ export function passToOwner(db, home, question, reason, now, gaveUp = false) {
     question.agent_id
       ? db
           .prepare(
-            `UPDATE questions SET state = 'closed', closed_reason = 'let_go', decided_by = 'nobody', closed_at = ?, rev = rev + 1 WHERE id = ? AND state = 'open' AND ${due}`,
+            `UPDATE questions SET state = 'closed', closed_reason = 'let_go', owner_reason = ?, decided_by = 'nobody', closed_at = ?, rev = rev + 1 WHERE id = ? AND state = 'open' AND ${due}`,
           )
-          .run(now, question.id, reason, now).changes
+          .run(reason, now, question.id, reason, now).changes
       : db
           .prepare(
             `UPDATE questions SET state = 'with_owner', owner_reason = ?, left_to_owner_at = ?, rev = rev + 1 WHERE id = ? AND state = 'open' AND ${due}`,
@@ -1146,7 +1146,7 @@ function choiceAnswer(input, answers) {
 }
 
 /** How a question ended, by the reason it closed. */
-const CLOSED_TEXT = {
+export const CLOSED_TEXT = {
   handed_in: "it was already answered and handed in",
   settled_at_employee:
     "it was closed at the employee, not by you: the owner answered it there, pressed Esc, or Claude Code settled it itself",
@@ -1484,6 +1484,8 @@ export async function answerQuestion(ctx, args, env = process.env) {
   const parts = JSON.parse(question.parts ?? "[]");
   for (const [index, part] of parts.entries()) {
     part.answer = chosen ? chosen.answers[index] : read.verdict;
+    // What the employee reads with a no, so the owner can look it up later.
+    if (read.verdict === "no") part.words = read.text;
   }
   const right = RIGHT_OF[question.kind];
   // Levels this basis may answer, and the states it may find the question in, are part of the one deciding write.
