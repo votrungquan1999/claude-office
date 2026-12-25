@@ -439,6 +439,41 @@ describe("a question the leader leaves to the owner", () => {
     ).toMatchObject({ state: "closed", closed_reason: "leader_gone" });
   });
 
+  it("is not left to the owner in the chat when its script has ended: the leader is told where the owner can answer", async () => {
+    // Given a question the leader has heard, whose script was killed
+    const world = await leaderWorld(processes);
+    const anna = await world.addEmployee("Anna");
+    world.fake.updateSession(anna.sessionId, {
+      bridgeSessionId: "session_abc123",
+    });
+    const listening = await world.listen();
+    const asked = world.ask(
+      anna,
+      permissionPayload(anna.sessionId, world.company, "git push origin main"),
+    );
+    await listening.heard;
+    asked.hook.kill("SIGKILL");
+    await asked.done;
+
+    // When the leader leaves it to the owner
+    const left = await world.lead([
+      "leave",
+      "1",
+      "--level",
+      "severe",
+      "--guess",
+      "Looks fine",
+    ]);
+
+    // Then it is refused with the link, never offers an answer in the chat, and the question is closed
+    expect(left.code).toBe(1);
+    expect(left.stdout).toContain("https://claude.ai/code/session_abc123");
+    expect(left.stdout).not.toContain("you can answer here");
+    expect(
+      world.db.prepare("SELECT state, closed_reason FROM questions").get(),
+    ).toMatchObject({ state: "closed", closed_reason: "script_killed" });
+  });
+
   it("is refused for a prompt of several questions without saying which is the owner's, or with a guess missing, and stays the leader's", async () => {
     // Given a prompt with two questions
     const world = await leaderWorld(processes);

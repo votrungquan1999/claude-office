@@ -88,7 +88,7 @@ describe("an employee that stops on a permission prompt", () => {
       "--why",
       "deleting is not needed for this task",
       "--level",
-      "medium",
+      "not_severe",
       "--sure",
       "80",
     ]);

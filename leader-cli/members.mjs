@@ -363,6 +363,22 @@ export function takeOverAll(ctx) {
 }
 
 /**
+ * The conversations that led to this one through `/clear`, the latest first.
+ * @param {string} home - The user's home folder.
+ * @param {string} sessionId - The conversation.
+ * @returns {Generator<string, void, void>} Their ids, without this one's.
+ */
+export function* clearedConversations(home, sessionId) {
+  const seen = new Set();
+  let id = clearedFrom(home, sessionId);
+  while (id !== undefined && !seen.has(id)) {
+    yield id;
+    seen.add(id);
+    id = clearedFrom(home, id);
+  }
+}
+
+/**
  * Whether a new conversation in a known process continues the old one through `/clear`; one opened there with `/resume` or as a fork does not.
  * @param {string} home - The user's home folder.
  * @param {string} oldId - The conversation the row holds.
@@ -371,13 +387,10 @@ export function takeOverAll(ctx) {
  */
 export function continuesConversation(home, oldId, newId) {
   // Nobody may have looked between two `/clear`, so the way back can take several steps.
-  const seen = new Set();
-  let id = clearedFrom(home, newId);
-  while (id !== undefined && id !== oldId && !seen.has(id)) {
-    seen.add(id);
-    id = clearedFrom(home, id);
+  for (const id of clearedConversations(home, newId)) {
+    if (id === oldId) return true;
   }
-  return id === oldId;
+  return false;
 }
 
 /**

@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { appendFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { KEEP_MS, removeOld } from "./db.mjs";
-import { continuesConversation } from "./members.mjs";
+import { addLog, KEEP_MS, removeOld } from "./db.mjs";
+import { clearedConversations, continuesConversation } from "./members.mjs";
 import {
   isAlive,
   isPrintRunArgs,
@@ -144,16 +144,19 @@ export function leaderReadiness(home, leader, table) {
 /**
  * Stores a new question in one transaction that also re-checks the right and the leader.
  * @param {import("node:sqlite").DatabaseSync} db - The list.
+ * @param {string} home - The user's home folder.
  * @param {{employee: object, leader: {id: string}, input: object, raw: string, pid: number, procStart: string, now: number}} asked - Who asks what.
  * @returns {{id: string, seq: number} | undefined} The question, or undefined when the right or the leader changed meanwhile.
  */
-export function insertQuestion(db, asked) {
+export function insertQuestion(db, home, asked) {
   const { employee, leader, input, raw, now } = asked;
   const kind = questionKind(input);
   if (kind === undefined) return undefined;
   const id = randomUUID();
   // Asked before the transaction: `ps` inside it would keep every other program waiting for the list.
   const hookStart = startOf(process.pid) ?? "";
+  const conversations =
+    kind === "permission" ? conversationsOf(home, input.session_id) : [];
   db.exec("BEGIN IMMEDIATE");
   try {
     const company = db
@@ -173,8 +176,8 @@ export function insertQuestion(db, asked) {
       .prepare("SELECT COALESCE(MAX(seq), 0) + 1 AS seq FROM questions")
       .get();
     db.prepare(
-      `INSERT INTO questions (id, seq, company_folder, leader_id, employee_session_id, employee_name, employee_pid, employee_proc_start, agent_id, kind, tool_name, cwd, payload, hook_pid, hook_proc_start, state, parts, created_at, expires_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?)`,
+      `INSERT INTO questions (id, seq, company_folder, leader_id, employee_session_id, employee_name, employee_pid, employee_proc_start, agent_id, kind, tool_name, cwd, payload, hook_pid, hook_proc_start, state, parts, owner_only, created_at, expires_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?)`,
     ).run(
       id,
       seq,
@@ -200,6 +203,7 @@ export function insertQuestion(db, asked) {
             }))
           : [{ question: toolText(input), guess: "", answer: "" }],
       ),
+      kind === "permission" && refusedBefore(db, conversations, input) ? 1 : 0,
       now,
       now + KEEP_MS,
     );
@@ -209,6 +213,38 @@ export function insertQuestion(db, asked) {
     db.exec("ROLLBACK");
     throw error;
   }
+}
+
+/**
+ * All conversations of the employee that asks, since `/clear` gives it a new one.
+ * @param {string} home - The user's home folder.
+ * @param {string} sessionId - The conversation it asks in.
+ * @returns {string[]} The ids, this one first.
+ */
+function conversationsOf(home, sessionId) {
+  return [sessionId, ...clearedConversations(home, sessionId)];
+}
+
+/**
+ * Whether this same employee already got a no for this same tool and input through the leader's chat, so the leader may not say yes by itself.
+ * @param {import("node:sqlite").DatabaseSync} db - The list.
+ * @param {string[]} conversations - The employee's conversations.
+ * @param {{tool_name?: string, tool_input?: unknown}} input - The hook's input.
+ * @returns {boolean} True after an earlier no.
+ */
+function refusedBefore(db, conversations, input) {
+  const wanted = JSON.stringify(input.tool_input ?? null);
+  // A no that never reached the employee is recorded as decided by nobody, and it still counts.
+  return db
+    .prepare(
+      "SELECT payload, parts FROM questions WHERE employee_session_id IN (SELECT value FROM json_each(?)) AND kind = 'permission' AND tool_name IS ? AND decided_by <> 'at_employee'",
+    )
+    .all(JSON.stringify(conversations), input.tool_name ?? null)
+    .some(
+      (row) =>
+        JSON.parse(row.parts)[0]?.answer === "no" &&
+        JSON.stringify(JSON.parse(row.payload).tool_input ?? null) === wanted,
+    );
 }
 
 /**
@@ -239,15 +275,72 @@ export function closeQuestion(db, id, reason, now) {
 }
 
 /**
- * Marks an answer as handed in to the employee.
+ * Marks an answer as handed in to the employee; a small choice goes on the owner's review list at the same moment, so an answer that never arrived is never on it.
  * @param {import("node:sqlite").DatabaseSync} db - The list.
  * @param {string} id - The question.
  * @param {number} now - Epoch milliseconds.
  */
 export function markHandedIn(db, id, now) {
-  db.prepare(
-    "UPDATE questions SET state = 'closed', closed_reason = 'handed_in', handed_in_at = ?, closed_at = ?, rev = rev + 1 WHERE id = ? AND state = 'answered'",
-  ).run(now, now, id);
+  // One transaction, so the question never shows as handed in before its line is written.
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const changed = db
+      .prepare(
+        "UPDATE questions SET state = 'closed', closed_reason = 'handed_in', handed_in_at = ?, closed_at = ?, rev = rev + 1 WHERE id = ? AND state = 'answered'",
+      )
+      .run(now, now, id);
+    if (changed.changes === 1) putOnReviewList(db, id, now);
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+}
+
+/**
+ * Appends a handed-in small choice to the owner's review list; a list that cannot be written is noted in the log so the leader's reply can say so.
+ * @param {import("node:sqlite").DatabaseSync} db - The list.
+ * @param {string} id - The question.
+ * @param {number} now - Epoch milliseconds.
+ */
+function putOnReviewList(db, id, now) {
+  const row = db.prepare("SELECT * FROM questions WHERE id = ?").get(id);
+  if (row.small !== 1) return;
+  const answers = JSON.parse(row.parts ?? "[]").map((part) => part.answer);
+  const lines = choiceQuestions(JSON.parse(row.payload)).map(
+    (item, index) =>
+      `- ${oneLine(item.question)}: ${oneLine(answers[index])} (${oneLine(row.employee_name)})\n`,
+  );
+  try {
+    appendFileSync(
+      join(row.company_folder, "leader", "review.md"),
+      lines.join(""),
+    );
+  } catch {
+    addLog(db, {
+      at: now,
+      folder: row.company_folder,
+      leaderId: row.leader_id,
+      kind: "review list not written",
+      detail: { question: id },
+    });
+  }
+}
+
+/**
+ * Whether the line of a handed-in small choice could not be written to the review list.
+ * @param {import("node:sqlite").DatabaseSync} db - The list.
+ * @param {string} id - The question.
+ * @returns {boolean} True when the list was not written.
+ */
+function reviewListFailed(db, id) {
+  return (
+    db
+      .prepare(
+        "SELECT 1 FROM log WHERE kind = 'review list not written' AND detail = ?",
+      )
+      .get(JSON.stringify({ question: id })) !== undefined
+  );
 }
 
 /**
@@ -422,7 +515,7 @@ export async function waitForQuestions(ctx, env) {
 /**
  * Reads the words after `answer` into the verdict, its text or picks, and the named options.
  * @param {string[]} args - The arguments after `answer`.
- * @returns {{seq: number, verdict: string, text: string, picks: string[], small: boolean, why: string, level: string, sure: number} | {error: string}} The reading, or what is wrong.
+ * @returns {{seq: number, verdict: string, text: string, picks: string[], small: boolean, why: string, owner: string, where: string, rule: string, level: string, sure: number} | {error: string}} The reading, or what is wrong.
  */
 function readAnswerArgs(args) {
   const words = [];
@@ -432,7 +525,11 @@ function readAnswerArgs(args) {
     const arg = args[index];
     if (arg === "--small") {
       small = true;
-    } else if (arg === "--why" || arg === "--level" || arg === "--sure") {
+    } else if (
+      ["--why", "--level", "--sure", "--owner", "--where", "--rule"].includes(
+        arg,
+      )
+    ) {
       options[arg.slice(2)] = args[++index] ?? "";
     } else {
       words.push(arg);
@@ -468,6 +565,9 @@ function readAnswerArgs(args) {
     picks: rest,
     small,
     why: options.why.trim(),
+    owner: (options.owner ?? "").trim(),
+    where: (options.where ?? "").trim(),
+    rule: (options.rule ?? "").trim(),
     level: options.level,
     sure,
   };
@@ -566,14 +666,129 @@ function choiceAnswer(input, answers) {
   });
 }
 
+/** What the owner may be told about how a question ended, by the reason it closed. */
+const CLOSED_TEXT = {
+  handed_in: "it was already answered and handed in",
+  settled_at_employee: "the owner answered it at the employee",
+  let_go: "it was let go to the employee's own prompt",
+  given_back: "the employee was given back",
+  right_off: "the switch for it went off",
+  leader_gone: "its leader went away",
+  employee_gone: "the employee went away",
+  conversation_changed: "the employee started another conversation",
+  time_ran_out: "its waiting script was stopped",
+  script_killed: "its waiting script has ended",
+  store_failed: "the list could not be written",
+};
+
 /**
- * Stores the leader's yes or no, or its choice, for an open question.
- * @param {{db: import("node:sqlite").DatabaseSync, leader: {id: string, company_folder: string}, now: number}} ctx - The list and the leader.
- * @param {string[]} args - The arguments after `answer`.
- * @returns {{code: number, text: string}} The reply.
+ * The level that counts: the higher of the one stored and the one the leader names now, so a refused answer cannot be repeated with a lower level.
+ * @param {string} stored - The level in the record; empty when the leader never named one.
+ * @param {string} named - The level of this command.
+ * @returns {string} The level that counts.
  */
-export function answerQuestion(ctx, args) {
-  const { db, leader, now } = ctx;
+function countedLevel(stored, named) {
+  return LEVEL_RANK[named] > LEVEL_RANK[stored] ? named : stored;
+}
+
+/**
+ * The lines of the owner's rules file that count as rules; its explaining first lines are not rules.
+ * @param {string} companyFolder - The company folder.
+ * @returns {string[]} The rules, spaces trimmed.
+ */
+function readRules(companyFolder) {
+  const file = join(companyFolder, "leader", "rules.md");
+  if (!existsSync(file)) return [];
+  return readFileSync(file, "utf8")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(
+      (line) =>
+        line !== "" &&
+        !line.startsWith("#") &&
+        !line.startsWith("One rule per line,"),
+    );
+}
+
+/**
+ * Where the owner can go to the employee's prompt.
+ * @param {string} home - The user's home folder.
+ * @param {object} question - The question's row.
+ * @returns {string} The link, or the way to find the session on the Mac.
+ */
+function whereText(home, question) {
+  const link = remoteLink(
+    readSessionFile(home, question.employee_pid)?.bridgeSessionId,
+  );
+  return (
+    link ?? `open the session ${oneLine(question.employee_name)} on the Mac`
+  );
+}
+
+/**
+ * Puts the owner's words on a closed question that has none; how it was decided stays as it is.
+ * @param {import("node:sqlite").DatabaseSync} db - The list.
+ * @param {string} id - The question.
+ * @param {{owner: string, where: string}} words - What the owner said and where.
+ */
+function keepOwnerWords(db, id, words) {
+  if (!words.owner || !["chat", "employee"].includes(words.where)) return;
+  db.prepare(
+    "UPDATE questions SET owner_words = ?, owner_said_where = ?, rev = rev + 1 WHERE id = ? AND state = 'closed' AND owner_words IS NULL",
+  ).run(words.owner, words.where, id);
+}
+
+/**
+ * Waits a short time for the waiting script to hand an answer in to the employee; closes the question when that script is gone.
+ * @param {import("node:sqlite").DatabaseSync} db - The list.
+ * @param {object} question - The question's row.
+ * @param {NodeJS.ProcessEnv} env - The environment, where tests shorten the wait.
+ * @returns {Promise<{state: string, closed_reason: string | null}>} The row's state when the wait ends.
+ */
+async function waitForHandIn(db, question, env) {
+  const limit = Date.now() + envMs(env.OFFICE_ANSWER_WAIT_MS, 3000);
+  const poll = envMs(env.OFFICE_WAIT_POLL_MS, 100);
+  const look = () =>
+    db
+      .prepare("SELECT state, closed_reason FROM questions WHERE id = ?")
+      .get(question.id);
+  while (look().state === "answered" && Date.now() < limit) {
+    await new Promise((resolve) => setTimeout(resolve, Math.min(poll, 100)));
+  }
+  // The process table is read afresh: the script ran when the command started.
+  if (
+    look().state === "answered" &&
+    !scriptRuns({ table: processInfo([question.hook_pid]) }, question)
+  ) {
+    db.prepare(
+      "UPDATE questions SET state = 'closed', closed_reason = 'script_killed', decided_by = 'nobody', closed_at = ?, rev = rev + 1 WHERE id = ? AND state = 'answered'",
+    ).run(Date.now(), question.id);
+  }
+  return look();
+}
+
+/**
+ * Whether a question's waiting script is still running.
+ * @param {{table: Map<number, {started: string}>}} ctx - The process table.
+ * @param {object} question - The question's row.
+ * @returns {boolean} True while the script runs.
+ */
+function scriptRuns(ctx, question) {
+  return isRunning(
+    { pid: question.hook_pid, procStart: question.hook_proc_start },
+    ctx.table,
+  );
+}
+
+/**
+ * Stores the leader's yes or no, or its choice, for a question that is the leader's or, with the owner's words or a rule of the owner's, for one that is the owner's.
+ * @param {{db: import("node:sqlite").DatabaseSync, home: string, leader: {id: string, company_folder: string}, table: Map<number, {started: string}>, now: number}} ctx - The list and the leader.
+ * @param {string[]} args - The arguments after `answer`.
+ * @param {NodeJS.ProcessEnv} env - The environment, where tests shorten the wait for the hand-in.
+ * @returns {Promise<{code: number, text: string}>} The reply.
+ */
+export async function answerQuestion(ctx, args, env = process.env) {
+  const { db, home, leader, now } = ctx;
   const read = readAnswerArgs(args);
   if ("error" in read) return { code: 1, text: read.error };
   const question = db
@@ -594,7 +809,59 @@ export function answerQuestion(ctx, args) {
         : `Question ${read.seq} is a permission: answer it with yes or no.`,
     };
   }
-  if (read.small && !(isChoice && read.level === "not_severe")) {
+  const words = { owner: read.owner, where: read.where };
+  const held = question.state === "open" || question.state === "with_owner";
+  const unwritable = {
+    code: 1,
+    text: `The list cannot be written, so nothing was handed in. The owner can answer question ${read.seq} at the employee: ${whereText(home, question)}`,
+  };
+  const scriptEnded = {
+    code: 1,
+    text: `The chat cannot deliver this answer: the script that held question ${read.seq} has ended. Nothing was sent. The owner can answer it at the employee: ${whereText(home, question)}`,
+  };
+  // A script that is gone cannot hand anything in, so the question closes before any answer is taken.
+  if (held && !scriptRuns(ctx, question)) {
+    try {
+      closeQuestion(db, question.id, "script_killed", now);
+      keepOwnerWords(db, question.id, words);
+    } catch {
+      return unwritable;
+    }
+    return scriptEnded;
+  }
+  if (!held) {
+    let lost = "";
+    try {
+      keepOwnerWords(db, question.id, words);
+    } catch {
+      if (question.closed_reason === "script_killed") return unwritable;
+      // How the question ended is still true, and its prompt may be gone, so the owner is not sent there.
+      lost =
+        " The list cannot be written, so the owner's words could not be kept.";
+    }
+    if (question.closed_reason === "script_killed") return scriptEnded;
+    return {
+      code: 1,
+      text:
+        question.state === "closed"
+          ? `Question ${read.seq} is closed: ${CLOSED_TEXT[question.closed_reason] ?? question.closed_reason}. Nothing was sent.${read.owner && !lost ? " The owner's words are kept in the record." : lost}`
+          : `Question ${read.seq} is no longer open (${question.state}): nothing was sent.${lost}`,
+    };
+  }
+  const level = countedLevel(question.level, read.level);
+  const counted = `(level ${level} counted)`;
+  // Stored before the checks, so that a refused answer cannot be tried again with a lower level.
+  if (level !== question.level) {
+    try {
+      db.prepare(
+        // Only over the level that was read, so one raised in the meantime is never lowered and still stops the answer below.
+        "UPDATE questions SET level = ?, rev = rev + 1 WHERE id = ? AND level = ? AND state IN ('open', 'with_owner')",
+      ).run(level, question.id, question.level);
+    } catch {
+      return unwritable;
+    }
+  }
+  if (read.small && !(isChoice && level === "not_severe")) {
     return {
       code: 1,
       text: "--small is only for a multiple-choice question that is not severe.",
@@ -612,13 +879,42 @@ export function answerQuestion(ctx, args) {
       text: 'A no needs the words the employee reads: answer <number> no "<text>" ...',
     };
   }
-  if (read.level === "severe") {
+  if (read.owner && !["chat", "employee"].includes(read.where)) {
     return {
       code: 1,
-      text: "A severe question is the owner's: do not answer it. Leave it to the owner with leave.",
+      text: 'Say where the owner said it: --owner "<their words>" --where chat or --where employee.',
     };
   }
+  const rules = read.rule ? readRules(leader.company_folder) : [];
+  if (!read.owner && read.rule && !rules.includes(read.rule)) {
+    return {
+      code: 1,
+      text: "That is not a whole line of the owner's rules.md: copy the rule exactly as it stands there.",
+    };
+  }
+  const basis = read.owner ? "owner" : read.rule ? "rule" : "none";
   const input = JSON.parse(question.payload);
+  const needsOwner = level === "severe";
+  // An equal prompt can have got its no while this one was already open.
+  const needsBasis =
+    level === "medium" ||
+    (level === "not_severe" &&
+      (question.state === "with_owner" ||
+        question.owner_only === 1 ||
+        (read.verdict === "yes" &&
+          refusedBefore(db, conversationsOf(home, input.session_id), input))));
+  if (needsOwner && basis !== "owner") {
+    return {
+      code: 1,
+      text: `A severe question needs the owner's own words: ask them in this chat, then answer with --owner "<their words>" --where chat|employee. ${counted}`,
+    };
+  }
+  if (needsBasis && basis === "none") {
+    return {
+      code: 1,
+      text: `Question ${read.seq} is ${question.state === "with_owner" ? "the owner's" : "one that needs the owner"}: answer it only with the owner's own words (--owner "<their words>" --where chat|employee) or a line of the owner's rules.md (--rule "<the line>"), else change your guess with leave. ${counted}`,
+    };
+  }
   const chosen = isChoice ? resolvePicks(input, read.picks) : undefined;
   if (chosen && "error" in chosen) return { code: 1, text: chosen.error };
   const parts = JSON.parse(question.parts ?? "[]");
@@ -626,61 +922,89 @@ export function answerQuestion(ctx, args) {
     part.answer = chosen ? chosen.answers[index] : read.verdict;
   }
   const right = RIGHT_OF[question.kind];
-  // One deciding write: it only lands while the question is still open and the right is still on.
-  const changed = db
-    .prepare(
-      `UPDATE questions SET state = 'answered', answer_json = ?, parts = ?, reason = ?, level = ?, sure = ?, small = ?, decided_by = 'leader', answered_at = ?, rev = rev + 1
-       WHERE id = ? AND state = 'open' AND EXISTS (SELECT 1 FROM companies WHERE folder = questions.company_folder AND ${right} = 1)`,
-    )
-    .run(
-      chosen
-        ? choiceAnswer(input, chosen.answers)
-        : permissionAnswer(read.verdict, read.text),
-      JSON.stringify(parts),
-      read.why,
-      read.level,
-      read.sure,
-      read.small ? 1 : 0,
-      now,
-      question.id,
-    );
+  // Levels this basis may answer, and the states it may find the question in, are part of the one deciding write.
+  const levels = {
+    owner: "'', 'not_severe', 'medium', 'severe'",
+    rule: "'', 'not_severe', 'medium'",
+    none: "'', 'not_severe'",
+  }[basis];
+  const states = basis === "none" ? "'open'" : "'open', 'with_owner'";
+  // The owner's own words do not depend on the leader's right; a rule or the leader's own yes does.
+  const rightOk =
+    basis === "owner"
+      ? "1 = 1"
+      : `EXISTS (SELECT 1 FROM companies WHERE folder = questions.company_folder AND ${right} = 1)`;
+  let changed;
+  try {
+    changed = db
+      .prepare(
+        `UPDATE questions SET state = 'answered', answer_json = ?, parts = ?, reason = ?, level = ?, sure = ?, small = ?, decided_by = ?, rule_text = ?, owner_words = COALESCE(?, owner_words), owner_said_where = COALESCE(?, owner_said_where), answered_at = ?, rev = rev + 1
+         WHERE id = ? AND state IN (${states}) AND level IN (${levels}) AND ${rightOk}`,
+      )
+      .run(
+        chosen
+          ? choiceAnswer(input, chosen.answers)
+          : permissionAnswer(read.verdict, read.text),
+        JSON.stringify(parts),
+        read.why,
+        level,
+        read.sure,
+        read.small ? 1 : 0,
+        { owner: "owner_in_chat", rule: "rule", none: "leader" }[basis],
+        basis === "rule" ? read.rule : null,
+        basis === "owner" ? read.owner : null,
+        basis === "owner" ? read.where : null,
+        now,
+        question.id,
+      );
+  } catch {
+    return unwritable;
+  }
   if (changed.changes !== 1) {
-    const { state } = db
-      .prepare("SELECT state FROM questions WHERE id = ?")
-      .get(question.id);
+    const { ok } = db
+      .prepare(`SELECT ${right} AS ok FROM companies WHERE folder = ?`)
+      .get(question.company_folder);
     return {
       code: 1,
       text:
-        state === "open"
-          ? `The right to answer ${isChoice ? "questions" : "permissions"} is off: leave the question to the owner.`
-          : state === "with_owner"
-            ? `Question ${read.seq} is the owner's: you cannot answer it, only change your guess with leave.`
-            : `Question ${read.seq} is no longer open (${state}): nothing was sent.`,
+        basis !== "owner" && ok !== 1
+          ? `The right to answer ${isChoice ? "questions" : "permissions"} is off: leave the question to the owner. A rule does not count then, only the owner's words.`
+          : `Question ${read.seq} changed while you answered: nothing was sent. Answer again to see what it needs now.`,
+    };
+  }
+  const handed = await waitForHandIn(db, question, env);
+  if (handed.state === "answered") {
+    return {
+      code: 1,
+      text: `The answer to question ${read.seq} is stored but has not reached the employee yet. Do not tell the owner it was passed on; if it does not arrive, the owner can answer at the employee: ${whereText(home, question)}`,
+    };
+  }
+  if (handed.closed_reason !== "handed_in") {
+    return {
+      code: 1,
+      text: `The answer to question ${read.seq} did not arrive: ${CLOSED_TEXT[handed.closed_reason] ?? handed.closed_reason}. The owner can answer at the employee: ${whereText(home, question)}`,
     };
   }
   if (!chosen) {
     return {
       code: 0,
-      text: `Answered question ${read.seq} with ${read.verdict}.`,
+      text: `Answered question ${read.seq} with ${read.verdict}, ${basis === "owner" ? "on the owner's words" : basis === "rule" ? "on the owner's rule" : "on your own judgment"} ${counted}. It was handed in to the employee.`,
     };
   }
-  const notes = [`Answered question ${read.seq} with your choice.`];
+  const notes = [
+    `Answered question ${read.seq} with your choice, ${basis === "owner" ? "on the owner's words" : basis === "rule" ? "on the owner's rule" : "on your own judgment"} ${counted}. It was handed in to the employee.`,
+  ];
   if (chosen.own.length > 0) {
     notes.push(
       `Pick ${chosen.own.join(", ")} was taken as your own text, not an option.`,
     );
   }
   if (read.small) {
-    // The list of small choices is written only after the answer is stored, so a refused answer never shows on it.
-    const lines = choiceQuestions(input).map(
-      (item, index) =>
-        `- ${oneLine(item.question)}: ${oneLine(chosen.answers[index])} (${oneLine(question.employee_name)})\n`,
+    notes.push(
+      reviewListFailed(db, question.id)
+        ? "It could not be put on the owner's review list (review.md cannot be written): tell the owner about this choice yourself."
+        : "It is on the owner's review list.",
     );
-    appendFileSync(
-      join(leader.company_folder, "leader", "review.md"),
-      lines.join(""),
-    );
-    notes.push("It is on the owner's review list.");
   }
   return { code: 0, text: notes.join(" ") };
 }
@@ -725,7 +1049,7 @@ function readLeaveArgs(args) {
 
 /**
  * Leaves a question to the owner, with the leader's own guess and how severe it is.
- * @param {{db: import("node:sqlite").DatabaseSync, leader: {id: string, company_folder: string}, now: number}} ctx - The list and the leader.
+ * @param {{db: import("node:sqlite").DatabaseSync, home: string, leader: {id: string, company_folder: string}, table: Map<number, {started: string}>, now: number}} ctx - The list, the leader and the process table.
  * @param {string[]} args - The arguments after `leave`.
  * @returns {{code: number, text: string}} The reply.
  */
@@ -750,6 +1074,15 @@ export function leaveQuestion(ctx, args) {
       return {
         code: 1,
         text: `Question ${read.seq} is no longer open (${question.state}): nothing was changed.`,
+      };
+    }
+    // Without its script the chat cannot take the owner's answer, so the owner must not be offered it here.
+    if (!scriptRuns(ctx, question)) {
+      closeQuestion(db, question.id, "script_killed", now);
+      db.exec("COMMIT");
+      return {
+        code: 1,
+        text: `The script that held question ${read.seq} has ended, so this chat cannot deliver an answer any more. Tell the owner to answer it at the employee: ${whereText(ctx.home, question)}`,
       };
     }
     const parts = JSON.parse(question.parts ?? "[]");

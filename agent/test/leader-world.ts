@@ -3,6 +3,8 @@ import { realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach } from "vitest";
 import { listFolder, openList } from "../../leader-cli/db.mjs";
+import { answerQuestion } from "../../leader-cli/questions.mjs";
+import { readProcessTable } from "../../leader-cli/sessions.mjs";
 import { startLeader } from "../leader/start";
 import { makeFakeHome } from "./fake-home";
 import { createFakeTerminal } from "./fake-terminal";
@@ -79,6 +81,42 @@ export async function settlesWithin(promise: Promise<unknown>, ms: number) {
     promise.then(() => true),
     new Promise<boolean>((resolve) => setTimeout(() => resolve(false), ms)),
   ]);
+}
+
+/**
+ * Runs the leader's `answer` in this process, with a change made to the list after the answer was read and just before it is written.
+ * @param world - The world of the test.
+ * @param args - The words after `answer`, without the word itself.
+ * @param changeBeforeWrite - Changes the list the way another program could in that moment.
+ * @param write - Part of the statement the change comes before; the deciding write when absent.
+ * @returns The reply, as the command prints it.
+ */
+export function answerWithChangeBeforeWrite(
+  world: Awaited<ReturnType<typeof leaderWorld>>,
+  args: string[],
+  changeBeforeWrite: () => void,
+  write = "SET state = 'answered'",
+) {
+  const db = new Proxy(world.db, {
+    get(target, key) {
+      if (key === "prepare") {
+        return (sql: string) => {
+          if (sql.includes(write)) changeBeforeWrite();
+          return target.prepare(sql);
+        };
+      }
+      const value = Reflect.get(target, key);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+  const ctx = {
+    db,
+    home: world.fake.home,
+    leader: { ...world.leader, company_folder: world.company },
+    table: readProcessTable(),
+    now: Date.now(),
+  };
+  return answerQuestion(ctx, args) as Promise<{ code: number; text: string }>;
 }
 
 /** What a test left running or on disk; cleared after each test. */

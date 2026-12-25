@@ -102,7 +102,7 @@ try {
     sessions.readSessionFile(home, callerPid)?.name ||
     employee.name ||
     input.session_id;
-  const asked = questions.insertQuestion(db, {
+  const asked = questions.insertQuestion(db, home, {
     employee: { ...employee, name },
     leader,
     input,

@@ -1,8 +1,13 @@
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseChoiceOutput } from "./claude-contract";
-import { choicePayload, leaderWorld, permissionPayload } from "./leader-world";
+import {
+  choicePayload,
+  leaderWorld,
+  permissionPayload,
+  until,
+} from "./leader-world";
 import { useLiveProcesses } from "./live-process";
 
 /** The leader's reason and level for an answer, the same for every case here. */
@@ -419,5 +424,109 @@ describe("an employee that stops on a multiple-choice question", () => {
     expect(result.code).toBe(0);
     expect(result.stdout).toBe("");
     expect(world.db.prepare("SELECT id FROM questions").all()).toEqual([]);
+  });
+
+  /** A held small choice whose answer reaches the employee only after the leader's command has stopped waiting. */
+  async function lateSmallChoice(pollMs: string) {
+    const world = await leaderWorld(processes);
+    const review = join(world.company, "leader", "review.md");
+    const anna = await world.addEmployee("Anna");
+    const listening = await world.listen();
+    const asked = world.ask(
+      anna,
+      choicePayload(anna.sessionId, world.company, [
+        {
+          question: "Which button label?",
+          options: [{ label: "Save (Recommended)" }, { label: "Keep" }],
+        },
+      ]),
+      { OFFICE_WAIT_POLL_MS: pollMs },
+    );
+    await listening.heard;
+    // A frozen script cannot look at the list while the command waits, however busy the Mac is.
+    const script = world.db.prepare("SELECT hook_pid FROM questions").get() as {
+      hook_pid: number;
+    };
+    process.kill(script.hook_pid, "SIGSTOP");
+    const answer = await world
+      .lead(
+        [
+          "answer",
+          "1",
+          "choose",
+          "Save (Recommended)",
+          ...WHY,
+          "--sure",
+          "92",
+          "--small",
+        ],
+        { OFFICE_ANSWER_WAIT_MS: "200" },
+      )
+      .finally(() => process.kill(script.hook_pid, "SIGCONT"));
+    return { world, review, asked, answer };
+  }
+
+  it("puts a small choice on the review list when the answer reaches the employee after the command gave up waiting", async () => {
+    // Given a script that does not look at the list while the command waits, so the command stops waiting first
+    const { world, review, asked, answer } = await lateSmallChoice("50");
+    const before = readFileSync(review, "utf8");
+
+    // When the command has already said the answer has not arrived, and then it arrives
+    expect(answer.code).toBe(1);
+    expect(answer.stdout).toContain("has not reached the employee yet");
+    await asked.done;
+
+    // Then the line is on the review list once the hand-in is done
+    await until(
+      () => readFileSync(review, "utf8") !== before,
+      "the review line",
+    );
+    expect(readFileSync(review, "utf8")).toBe(
+      `${before}- Which button label?: Save (Recommended) (Anna)\n`,
+    );
+    expect(
+      world.db.prepare("SELECT closed_reason FROM questions").all(),
+    ).toEqual([{ closed_reason: "handed_in" }]);
+  });
+
+  it("says in the reply that a small choice could not be put on the review list, and still hands the answer in", async () => {
+    // Given a review list that cannot be written
+    const world = await leaderWorld(processes);
+    const review = join(world.company, "leader", "review.md");
+    rmSync(review);
+    mkdirSync(review);
+    const anna = await world.addEmployee("Anna");
+    const listening = await world.listen();
+    const asked = world.ask(
+      anna,
+      choicePayload(anna.sessionId, world.company, [
+        { question: "Which button label?", options: [{ label: "Keep" }] },
+      ]),
+    );
+    await listening.heard;
+
+    // When the leader answers it as small
+    const answer = await world.lead([
+      "answer",
+      "1",
+      "choose",
+      "Keep",
+      ...WHY,
+      "--sure",
+      "92",
+      "--small",
+    ]);
+
+    // Then the employee has the answer and the reply says the list was not written
+    expect(
+      parseChoiceOutput((await asked.done).stdout).hookSpecificOutput.decision
+        .updatedInput.answers,
+    ).toEqual({ "Which button label?": "Keep" });
+    expect(answer.code).toBe(0);
+    expect(answer.stdout).toContain("handed in to the employee");
+    expect(answer.stdout).toContain(
+      "could not be put on the owner's review list",
+    );
+    expect(answer.stdout).not.toContain("It is on the owner's review list");
   });
 });
