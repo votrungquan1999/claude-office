@@ -548,6 +548,61 @@ describe("a question the owner settles at the employee", () => {
     // Twenty rounds of two programs each take half a minute, more on a busy machine.
   }, 180_000);
 
+  describe("when the leader had left it to the owner", () => {
+    /** What the leader reads about the question that is over. */
+    const OVER =
+      "Question 1 from Anna was settled at the employee: no longer open, do not bring it up.";
+
+    /** A question that the leader has read and left to the owner, and that the owner then answers at the employee. */
+    async function leftAndSettled() {
+      const { world, conversation, hold } = await company();
+      const callId = conversation.call("Bash", { command: "npm publish" });
+      const asked = await hold(1, "npm publish");
+      await world.lead(["wait"]);
+      await world.lead(["leave", "1", "--level", "severe", "--guess", "yes"]);
+      conversation.result(callId);
+      await asked.done;
+      return { world, conversation, hold };
+    }
+
+    it("does not wake the leader, tells it with the next question, and only once", async () => {
+      // Given a question of the owner that was settled at the employee
+      const { world, conversation, hold } = await leftAndSettled();
+
+      // When the leader listens, nothing else happens, and then another question comes
+      const listening = await world.listen();
+      const woken = await settlesWithin(listening.heard, HELD_MS);
+      conversation.call("Bash", { command: "git push" });
+      await hold(2, "git push");
+      const heard = await listening.heard;
+
+      // Then only the question wakes the leader, and it reads first that the other one is over
+      expect(woken).toBe(false);
+      expect(heard.stdout.startsWith(OVER)).toBe(true);
+      expect(heard.stdout).toContain("git push");
+      expect((await world.lead(["wait"])).stdout).not.toContain(OVER);
+    });
+
+    it.each([["leave", ["leave", "2", "--level", "medium", "--guess", "no"]]])(
+      "says so before the reply of the leader's next command, here %s",
+      async (_name, command) => {
+        // Given a question of the owner that was settled at the employee, and another open one
+        const { world, hold } = await leftAndSettled();
+        await hold(2, "git push", { found: false });
+
+        // When the leader runs the command, and once more
+        const reply = await world.lead(command);
+        const again = await world.lead(command);
+
+        // Then the reply starts with it, the reply itself follows, and it is not repeated
+        expect(reply.code).toBe(0);
+        expect(reply.stdout.startsWith(`${OVER}\n\n`)).toBe(true);
+        expect(reply.stdout.length).toBeGreaterThan(OVER.length + 10);
+        expect(again.stdout).not.toContain(OVER);
+      },
+    );
+  });
+
   describe("after an answer was handed in", () => {
     /** An employee whose question is answered by the leader while the test controls the conversation and the status. */
     async function answered(status: "waiting" | "busy", confirmMs: string) {

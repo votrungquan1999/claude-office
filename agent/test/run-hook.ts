@@ -35,6 +35,8 @@ export interface StartHookOptions {
   scriptArgs?: string[];
   /** A whole shell command run through `sh -c` instead of a script, as Claude Code runs a settings entry. */
   command?: string;
+  /** The shell that runs `command`, by full path when the environment has no usable PATH. */
+  shell?: string;
   /** Hang limit; `Infinity` for a question the test ends itself. */
   hangLimitMs?: number;
 }
@@ -55,6 +57,7 @@ export function startHook(
     script,
     scriptArgs = [],
     command,
+    shell = "sh",
     hangLimitMs = HANG_LIMIT_MS,
   }: StartHookOptions = {},
 ): RunningHook {
@@ -70,7 +73,7 @@ export function startHook(
   const [program, args] =
     command === undefined
       ? [process.execPath, [script ?? HOOK_PATH, ...scriptArgs]]
-      : ["sh", ["-c", command]];
+      : [shell, ["-c", command]];
   const child = spawn(program, args, {
     env: { ...outerEnv, HOME: home, ...env },
   });

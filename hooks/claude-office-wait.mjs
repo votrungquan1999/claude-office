@@ -1,10 +1,17 @@
 #!/usr/bin/env node
 // Holds an employee's prompt for its leader and prints the leader's answer.
 // Printing nothing and exiting 0 leaves the normal prompt to the owner, so every failure ends that way, and never with exit 2.
+import { statSync } from "node:fs";
 import { homedir } from "node:os";
+
+/** Rounds in a row that may fail to reach the list before the script gives the prompt back. */
+const MAX_FAILED_ROUNDS = 20;
 
 /** Start times are compared with `ps` this often while holding; `kill(pid, 0)` covers the ticks between. */
 const START_CHECK_MS = 10_000;
+
+/** How long a stopped script looks for the result that Esc at the employee writes. */
+const RESULT_AFTER_STOP_MS = 1000;
 
 /** Ends the script without output. */
 const leave = () => process.exit(0);
@@ -17,35 +24,68 @@ function listArgument() {
   return at === -1 ? undefined : process.argv[at + 1];
 }
 
-/** Reads all of stdin. */
-async function readStdin() {
-  let raw = "";
-  for await (const chunk of process.stdin) raw += chunk;
-  return raw;
+/** Claude Code writes the whole input and closes it at once; anything slower or larger is not a prompt to hold. */
+const STDIN_LIMIT_MS = 3000;
+const STDIN_LIMIT_BYTES = 2 * 1024 * 1024;
+
+/**
+ * Reads all of stdin.
+ * @returns {Promise<string | undefined>} The text, or undefined when it is too large or is not closed in time.
+ */
+function readStdin() {
+  return new Promise((resolve) => {
+    let raw = "";
+    let bytes = 0;
+    const timer = setTimeout(() => resolve(undefined), STDIN_LIMIT_MS);
+    process.stdin.setEncoding("utf8");
+    process.stdin.on("data", (chunk) => {
+      raw += chunk;
+      bytes += Buffer.byteLength(chunk);
+      if (bytes > STDIN_LIMIT_BYTES) {
+        clearTimeout(timer);
+        resolve(undefined);
+      }
+    });
+    process.stdin.on("end", () => {
+      clearTimeout(timer);
+      resolve(raw);
+    });
+    process.stdin.on("error", () => resolve(undefined));
+  });
 }
 
 try {
   const raw = await readStdin();
+  if (raw === undefined) leave();
   const input = JSON.parse(raw);
-  if (
-    input.hook_event_name !== "PermissionRequest" ||
-    typeof input.session_id !== "string"
-  ) {
-    leave();
-  }
   const callerPid = Number(process.env.CLAUDE_PID);
   // Without the session's process nothing can be told from an unattended run.
   if (!Number.isInteger(callerPid) || callerPid <= 0) leave();
   const home = homedir();
   const code = new URL("../leader-cli/", import.meta.url);
+  const questions = await import(`${code.href}questions.mjs`);
+  // Decided from the input alone, before the list is opened.
+  if (!questions.mayHold(input)) leave();
   const { conversationEnd, followConversation } = await import(
     `${code.href}conversation.mjs`
   );
   // Taken before anything that waits: a call written after this place belongs to a prompt that is open now.
   const endAtStart = conversationEnd(input);
-  const { listFolder, openList } = await import(`${code.href}db.mjs`);
+  const { listFile, listFolder, openList } = await import(`${code.href}db.mjs`);
   const sessions = await import(`${code.href}sessions.mjs`);
-  const questions = await import(`${code.href}questions.mjs`);
+  const { followSessions } = await import(`${code.href}members.mjs`);
+  const listPath = listFile(listFolder(home, listArgument()));
+  /** The list file's identity, so a deleted, moved or replaced list is noticed: this script keeps the old one open and would hold for nothing. */
+  const identity = () => {
+    try {
+      const { dev, ino } = statSync(listPath);
+      return `${dev}:${ino}`;
+    } catch {
+      return undefined;
+    }
+  };
+  // Read before the list is opened, so a change at that moment is noticed too.
+  const listIdentity = identity();
   const db = openList(listFolder(home, listArgument()), 1000);
   if (!db) leave();
 
@@ -57,6 +97,12 @@ try {
   const gapMs = questions.envMs(
     process.env.OFFICE_WAIT_GAP_MS,
     questions.LISTENER_GAP_MS,
+  );
+  // Tests shorten how often the leader is looked at and how long it may be deaf.
+  const readyMs = questions.envMs(process.env.OFFICE_WAIT_READY_MS, 2000);
+  const deafMs = questions.envMs(
+    process.env.OFFICE_WAIT_DEAF_MS,
+    questions.LEADER_DEAF_MS,
   );
   const kind = questions.questionKind(input);
   // A multiple-choice prompt of an unknown shape is left to the owner.
@@ -87,6 +133,14 @@ try {
       leader.pid,
       leader.listener_pid,
     ]);
+    // Claude Code writes the session's file before any prompt; one that is missing or belongs to another conversation or process means this is not the employee's window.
+    const own = sessions.readSessionFile(home, callerPid);
+    if (
+      own?.sessionId !== input.session_id ||
+      !sessions.isRunning({ pid: callerPid, procStart: own.procStart }, table)
+    ) {
+      return undefined;
+    }
     const readiness = questions.leaderReadiness(home, leader, table);
     return { employee, leader, table, readiness };
   };
@@ -119,18 +173,17 @@ try {
   });
   if (!asked) leave();
 
-  /** Closes the question without an answer and ends. */
+  /** The question's row as it is now. */
+  const rowNow = () =>
+    db.prepare("SELECT * FROM questions WHERE id = ?").get(asked.id);
+  /** Closes the question without an answer, tells the leader when it knew of it, and ends. */
   const stop = (reason) => {
     try {
-      questions.closeQuestion(db, asked.id, reason, Date.now());
+      questions.endQuestion(db, home, rowNow(), reason, Date.now());
     } finally {
       leave();
     }
   };
-  for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"]) {
-    process.on(signal, () => stop("time_ran_out"));
-  }
-
   // The conversation file says exactly which prompts were settled at the employee.
   const conversation = followConversation(input, endAtStart);
   let callsStored = false;
@@ -146,41 +199,83 @@ try {
     return conversation.settled();
   };
 
-  let lastStartCheck = Date.now();
-  const timer = setInterval(() => {
-    try {
-      const row = db
-        .prepare("SELECT state, answer_json FROM questions WHERE id = ?")
-        .get(asked.id);
-      if (row.state === "answered") {
-        // The owner may have settled it at the employee while the answer was on its way.
-        if (settledAtEmployee()) {
-          questions.settleAtEmployee(db, asked.id, Date.now());
-          leave();
-        }
-        // A long line can take longer than one tick to go out, and a second copy would spoil it.
-        clearInterval(timer);
-        // Marked handed in only once the line has been written without an error.
-        process.stdout.write(`${row.answer_json}\n`, (error) => {
-          try {
-            if (!error) questions.markHandedIn(db, asked.id, Date.now());
-          } finally {
-            leave();
-          }
-        });
-        return;
-      }
-      if (row.state !== "open" && row.state !== "with_owner") leave();
-      // A change of zero rows means the leader answered at the same moment: the next round prints it.
-      if (
-        settledAtEmployee() &&
-        questions.settleAtEmployee(db, asked.id, Date.now()) === 1
-      ) {
+  let timer;
+  let stopped = false;
+  // The reason is what happened to the employee, not which signal came: the same signals arrive when its window closes, when the owner presses Esc and when the time in the settings runs out.
+  const stopBySignal = async () => {
+    if (stopped) return;
+    stopped = true;
+    // Nobody reads the output of a stopped script, so no round may hand in an answer now.
+    clearInterval(timer);
+    const employeeRuns = () => {
+      const started = sessions.processInfo([callerPid]).get(callerPid)?.started;
+      return (
+        started !== undefined && (procStart === "" || started === procStart)
+      );
+    };
+    const lookUntil = Date.now() + RESULT_AFTER_STOP_MS;
+    // After Esc the result is written in the same second as the stop; without a file there is nothing to wait for.
+    while (conversation && employeeRuns()) {
+      if (settledAtEmployee()) {
+        questions.settleAtEmployee(db, asked.id, Date.now());
         leave();
       }
-      if (!sessions.isAlive(callerPid)) stop("employee_gone");
-      const now = Date.now();
-      const current = db
+      if (Date.now() >= lookUntil) break;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    stop(employeeRuns() ? "time_ran_out" : "employee_gone");
+  };
+  for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"]) {
+    process.on(signal, stopBySignal);
+  }
+
+  let lastStartCheck = Date.now();
+  let lastReadyCheck = Date.now();
+  let deafSince;
+  let failedRounds = 0;
+  /** One look at the question, the employee and the leader. */
+  const round = () => {
+    if (identity() !== listIdentity) leave();
+    const row = rowNow();
+    if (row.state === "answered") {
+      // The owner may have settled it at the employee while the answer was on its way.
+      if (settledAtEmployee()) {
+        questions.settleAtEmployee(db, asked.id, Date.now());
+        leave();
+      }
+      // A long line can take longer than one tick to go out, and a second copy would spoil it.
+      clearInterval(timer);
+      // Marked handed in only once the line has been written without an error.
+      process.stdout.write(`${row.answer_json}\n`, (error) => {
+        try {
+          if (!error) questions.markHandedIn(db, asked.id, Date.now());
+        } finally {
+          leave();
+        }
+      });
+      return;
+    }
+    if (row.state !== "open" && row.state !== "with_owner") leave();
+    // A change of zero rows means the leader answered at the same moment: the next round prints it.
+    if (
+      settledAtEmployee() &&
+      questions.settleAtEmployee(db, asked.id, Date.now()) === 1
+    ) {
+      leave();
+    }
+    if (!sessions.isAlive(callerPid)) stop("employee_gone");
+    const now = Date.now();
+    // The wall clock decides, so a Mac that slept hands the question to the owner on waking.
+    if (row.state === "open" && row.think_until <= now) {
+      questions.passToOwner(db, home, row, "ten_minutes", now);
+    }
+    let current = db
+      .prepare("SELECT * FROM leaders WHERE id = ? AND state = 'active'")
+      .get(leader.id);
+    if (!current || (current.pid !== null && !sessions.isAlive(current.pid))) {
+      // A leader woken in a new window has the same conversation in a new process.
+      followSessions(db, home, sessions.readProcessTable());
+      current = db
         .prepare("SELECT * FROM leaders WHERE id = ? AND state = 'active'")
         .get(leader.id);
       if (
@@ -189,20 +284,43 @@ try {
       ) {
         stop("leader_gone");
       }
-      const own = sessions.readSessionFile(home, callerPid);
-      if (own?.sessionId !== undefined && own.sessionId !== input.session_id) {
-        stop("conversation_changed");
+    }
+    if (row.state === "open" && now - lastReadyCheck >= readyMs) {
+      lastReadyCheck = now;
+      const table = sessions.processInfo([current.pid, current.listener_pid]);
+      if (questions.leaderReadiness(home, current, table) === "working") {
+        deafSince = undefined;
+      } else {
+        deafSince ??= now;
+        if (now - deafSince >= deafMs) {
+          questions.passToOwner(
+            db,
+            home,
+            rowNow(),
+            "leader_stopped",
+            Date.now(),
+          );
+        }
       }
-      if (now - lastStartCheck >= START_CHECK_MS) {
-        lastStartCheck = now;
-        const started = sessions
-          .processInfo([callerPid])
-          .get(callerPid)?.started;
-        if (started !== undefined && started !== procStart)
-          stop("employee_gone");
-      }
+    }
+    const own = sessions.readSessionFile(home, callerPid);
+    if (own?.sessionId !== undefined && own.sessionId !== input.session_id) {
+      stop("conversation_changed");
+    }
+    if (now - lastStartCheck >= START_CHECK_MS) {
+      lastStartCheck = now;
+      const started = sessions.processInfo([callerPid]).get(callerPid)?.started;
+      if (started !== undefined && started !== procStart) stop("employee_gone");
+    }
+  };
+  timer = setInterval(() => {
+    try {
+      round();
+      failedRounds = 0;
     } catch {
-      stop("store_failed");
+      // A list that stays out of reach is given up, so a prompt is never held for nothing.
+      failedRounds += 1;
+      if (failedRounds >= MAX_FAILED_ROUNDS) stop("store_failed");
     }
   }, pollMs);
 } catch {

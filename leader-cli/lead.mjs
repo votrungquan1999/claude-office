@@ -10,11 +10,13 @@ import {
   takeOver,
   takeOverAll,
 } from "./members.mjs";
+import { takeQuietNews } from "./news.mjs";
 import {
   answerQuestion,
   confirmHandedIn,
   leaveQuestion,
   showAtEmployee,
+  sweepQuestions,
   waitForQuestions,
 } from "./questions.mjs";
 import { readProcessTable } from "./sessions.mjs";
@@ -46,6 +48,27 @@ function takeListOption(args) {
 }
 
 /**
+ * Runs a command that a leader may run, except the listening one.
+ * @param {{db: import("node:sqlite").DatabaseSync, home: string, leader: object, table: Map<number, object>, now: number}} ctx - The list, the home folder, the leader, the process table and the time.
+ * @param {string} command - The command's name.
+ * @param {string[]} argv - The command's name and its arguments.
+ * @param {NodeJS.ProcessEnv} env - The environment.
+ * @returns {Promise<{code: number, text: string}>} The exit code and what to print.
+ */
+async function runCommand(ctx, command, argv, env) {
+  if (command === "show-at-employee") return showAtEmployee(ctx, argv.slice(1));
+  if (command === "leave") return leaveQuestion(ctx, argv.slice(1));
+  if (command === "answer")
+    return await answerQuestion(ctx, argv.slice(1), env);
+  if (command === "take-over" && argv[1] === "--all") return takeOverAll(ctx);
+  // A name of several words may come without quotes; its first word alone could fit somebody else.
+  const name = argv.slice(1).join(" ").trim();
+  // An empty name is part of every name, so it would fit whoever is the only one.
+  if (!name) return { code: 1, text: COMMANDS[command] };
+  return command === "give-back" ? giveBack(ctx, name) : takeOver(ctx, name);
+}
+
+/**
  * Runs one `lead` command.
  * @param {string[]} allArgs - The arguments after the command's name.
  * @param {NodeJS.ProcessEnv} env - The environment, which names the caller.
@@ -70,6 +93,12 @@ export async function run(allArgs, env) {
   try {
     const table = readProcessTable();
     followSessions(db, homedir(), table);
+    try {
+      sweepQuestions(db, homedir(), Date.now());
+    } catch (error) {
+      // An answer says by itself that the list cannot be written and where the owner can answer.
+      if (command !== "answer") throw error;
+    }
     confirmHandedIn(db, Date.now());
     const leader = identifyLeader(db, env);
     if (!leader) {
@@ -86,17 +115,10 @@ export async function run(allArgs, env) {
     }
     const ctx = { db, home: homedir(), leader, table, now: Date.now() };
     if (command === "wait") return await waitForQuestions(ctx, env);
-    if (command === "show-at-employee")
-      return showAtEmployee(ctx, argv.slice(1));
-    if (command === "leave") return leaveQuestion(ctx, argv.slice(1));
-    if (command === "answer")
-      return await answerQuestion(ctx, argv.slice(1), env);
-    if (command === "take-over" && argv[1] === "--all") return takeOverAll(ctx);
-    // A name of several words may come without quotes; its first word alone could fit somebody else.
-    const name = argv.slice(1).join(" ").trim();
-    // An empty name is part of every name, so it would fit whoever is the only one.
-    if (!name) return { code: 1, text: COMMANDS[command] };
-    return command === "give-back" ? giveBack(ctx, name) : takeOver(ctx, name);
+    const reply = await runCommand(ctx, command, argv, env);
+    // The leader tells the owner something with nearly every reply, so it reads first which questions are over.
+    const over = takeQuietNews(db, leader.company_folder);
+    return { ...reply, text: [...over, reply.text].join("\n\n") };
   } finally {
     db.close();
   }
