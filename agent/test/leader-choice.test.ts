@@ -489,6 +489,21 @@ describe("an employee that stops on a multiple-choice question", () => {
     ).toEqual([{ closed_reason: "handed_in" }]);
   });
 
+  it("keeps a small choice off the review list when its answer never reached the employee", async () => {
+    // Given an answer that is stored while the script never looks again
+    const { world, review, asked, answer } = await lateSmallChoice("60000");
+    const before = readFileSync(review, "utf8");
+    expect(answer.stdout).toContain("has not reached the employee yet");
+
+    // When the script ends without handing it in
+    asked.hook.kill("SIGKILL");
+    await asked.done;
+    await world.lead(["status"]);
+
+    // Then the review list is as it was
+    expect(readFileSync(review, "utf8")).toBe(before);
+  });
+
   it("says in the reply that a small choice could not be put on the review list, and still hands the answer in", async () => {
     // Given a review list that cannot be written
     const world = await leaderWorld(processes);

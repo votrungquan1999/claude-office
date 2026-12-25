@@ -68,15 +68,65 @@ export function takeQuietNews(db, companyFolder) {
 }
 
 /**
- * Marks news as read by the listening command.
+ * Who is reading: the leader's process and the conversation it is in; news counts as handled only for the same one.
+ * @typedef {{pid: number | null, procStart: string, session: string}} Reader
+ */
+
+/**
+ * Marks news as shown to the reader.
  * @param {import("node:sqlite").DatabaseSync} db - The list.
  * @param {string[]} ids - The news.
- * @param {{pid: number, procStart: string}} reader - The listening command's process.
+ * @param {Reader} reader - The leader's process and conversation.
  */
 export function markNewsSeen(db, ids, reader) {
   for (const id of ids) {
     db.prepare(
-      "UPDATE news SET seen = 1, seen_by_pid = ?, seen_by_proc_start = ? WHERE id = ? AND seen = 0",
-    ).run(reader.pid, reader.procStart, id);
+      "UPDATE news SET seen = 1, seen_by_pid = ?, seen_by_proc_start = ?, seen_by_session = ? WHERE id = ? AND seen IN (0, 1)",
+    ).run(reader.pid, reader.procStart, reader.session, id);
   }
+}
+
+/**
+ * News that was shown and not finished with: the leader's listening command did not start again in the same process and conversation.
+ * @param {import("node:sqlite").DatabaseSync} db - The list.
+ * @param {string} companyFolder - The leader's company.
+ * @returns {Array<{id: string, text: string, seen_by_pid: number | null, seen_by_proc_start: string | null, seen_by_session: string | null}>} The news.
+ */
+export function shownNews(db, companyFolder) {
+  return db
+    .prepare(
+      `SELECT id, text, seen_by_pid, seen_by_proc_start, seen_by_session FROM news WHERE company_folder = ? AND seen = 1 AND ${STILL_TRUE} ORDER BY created_at, rowid`,
+    )
+    .all(companyFolder);
+}
+
+/**
+ * Marks news as handled: its reader came back in the same process and conversation.
+ * @param {import("node:sqlite").DatabaseSync} db - The list.
+ * @param {string[]} ids - The news.
+ */
+export function settleNews(db, ids) {
+  for (const id of ids) {
+    db.prepare("UPDATE news SET seen = 2 WHERE id = ? AND seen = 1").run(id);
+  }
+}
+
+/**
+ * Adds a line of news that belongs to no question, such as the leader having been let go.
+ * @param {import("node:sqlite").DatabaseSync} db - The list.
+ * @param {{leader: {id: string, company_folder: string}, kind: string, text: string, now: number}} news - The leader, what happened, and what it reads.
+ */
+export function addLeaderNews(db, { leader, kind, text, now }) {
+  db.prepare(
+    `INSERT INTO news (id, leader_id, company_folder, kind, text, created_at, expires_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    randomUUID(),
+    leader.id,
+    leader.company_folder,
+    kind,
+    text,
+    now,
+    now + KEEP_MS,
+  );
 }

@@ -207,6 +207,11 @@ export async function leaderWorld(
 
   /** Starts the leader's listening command and waits until the list shows it listens; `heard` resolves with what it prints. */
   const listen = async () => {
+    // A restarted listening command shows a question that is still undecided and ends; the steady listener starts after that.
+    const undecided = db
+      .prepare("SELECT 1 FROM questions WHERE state = 'open' AND seen = 1")
+      .get();
+    if (undecided) await lead(["wait"]);
     const waiting = lead(["wait"]);
     // A listening command the test leaves running must not outlive it.
     strays.push(() => {

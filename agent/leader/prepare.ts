@@ -23,7 +23,7 @@ const MARK =
   "<!-- Written by the office for this company's leader, and replaced at every start. -->";
 
 const RULES_START =
-  "# Rules from the owner\n\nOne rule per line, in the owner's words. The leader reads this file when the owner asks it to apply one.\n";
+  "# Rules from the owner\n\nOne rule per line, in the owner's words. The leader gets all of them each time a question or news reaches it.\n";
 
 const REVIEW_START =
   "# Small choices the leader made\n\nThe owner's review list: each line is a small visible choice the leader took for an employee.\n";

@@ -309,6 +309,49 @@ describe("a question the owner settles at the employee", () => {
     expect(row(1).closed_reason).toBe("settled_at_employee");
   });
 
+  it("is not taken as settled by the leader's command when its script was killed and only an equal call of the same message has a result", async () => {
+    // Given a killed script that had found the first of two equal calls
+    const { world, conversation, row, hold } = await company();
+    const one = conversation.call("Bash", { command: "npm test" }, "m1");
+    const asked = await hold(1, "npm test");
+    asked.hook.kill("SIGKILL");
+    await asked.done;
+
+    // When the second call and the result of the first are written, and the leader runs a command
+    conversation.call("Bash", { command: "npm test" }, "m1");
+    conversation.result(one);
+    await world.lead(["status"]);
+
+    // Then the question counts as one whose script ended, not as answered at the employee
+    expect(row(1).closed_reason).toBe("script_killed");
+  });
+
+  it("does not take an equal earlier call for its own when that call's line is written again far after its result", async () => {
+    // Given an equal call that was done long before the prompt, and its line once more at the end of the file
+    const { world, conversation, row, hold } = await company();
+    const earlier = conversation.call("Bash", { command: "npm publish" });
+    conversation.result(earlier);
+    conversation.raw(
+      `${JSON.stringify({ type: "attachment", text: "x".repeat(400_000) })}\n`,
+    );
+    conversation.result(conversation.call("Bash", { command: "ls" }));
+    conversation.repeatCall(earlier);
+    const asked = await hold(1, "npm publish", { found: false });
+    const early = await settlesWithin(asked.done, HELD_MS);
+
+    // When the script is killed and the leader runs a command
+    asked.hook.kill("SIGKILL");
+    await asked.done;
+    await world.lead(["status"]);
+
+    // Then the question was held, and counts as one whose script ended, not as answered at the employee
+    expect(early).toBe(false);
+    expect(row(1)).toMatchObject({
+      call_ids: null,
+      closed_reason: "script_killed",
+    });
+  });
+
   it("is not kept open by an equal call of an older message that never got a result", async () => {
     // Given an old call without a result and a new equal call in a newer message
     const { conversation, hold } = await company();
@@ -581,9 +624,13 @@ describe("a question the owner settles at the employee", () => {
       expect(heard.stdout.startsWith(OVER)).toBe(true);
       expect(heard.stdout).toContain("git push");
       expect((await world.lead(["wait"])).stdout).not.toContain(OVER);
+      expect((await world.lead(["status"])).stdout).not.toContain(OVER);
     });
 
-    it.each([["leave", ["leave", "2", "--level", "medium", "--guess", "no"]]])(
+    it.each([
+      ["leave", ["leave", "2", "--level", "medium", "--guess", "no"]],
+      ["status", ["status"]],
+    ])(
       "says so before the reply of the leader's next command, here %s",
       async (_name, command) => {
         // Given a question of the owner that was settled at the employee, and another open one
@@ -601,6 +648,23 @@ describe("a question the owner settles at the employee", () => {
         expect(again.stdout).not.toContain(OVER);
       },
     );
+
+    it("says nothing about a question that was still the leader's own", async () => {
+      // Given a question the leader has read and not decided, settled at the employee
+      const { world, conversation, row, hold } = await company();
+      const callId = conversation.call("Bash", { command: "npm publish" });
+      const asked = await hold(1, "npm publish");
+      await world.lead(["wait"]);
+      conversation.result(callId);
+      await asked.done;
+
+      // When the leader runs a command
+      const reply = await world.lead(["status"]);
+
+      // Then the reply does not name the question
+      expect(row(1).closed_reason).toBe("settled_at_employee");
+      expect(reply.stdout).not.toContain("Question 1");
+    });
   });
 
   describe("after an answer was handed in", () => {
@@ -633,6 +697,41 @@ describe("a question the owner settles at the employee", () => {
       expect(reply.stdout).toContain("The employee took it");
       expect(run.row(1).confirmed_at).not.toBeNull();
     });
+
+    it.each([
+      ["within the watch", "8000", "The employee took it"],
+      ["after the watch", "300", "has not shown a result yet"],
+    ])(
+      "confirms it %s when the call and its result are written only after the hand-in",
+      async (_when, confirmMs, says) => {
+        // Given an answer handed in to a prompt whose message is not in the file, with an equal call that was done before
+        const { world, conversation, row, hold } = await company();
+        conversation.result(
+          conversation.call("Bash", { command: "npm publish" }),
+        );
+        const asked = await hold(1, "npm publish", { found: false });
+        const answering = world.lead(["answer", "1", "yes", ...WHY], {
+          OFFICE_CONFIRM_WAIT_MS: confirmMs,
+        });
+        await asked.done;
+        if (confirmMs === "300") await answering;
+        expect(row(1).confirmed_at).toBeNull();
+
+        // When the call and its result are written together, and the leader runs a command
+        conversation.inOneWrite(() => {
+          conversation.result(
+            conversation.call("Bash", { command: "npm publish" }),
+          );
+        });
+        const reply = await answering;
+        await world.lead(["status"]);
+
+        // Then the reply says what was known at that time and the record is confirmed
+        expect(reply.stdout).toContain(says);
+        expect(row(1)).toMatchObject({ closed_reason: "handed_in" });
+        expect(row(1).confirmed_at).not.toBeNull();
+      },
+    );
 
     it("warns that the employee may not have taken it when no result shows and its status still says waiting", async () => {
       // Given an answer handed in to an employee that still shows a prompt

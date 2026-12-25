@@ -571,11 +571,13 @@ describe("a question the leader has not decided in time becomes the owner's and 
     world.ask(
       anna,
       permissionPayload(anna.sessionId, world.company, "make deploy"),
-      { OFFICE_WAIT_DEAF_MS: "1500", OFFICE_WAIT_READY_MS: "50" },
+      { OFFICE_WAIT_DEAF_MS: "1000", OFFICE_WAIT_READY_MS: "50" },
     );
+    // The leader is at work until its next listening command runs, however long a busy Mac takes to start that
+    world.fake.updateSession(world.leader.session_id, { status: "busy" });
     await listening.heard;
-    // The leader's next listening command starts a moment later, as after every answer
     const second = await world.listen();
+    world.fake.updateSession(world.leader.session_id, { status: "idle" });
 
     // When more than the allowed deaf time passes
     await new Promise((resolve) => setTimeout(resolve, 2500));

@@ -157,7 +157,7 @@ function labelOf(entry) {
  * @param {{cwd?: string}} entry - A session, or an employee's row, which stores an unknown folder as an empty text.
  * @returns {string} The folder, or words that say it is not known.
  */
-function folderOf(entry) {
+export function folderOf(entry) {
   return entry.cwd || "an unknown folder";
 }
 
@@ -476,19 +476,19 @@ export function mayLead(db, leader) {
 }
 
 /**
- * Gives an employee of the leader's company back to the owner.
- * @param {{db: import("node:sqlite").DatabaseSync, home: string, leader: {id: string, company_folder: string}, now: number}} ctx - The list and the leader.
- * @param {string} query - The name the employee shows now, or its session id, the start of it or its link.
- * @returns {{code: number, text: string}} The reply.
+ * The employees of a company, each with the name it shows now.
+ * @param {import("node:sqlite").DatabaseSync} db - The list.
+ * @param {string} home - The user's home folder.
+ * @param {string} companyFolder - The company folder.
+ * @returns {Array<{id: number, session_id: string, cwd: string, shown: string, bridge: string | null | undefined}>} Their rows.
  */
-export function giveBack(ctx, query) {
-  const { db, home, leader, now } = ctx;
+export function employeesOf(db, home, companyFolder) {
   const registry = readRegistry(home);
-  const rows = db
+  return db
     .prepare(
       "SELECT * FROM employees WHERE company_folder = ? AND state = 'member' ORDER BY id",
     )
-    .all(leader.company_folder)
+    .all(companyFolder)
     .map((row) => {
       // A name given since the hand-over counts, so the one shown now is looked up first.
       const live = registry.find((entry) => entry.sessionId === row.session_id);
@@ -498,6 +498,17 @@ export function giveBack(ctx, query) {
         bridge: live?.bridgeSessionId ?? row.bridge_session_id,
       };
     });
+}
+
+/**
+ * Gives an employee of the leader's company back to the owner.
+ * @param {{db: import("node:sqlite").DatabaseSync, home: string, leader: {id: string, company_folder: string}, now: number}} ctx - The list and the leader.
+ * @param {string} query - The name the employee shows now, or its session id, the start of it or its link.
+ * @returns {{code: number, text: string}} The reply.
+ */
+export function giveBack(ctx, query) {
+  const { db, home, leader, now } = ctx;
+  const rows = employeesOf(db, home, leader.company_folder);
   const wantedLink = query.replace(/^https:\/\/claude\.ai\/code\//, "");
   const wanted = comparable(query);
   const byId = rows.filter(

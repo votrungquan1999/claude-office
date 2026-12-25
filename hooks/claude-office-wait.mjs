@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-// Holds an employee's prompt for its leader and prints the leader's answer.
-// Printing nothing and exiting 0 leaves the normal prompt to the owner, so every failure ends that way, and never with exit 2.
+// Holds an employee's prompt for its leader and prints the leader's answer; at the end of a leader's turn it can send the leader back to listen.
+// Printing nothing and exiting 0 leaves the normal prompt to the owner and lets a turn end, so every failure ends that way, and never with exit 2.
 import { statSync } from "node:fs";
 import { homedir } from "node:os";
+import { fileURLToPath } from "node:url";
 
 /** Rounds in a row that may fail to reach the list before the script gives the prompt back. */
 const MAX_FAILED_ROUNDS = 20;
@@ -12,6 +13,10 @@ const START_CHECK_MS = 10_000;
 
 /** How long a stopped script looks for the result that Esc at the employee writes. */
 const RESULT_AFTER_STOP_MS = 1000;
+
+/** A path as one shell word: bare when it is plain, quoted otherwise. */
+const shellWord = (path) =>
+  /^[\w./-]+$/.test(path) ? path : `'${path.replaceAll("'", "'\\''")}'`;
 
 /** Ends the script without output. */
 const leave = () => process.exit(0);
@@ -54,6 +59,33 @@ function readStdin() {
   });
 }
 
+/**
+ * Answers the end of a leader's turn; any failure lets the turn end, so a broken list never traps the leader.
+ * @param {URL} code - The folder of the leader's code.
+ * @param {string} home - The user's home folder.
+ * @param {object} input - The hook's input.
+ * @param {number} callerPid - The session's process.
+ */
+async function endOfTurn(code, home, input, callerPid) {
+  const { listFolder, openList } = await import(`${code.href}db.mjs`);
+  const list = listArgument();
+  const db = openList(listFolder(home, list), 1000);
+  if (!db) return;
+  const { endOfTurn: check } = await import(`${code.href}listening.mjs`);
+  const lead = fileURLToPath(new URL("lead.mjs", code));
+  const command = `node ${shellWord(lead)}${list ? ` --list ${shellWord(list)}` : ""}`;
+  const answer = await check(db, home, input, {
+    callerPid,
+    leadCommand: command,
+  });
+  // The line must be out before the script ends, or a pipe could lose it.
+  if (answer) {
+    await new Promise((resolve) =>
+      process.stdout.write(`${JSON.stringify(answer)}\n`, resolve),
+    );
+  }
+}
+
 try {
   const raw = await readStdin();
   if (raw === undefined) leave();
@@ -63,6 +95,10 @@ try {
   if (!Number.isInteger(callerPid) || callerPid <= 0) leave();
   const home = homedir();
   const code = new URL("../leader-cli/", import.meta.url);
+  if (input?.hook_event_name === "Stop") {
+    await endOfTurn(code, home, input, callerPid);
+    leave();
+  }
   const questions = await import(`${code.href}questions.mjs`);
   // Decided from the input alone, before the list is opened.
   if (!questions.mayHold(input)) leave();

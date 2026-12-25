@@ -20,6 +20,7 @@ import {
   waitForQuestions,
 } from "./questions.mjs";
 import { readProcessTable } from "./sessions.mjs";
+import { statusText } from "./status.mjs";
 
 /** The commands, each with its one-line help. */
 const COMMANDS = {
@@ -28,6 +29,8 @@ const COMMANDS = {
   "give-back":
     "give-back <name | link | id>: give an employee back to the owner",
   wait: "wait: print the questions of the employees and end; run it in the background and run it again after every answer",
+  status:
+    "status: print your employees, what the owner lets you do, the open questions and whose they are, and the owner's rules; run it after a start, a wake or /clear, or when unsure",
   answer:
     'answer <number> yes | no "<text for the employee>" | choose "<pick>" ... --why "<reason>" --level <not_severe|medium|severe> --sure <0-100> [--small] [--owner "<the owner\'s words>" --where chat|employee | --rule "<a line of rules.md>"]: answer a permission or a multiple-choice question; a question that is the owner\'s needs their words or a rule; --small puts a small visible choice on the owner\'s review list',
   leave:
@@ -56,6 +59,7 @@ function takeListOption(args) {
  * @returns {Promise<{code: number, text: string}>} The exit code and what to print.
  */
 async function runCommand(ctx, command, argv, env) {
+  if (command === "status") return statusText(ctx);
   if (command === "show-at-employee") return showAtEmployee(ctx, argv.slice(1));
   if (command === "leave") return leaveQuestion(ctx, argv.slice(1));
   if (command === "answer")
