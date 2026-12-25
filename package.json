@@ -21,7 +21,8 @@
     "layout": "tsx scripts/generate-office-layout.ts",
     "predev": "npm run assets",
     "prebuild": "npm run assets",
-    "setup": "node --import tsx agent/setup/index.ts"
+    "setup": "node --import tsx agent/setup/index.ts",
+    "leader": "node --import tsx agent/leader/start.ts"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

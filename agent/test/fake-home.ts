@@ -58,6 +58,26 @@ export interface FakeHome {
   remove(): void;
 }
 
+/**
+ * The line Claude Code writes near the top of a conversation that came from another one.
+ * @param sessionId - The new conversation.
+ * @param from - The conversation it came from.
+ * @param via - How it came from it: `clear` after `/clear`.
+ * @returns The record.
+ */
+export function derivedFrom(
+  sessionId: string,
+  from: string,
+  via = "clear",
+): object {
+  return {
+    type: "derived-from",
+    v: 1,
+    sessionId,
+    sessions: [{ type: "claude_code_session", id: from, via }],
+  };
+}
+
 let nextPid = 40_000;
 
 /**

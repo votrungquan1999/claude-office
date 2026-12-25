@@ -15,6 +15,8 @@ export interface HireLaunch {
   claudePath: string;
   /** Absent for a blank hire. */
   message?: string;
+  /** Further claude options after the fixed ones (a leader's name and permission mode); absent for a plain hire. */
+  extraArgs?: string[];
 }
 
 const run = promisify(execFile);
@@ -61,9 +63,14 @@ function shellQuote(value: string): string {
   return `'${value.replaceAll("'", "'\\''")}'`;
 }
 
-/** A zsh word for a session id: bare when it is plain, quoted otherwise. */
-function idWord(sessionId: string): string {
-  return /^[\w-]+$/.test(sessionId) ? sessionId : shellQuote(sessionId);
+/** A zsh word for a session id or an option: bare when it is plain, quoted otherwise. */
+function plainWord(value: string): string {
+  return /^[\w-]+$/.test(value) ? value : shellQuote(value);
+}
+
+/** The extra claude options as zsh words, each with its leading space; empty when there are none. */
+function extraWords(extraArgs: string[] | undefined): string {
+  return (extraArgs ?? []).map((arg) => ` ${plainWord(arg)}`).join("");
 }
 
 /** The script lines that record the terminal device the window runs on and the shell's own pid with its start time, so the agent can later tell claude (which keeps the pid through `exec`) from any other process. */
@@ -84,11 +91,11 @@ function recordTty(ttyFile: string): string[] {
  * @returns The script text.
  */
 export function buildHireScript(
-  launch: Pick<HireLaunch, "sessionId" | "folder" | "claudePath">,
+  launch: Pick<HireLaunch, "sessionId" | "folder" | "claudePath" | "extraArgs">,
   messageFile: string | undefined,
   ttyFile?: string,
 ): string {
-  const command = `exec ${shellQuote(launch.claudePath)} --remote-control --session-id ${idWord(launch.sessionId)}`;
+  const command = `exec ${shellQuote(launch.claudePath)} --remote-control --session-id ${plainWord(launch.sessionId)}${extraWords(launch.extraArgs)}`;
   return [
     "#!/bin/zsh",
     `cd ${shellQuote(launch.folder)} || exit 1`,
@@ -109,17 +116,27 @@ export function buildHireScript(
 /**
  * The script a woken window runs: it resumes the conversation in the folder it started in.
  * @param wake - The conversation, its start folder and the claude binary.
+ * @param ttyFile - Where the script records its terminal device (and, beside it, its pid).
+ * @param messageFile - Where a first message was stored; absent for a plain wake, which sends none.
  * @returns The script text.
  */
 export function buildWakeScript(
-  wake: Pick<HireLaunch, "sessionId" | "folder" | "claudePath">,
+  wake: Pick<HireLaunch, "sessionId" | "folder" | "claudePath" | "extraArgs">,
   ttyFile?: string,
+  messageFile?: string,
 ): string {
+  const command = `exec ${shellQuote(wake.claudePath)} --resume ${plainWord(wake.sessionId)} --remote-control${extraWords(wake.extraArgs)}`;
   return [
     "#!/bin/zsh",
     `cd ${shellQuote(wake.folder)} || exit 1`,
     ...(ttyFile ? recordTty(ttyFile) : []),
-    `exec ${shellQuote(wake.claudePath)} --resume ${idWord(wake.sessionId)} --remote-control`,
+    ...(messageFile === undefined
+      ? [command]
+      : [
+          `msg=$(cat ${shellQuote(messageFile)})`,
+          `rm -f ${shellQuote(messageFile)}`,
+          `${command} -- "$msg"`,
+        ]),
     "",
   ].join("\n");
 }
@@ -130,15 +147,29 @@ export function buildWakeScript(
  * @returns The path of the script to open.
  */
 export function writeWakeFile(
-  wake: Pick<HireLaunch, "home" | "sessionId" | "folder" | "claudePath">,
+  wake: Pick<
+    HireLaunch,
+    "home" | "sessionId" | "folder" | "claudePath" | "extraArgs" | "message"
+  >,
 ): string {
   const script = launchFile(wake.home, wake.sessionId, "command");
+  const messageFile =
+    wake.message === undefined
+      ? undefined
+      : launchFile(wake.home, wake.sessionId, "msg");
   mkdirSync(launchDir(wake.home), { recursive: true, mode: 0o700 });
   // An earlier window's device and id would pass for this window's.
   removeWindowRecord(wake.home, wake.sessionId);
+  if (messageFile !== undefined && wake.message !== undefined) {
+    writeFileAtomic(messageFile, wake.message, 0o600);
+  }
   writeFileAtomic(
     script,
-    buildWakeScript(wake, launchFile(wake.home, wake.sessionId, "tty")),
+    buildWakeScript(
+      wake,
+      launchFile(wake.home, wake.sessionId, "tty"),
+      messageFile,
+    ),
     0o700,
   );
   return script;

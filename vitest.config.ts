@@ -11,6 +11,8 @@ export default defineConfig({
     globals: true,
     setupFiles: ["./vitest.setup.ts"],
     include: ["src/**/*.test.{ts,tsx}", "agent/**/*.test.ts"],
+    // The leader's tests start several real programs one after another, which can exceed the 5 s default.
+    testTimeout: 60_000,
     // MongoMemoryReplSet.create() in beforeAll can exceed the 10 s default.
     hookTimeout: 60_000,
   },

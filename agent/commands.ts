@@ -159,7 +159,7 @@ export interface CommandPoller {
  * @param home - The user's home folder.
  * @returns An executable path, or undefined when claude is not installed where the agent can see.
  */
-function findClaude(home: string): string | undefined {
+export function findClaude(home: string): string | undefined {
   const dirs = [
     ...(process.env.PATH ?? "").split(delimiter),
     ...FALLBACK_BIN_DIRS,
