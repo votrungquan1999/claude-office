@@ -113,6 +113,7 @@ export const REST_ROOM = {
             { $eq: ["$state", "wentHome"] },
           ],
         },
+        // biome-ignore lint/suspicious/noThenProperty: "then" is the $switch branch key, not a thenable
         then: "$restRoom",
       },
       // A woken window that never finished opening keeps the room it was woken into
@@ -120,6 +121,7 @@ export const REST_ROOM = {
         case: {
           $or: [{ $eq: ["$waitingAtMac", true] }, { $eq: ["$starting", true] }],
         },
+        // biome-ignore lint/suspicious/noThenProperty: "then" is the $switch branch key, not a thenable
         then: { $ifNull: ["$restRoom", "waitingForYou"] },
       },
       // The owner moved this Review or question to Idle
@@ -130,6 +132,7 @@ export const REST_ROOM = {
             marksRoom("$reviewSeenAt"),
           ],
         },
+        // biome-ignore lint/suspicious/noThenProperty: "then" is the $switch branch key, not a thenable
         then: "idle",
       },
       // The owner moved this Working to Idle and it started nothing since
@@ -141,6 +144,7 @@ export const REST_ROOM = {
             { $eq: ["$idledActivityAt", "$activityAt"] },
           ],
         },
+        // biome-ignore lint/suspicious/noThenProperty: "then" is the $switch branch key, not a thenable
         then: "idle",
       },
       // A Review, or an Idle the owner moved to Review
@@ -153,6 +157,7 @@ export const REST_ROOM = {
             },
           ],
         },
+        // biome-ignore lint/suspicious/noThenProperty: "then" is the $switch branch key, not a thenable
         then: "review",
       },
       // A question, or work cut off mid-way, waits for the owner
@@ -163,6 +168,7 @@ export const REST_ROOM = {
             ["waitingForYou", "working", "thinking", "needsPermission"],
           ],
         },
+        // biome-ignore lint/suspicious/noThenProperty: "then" is the $switch branch key, not a thenable
         then: "waitingForYou",
       },
     ],
