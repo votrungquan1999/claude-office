@@ -53,6 +53,9 @@ try {
     process.env.OFFICE_WAIT_GAP_MS,
     questions.LISTENER_GAP_MS,
   );
+  const kind = questions.questionKind(input);
+  // A multiple-choice prompt of an unknown shape is left to the owner.
+  if (kind === undefined) leave();
   const caller = { pid: callerPid, sessionId: input.session_id };
   const company = (employee) =>
     db
@@ -70,7 +73,8 @@ try {
     const employee = questions.findEmployee(db, home, caller);
     if (!employee) return undefined;
     const leader = leaderOf(employee);
-    if (!leader || company(employee)?.right_permissions !== 1) return undefined;
+    if (!leader || company(employee)?.[questions.RIGHT_OF[kind]] !== 1)
+      return undefined;
     // The leader's own prompts are never held.
     if (leader.pid === callerPid) return undefined;
     const table = sessions.processInfo([

@@ -37,6 +37,29 @@ export function permissionPayload(
   };
 }
 
+/** One question of a multiple-choice prompt, as Claude Code sends it. */
+export interface ChoiceQuestion {
+  question: string;
+  header?: string;
+  options: Array<{ label: string; description?: string }>;
+  multiSelect?: boolean;
+}
+
+/** A multiple-choice prompt (the AskUserQuestion tool) as Claude Code sends it to a hook. */
+export function choicePayload(
+  sessionId: string,
+  cwd: string,
+  questions: ChoiceQuestion[],
+) {
+  return {
+    hook_event_name: "PermissionRequest",
+    session_id: sessionId,
+    cwd,
+    tool_name: "AskUserQuestion",
+    tool_input: { questions },
+  };
+}
+
 /** Waits until a check holds, looking every 20 ms. */
 export async function until(
   check: () => boolean,

@@ -21,7 +21,7 @@ const COMMANDS = {
     "give-back <name | link | id>: give an employee back to the owner",
   wait: "wait: print the questions of the employees and end; run it in the background and run it again after every answer",
   answer:
-    'answer <number> yes | no "<text for the employee>" --why "<reason>" --level <not_severe|medium|severe> --sure <0-100>: answer a permission question',
+    'answer <number> yes | no "<text for the employee>" | choose "<pick>" ... --why "<reason>" --level <not_severe|medium|severe> --sure <0-100> [--small]: answer a permission or a multiple-choice question; --small puts a small visible choice on the owner\'s review list',
 };
 
 /**

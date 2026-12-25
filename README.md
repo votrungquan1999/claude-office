@@ -44,7 +44,7 @@
 Claude Code hooks -> local agent (on each Mac) -> MongoDB <- web app <- your browser
 ```
 
-- **Hooks:** a small script reduces each Claude Code event and hands it to the agent on the same Mac. It never blocks Claude and always exits quietly. The one exception is the optional leader (see [SETUP.md](SETUP.md#the-leaders-waiting-hook)): on a Mac that started a leader, a second script may hold a permission prompt of the leader's employees while the leader decides.
+- **Hooks:** a small script reduces each Claude Code event and hands it to the agent on the same Mac. It never blocks Claude and always exits quietly. The one exception is the optional leader (see [SETUP.md](SETUP.md#the-leaders-waiting-hook)): on a Mac that started a leader, a second script may hold a permission prompt or a multiple-choice question of the leader's employees while the leader decides.
 - **Agent:** a background job (launchd) on each Mac that tracks sessions and writes changes to MongoDB.
 - **MongoDB:** the one shared database.
 - **Web app:** a Next.js app that reads MongoDB and polls for changes while the tab is visible.

@@ -30,3 +30,29 @@ export function parsePermissionOutput(stdout: string) {
   }
   return permissionOutput.parse(JSON.parse(stdout));
 }
+
+/** What a PermissionRequest hook prints to answer a multiple-choice prompt: allow, with the prompt's own input plus the answers keyed by question text. */
+export const choiceOutput = z.strictObject({
+  hookSpecificOutput: z.strictObject({
+    hookEventName: z.literal("PermissionRequest"),
+    decision: z.strictObject({
+      behavior: z.literal("allow"),
+      updatedInput: z.object({
+        questions: z.array(z.unknown()),
+        answers: z.record(z.string(), z.string()),
+      }),
+    }),
+  }),
+});
+
+/**
+ * Parses what a hook printed for a multiple-choice prompt: one line of JSON in the documented shape.
+ * @param stdout - The hook's whole output.
+ * @returns The parsed output; throws when it does not fit.
+ */
+export function parseChoiceOutput(stdout: string) {
+  if (!stdout.endsWith("\n") || stdout.trim().includes("\n")) {
+    throw new Error(`output is not exactly one line: ${stdout}`);
+  }
+  return choiceOutput.parse(JSON.parse(stdout));
+}
