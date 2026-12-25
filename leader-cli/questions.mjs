@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { followCalls, followConversation } from "./conversation.mjs";
 import { addLog, KEEP_MS, removeOld } from "./db.mjs";
 import { clearedConversations, continuesConversation } from "./members.mjs";
 import {
@@ -145,7 +146,7 @@ export function leaderReadiness(home, leader, table) {
  * Stores a new question in one transaction that also re-checks the right and the leader.
  * @param {import("node:sqlite").DatabaseSync} db - The list.
  * @param {string} home - The user's home folder.
- * @param {{employee: object, leader: {id: string}, input: object, raw: string, pid: number, procStart: string, now: number}} asked - Who asks what.
+ * @param {{employee: object, leader: {id: string}, input: object, raw: string, pid: number, procStart: string, conversationEnd?: object, now: number}} asked - Who asks what, and where the conversation file ended when the script started.
  * @returns {{id: string, seq: number} | undefined} The question, or undefined when the right or the leader changed meanwhile.
  */
 export function insertQuestion(db, home, asked) {
@@ -176,8 +177,8 @@ export function insertQuestion(db, home, asked) {
       .prepare("SELECT COALESCE(MAX(seq), 0) + 1 AS seq FROM questions")
       .get();
     db.prepare(
-      `INSERT INTO questions (id, seq, company_folder, leader_id, employee_session_id, employee_name, employee_pid, employee_proc_start, agent_id, kind, tool_name, cwd, payload, hook_pid, hook_proc_start, state, parts, owner_only, created_at, expires_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?)`,
+      `INSERT INTO questions (id, seq, company_folder, leader_id, employee_session_id, employee_name, employee_pid, employee_proc_start, agent_id, kind, tool_name, cwd, payload, conversation_end, hook_pid, hook_proc_start, state, parts, owner_only, created_at, expires_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?)`,
     ).run(
       id,
       seq,
@@ -192,6 +193,7 @@ export function insertQuestion(db, home, asked) {
       typeof input.tool_name === "string" ? input.tool_name : null,
       typeof input.cwd === "string" ? input.cwd : employee.cwd,
       raw,
+      asked.conversationEnd ? JSON.stringify(asked.conversationEnd) : null,
       process.pid,
       hookStart,
       JSON.stringify(
@@ -272,6 +274,53 @@ export function closeQuestion(db, id, reason, now) {
       "UPDATE questions SET state = 'closed', closed_reason = ?, decided_by = 'nobody', closed_at = ?, rev = rev + 1 WHERE id = ? AND state IN ('open', 'with_owner')",
     )
     .run(reason, now, id).changes;
+}
+
+/**
+ * Closes a question that was settled at the employee, whether it was held or its answer was already stored but not printed.
+ * @param {import("node:sqlite").DatabaseSync} db - The list.
+ * @param {string} id - The question.
+ * @param {number} now - Epoch milliseconds.
+ * @returns {number} How many rows changed: 1 when this call closed it, 0 when it had been closed already.
+ */
+export function settleAtEmployee(db, id, now) {
+  return db
+    .prepare(
+      "UPDATE questions SET state = 'closed', closed_reason = 'settled_at_employee', decided_by = 'at_employee', closed_at = ?, rev = rev + 1 WHERE id = ? AND state IN ('open', 'with_owner', 'answered')",
+    )
+    .run(now, id).changes;
+}
+
+/**
+ * Keeps the ids of the conversation file's calls that are this question; they are never added to later.
+ * @param {import("node:sqlite").DatabaseSync} db - The list.
+ * @param {string} id - The question.
+ * @param {string[]} calls - The ids.
+ */
+export function storeCalls(db, id, calls) {
+  db.prepare(
+    "UPDATE questions SET call_ids = ? WHERE id = ? AND call_ids IS NULL",
+  ).run(JSON.stringify(calls), id);
+}
+
+/**
+ * Looks from outside the waiting script whether a question's result is in the employee's conversation.
+ * @param {{payload: string, call_ids: string | null, conversation_end: string | null}} question - The question's row.
+ * @returns {(() => boolean) | undefined} Looks at the file and tells whether the result is there; undefined when the file cannot tell.
+ */
+function followQuestion(question) {
+  if (question.call_ids !== null) {
+    return followCalls(
+      JSON.parse(question.payload),
+      JSON.parse(question.call_ids),
+    );
+  }
+  if (question.conversation_end === null) return undefined;
+  // The script can end before the prompt's message is written, so its calls are looked for here.
+  return followConversation(
+    JSON.parse(question.payload),
+    JSON.parse(question.conversation_end),
+  )?.settled;
 }
 
 /**
@@ -666,10 +715,11 @@ function choiceAnswer(input, answers) {
   });
 }
 
-/** What the owner may be told about how a question ended, by the reason it closed. */
+/** How a question ended, by the reason it closed. */
 const CLOSED_TEXT = {
   handed_in: "it was already answered and handed in",
-  settled_at_employee: "the owner answered it at the employee",
+  settled_at_employee:
+    "it was closed at the employee, not by you: the owner answered it there, pressed Esc, or Claude Code settled it itself",
   let_go: "it was let go to the employee's own prompt",
   given_back: "the employee was given back",
   right_off: "the switch for it went off",
@@ -781,6 +831,87 @@ function scriptRuns(ctx, question) {
 }
 
 /**
+ * Tells the leader why a question takes nothing any more.
+ * @param {{seq: number, state: string, closed_reason: string | null}} question - The question's row.
+ * @returns {string} The sentence.
+ */
+function endedText(question) {
+  if (question.state !== "closed") {
+    return `Question ${question.seq} is no longer open (${question.state}).`;
+  }
+  const how = CLOSED_TEXT[question.closed_reason] ?? question.closed_reason;
+  const rest =
+    question.closed_reason === "settled_at_employee"
+      ? " Do not bring it up again."
+      : "";
+  return `Question ${question.seq} is closed: ${how}.${rest}`;
+}
+
+/**
+ * Notes that the employee's conversation shows the result of a handed-in answer.
+ * @param {import("node:sqlite").DatabaseSync} db - The list.
+ * @param {string} id - The question.
+ * @param {number} now - Epoch milliseconds.
+ */
+function markConfirmed(db, id, now) {
+  db.prepare(
+    "UPDATE questions SET confirmed_at = ?, rev = rev + 1 WHERE id = ? AND state = 'closed' AND closed_reason = 'handed_in' AND confirmed_at IS NULL",
+  ).run(now, id);
+}
+
+/** How long after the hand-in a later command still looks for the employee's result. */
+const CONFIRM_LOOK_MS = 60 * 60 * 1000;
+
+/**
+ * Marks the handed-in answers whose results have appeared in the employees' conversations since the leader last looked.
+ * @param {import("node:sqlite").DatabaseSync} db - The list.
+ * @param {number} now - Epoch milliseconds.
+ */
+export function confirmHandedIn(db, now) {
+  // Every command reads each file again from its start, so an employee that never answers must not be read for ever.
+  const rows = db
+    .prepare(
+      "SELECT id, payload, call_ids, conversation_end FROM questions WHERE state = 'closed' AND closed_reason = 'handed_in' AND confirmed_at IS NULL AND (call_ids IS NOT NULL OR conversation_end IS NOT NULL) AND closed_at > ? ORDER BY closed_at DESC, id DESC LIMIT 50",
+    )
+    .all(now - CONFIRM_LOOK_MS);
+  for (const row of rows) {
+    if (followQuestion(row)?.()) markConfirmed(db, row.id, now);
+  }
+}
+
+/**
+ * Watches for a while whether the employee took a handed-in answer, which shows as the result of its call in the conversation.
+ * @param {{db: import("node:sqlite").DatabaseSync, home: string}} ctx - The list and the home folder.
+ * @param {object} question - The question's row.
+ * @param {NodeJS.ProcessEnv} env - The environment, where tests shorten the watch.
+ * @returns {Promise<string>} A sentence for the leader, or an empty text when the conversation says nothing.
+ */
+async function confirmHandIn(ctx, question, env) {
+  const { db, home } = ctx;
+  const row = db
+    .prepare(
+      "SELECT payload, call_ids, conversation_end FROM questions WHERE id = ?",
+    )
+    .get(question.id);
+  const taken = followQuestion(row);
+  if (taken === undefined) return "";
+  const limit = Date.now() + envMs(env.OFFICE_CONFIRM_WAIT_MS, 5000);
+  for (;;) {
+    if (taken()) {
+      markConfirmed(db, question.id, Date.now());
+      return " The employee took it: its result is in the conversation.";
+    }
+    if (Date.now() >= limit) break;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  // The status is only a hint, and with a second prompt open it can be a false alarm.
+  if (readSessionFile(home, question.employee_pid)?.status === "waiting") {
+    return ` The employee still shows a prompt, so it may not have taken the answer. The owner can look: ${whereText(home, question)}`;
+  }
+  return " It has not shown a result yet (a command can still be running).";
+}
+
+/**
  * Stores the leader's yes or no, or its choice, for a question that is the leader's or, with the owner's words or a rule of the owner's, for one that is the owner's.
  * @param {{db: import("node:sqlite").DatabaseSync, home: string, leader: {id: string, company_folder: string}, table: Map<number, {started: string}>, now: number}} ctx - The list and the leader.
  * @param {string[]} args - The arguments after `answer`.
@@ -842,10 +973,7 @@ export async function answerQuestion(ctx, args, env = process.env) {
     if (question.closed_reason === "script_killed") return scriptEnded;
     return {
       code: 1,
-      text:
-        question.state === "closed"
-          ? `Question ${read.seq} is closed: ${CLOSED_TEXT[question.closed_reason] ?? question.closed_reason}. Nothing was sent.${read.owner && !lost ? " The owner's words are kept in the record." : lost}`
-          : `Question ${read.seq} is no longer open (${question.state}): nothing was sent.${lost}`,
+      text: `${endedText(question)} Nothing was sent.${lost}`,
     };
   }
   const level = countedLevel(question.level, read.level);
@@ -979,20 +1107,27 @@ export async function answerQuestion(ctx, args, env = process.env) {
       text: `The answer to question ${read.seq} is stored but has not reached the employee yet. Do not tell the owner it was passed on; if it does not arrive, the owner can answer at the employee: ${whereText(home, question)}`,
     };
   }
+  if (handed.closed_reason === "settled_at_employee") {
+    return {
+      code: 1,
+      text: `${endedText({ ...question, ...handed })} Your answer was not used.`,
+    };
+  }
   if (handed.closed_reason !== "handed_in") {
     return {
       code: 1,
       text: `The answer to question ${read.seq} did not arrive: ${CLOSED_TEXT[handed.closed_reason] ?? handed.closed_reason}. The owner can answer at the employee: ${whereText(home, question)}`,
     };
   }
+  const confirmed = await confirmHandIn(ctx, question, env);
   if (!chosen) {
     return {
       code: 0,
-      text: `Answered question ${read.seq} with ${read.verdict}, ${basis === "owner" ? "on the owner's words" : basis === "rule" ? "on the owner's rule" : "on your own judgment"} ${counted}. It was handed in to the employee.`,
+      text: `Answered question ${read.seq} with ${read.verdict}, ${basis === "owner" ? "on the owner's words" : basis === "rule" ? "on the owner's rule" : "on your own judgment"} ${counted}. It was handed in to the employee.${confirmed}`,
     };
   }
   const notes = [
-    `Answered question ${read.seq} with your choice, ${basis === "owner" ? "on the owner's words" : basis === "rule" ? "on the owner's rule" : "on your own judgment"} ${counted}. It was handed in to the employee.`,
+    `Answered question ${read.seq} with your choice, ${basis === "owner" ? "on the owner's words" : basis === "rule" ? "on the owner's rule" : "on your own judgment"} ${counted}. It was handed in to the employee.${confirmed}`,
   ];
   if (chosen.own.length > 0) {
     notes.push(
@@ -1073,7 +1208,7 @@ export function leaveQuestion(ctx, args) {
       db.exec("ROLLBACK");
       return {
         code: 1,
-        text: `Question ${read.seq} is no longer open (${question.state}): nothing was changed.`,
+        text: `${endedText(question)} Nothing was changed.`,
       };
     }
     // Without its script the chat cannot take the owner's answer, so the owner must not be offered it here.

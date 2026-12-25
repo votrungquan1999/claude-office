@@ -68,6 +68,7 @@ CREATE TABLE IF NOT EXISTS questions (
   cwd TEXT,
   payload TEXT,
   call_ids TEXT,
+  conversation_end TEXT,
   hook_pid INTEGER,
   hook_proc_start TEXT,
   state TEXT NOT NULL DEFAULT 'open',

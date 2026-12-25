@@ -12,6 +12,7 @@ import {
 } from "./members.mjs";
 import {
   answerQuestion,
+  confirmHandedIn,
   leaveQuestion,
   showAtEmployee,
   waitForQuestions,
@@ -69,6 +70,7 @@ export async function run(allArgs, env) {
   try {
     const table = readProcessTable();
     followSessions(db, homedir(), table);
+    confirmHandedIn(db, Date.now());
     const leader = identifyLeader(db, env);
     if (!leader) {
       return {

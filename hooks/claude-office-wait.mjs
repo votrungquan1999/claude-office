@@ -38,6 +38,11 @@ try {
   if (!Number.isInteger(callerPid) || callerPid <= 0) leave();
   const home = homedir();
   const code = new URL("../leader-cli/", import.meta.url);
+  const { conversationEnd, followConversation } = await import(
+    `${code.href}conversation.mjs`
+  );
+  // Taken before anything that waits: a call written after this place belongs to a prompt that is open now.
+  const endAtStart = conversationEnd(input);
   const { listFolder, openList } = await import(`${code.href}db.mjs`);
   const sessions = await import(`${code.href}sessions.mjs`);
   const questions = await import(`${code.href}questions.mjs`);
@@ -109,6 +114,7 @@ try {
     raw,
     pid: callerPid,
     procStart,
+    conversationEnd: endAtStart,
     now: Date.now(),
   });
   if (!asked) leave();
@@ -125,6 +131,21 @@ try {
     process.on(signal, () => stop("time_ran_out"));
   }
 
+  // The conversation file says exactly which prompts were settled at the employee.
+  const conversation = followConversation(input, endAtStart);
+  let callsStored = false;
+  /** Whether the result of this prompt is in the conversation file; the ids of its calls are kept once found. */
+  const settledAtEmployee = () => {
+    const calls = conversation?.calls();
+    if (calls === undefined) return false;
+    // Stored once: even a write that changes nothing locks the list for everybody else.
+    if (!callsStored) {
+      questions.storeCalls(db, asked.id, calls);
+      callsStored = true;
+    }
+    return conversation.settled();
+  };
+
   let lastStartCheck = Date.now();
   const timer = setInterval(() => {
     try {
@@ -132,6 +153,11 @@ try {
         .prepare("SELECT state, answer_json FROM questions WHERE id = ?")
         .get(asked.id);
       if (row.state === "answered") {
+        // The owner may have settled it at the employee while the answer was on its way.
+        if (settledAtEmployee()) {
+          questions.settleAtEmployee(db, asked.id, Date.now());
+          leave();
+        }
         // A long line can take longer than one tick to go out, and a second copy would spoil it.
         clearInterval(timer);
         // Marked handed in only once the line has been written without an error.
@@ -145,6 +171,13 @@ try {
         return;
       }
       if (row.state !== "open" && row.state !== "with_owner") leave();
+      // A change of zero rows means the leader answered at the same moment: the next round prints it.
+      if (
+        settledAtEmployee() &&
+        questions.settleAtEmployee(db, asked.id, Date.now()) === 1
+      ) {
+        leave();
+      }
       if (!sessions.isAlive(callerPid)) stop("employee_gone");
       const now = Date.now();
       const current = db
