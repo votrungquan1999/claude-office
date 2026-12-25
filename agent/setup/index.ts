@@ -6,7 +6,7 @@ import { promisify } from "node:util";
 import { z } from "zod";
 import { readComputerName } from "../computer-name";
 import { connectMac } from "./connect";
-import { installHooks } from "./install-hooks";
+import { installHooks, refreshLeaderHooks } from "./install-hooks";
 import { installLaunchAgent, type LaunchctlResult } from "./install-launchd";
 
 const run = promisify(execFile);
@@ -56,6 +56,8 @@ async function main(): Promise<void> {
     repoRoot,
     print: (line) => console.log(line),
   });
+  // Only a Mac that already started a leader has these entries to keep current.
+  console.log(`Leader hooks: ${refreshLeaderHooks({ home: homedir() })}`);
   const uid = process.getuid?.();
   if (uid === undefined)
     throw new Error("The login job needs a macOS user id.");

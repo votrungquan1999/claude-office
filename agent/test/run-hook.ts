@@ -17,6 +17,26 @@ export interface HookResult {
 export interface RunningHook {
   /** Sends stdin (left open when started with `holdStdin`) and resolves when the process closes. */
   finish(): Promise<HookResult>;
+  /** Signals the child started here, as Claude Code does when a hook times out. */
+  kill(signal?: NodeJS.Signals): void;
+  /** What the hook has printed so far. */
+  stdoutSoFar(): string;
+  /** Resolves when the process closes, whether or not `finish()` was called. */
+  exited: Promise<HookResult>;
+  /** The child's pid. */
+  pid: number;
+}
+
+export interface StartHookOptions {
+  holdStdin?: boolean;
+  /** Another script than the office hook; the outer session's `CLAUDE*` variables are then removed too. */
+  script?: string;
+  /** Extra arguments after the script, as in the settings command. */
+  scriptArgs?: string[];
+  /** A whole shell command run through `sh -c` instead of a script, as Claude Code runs a settings entry. */
+  command?: string;
+  /** Hang limit; `Infinity` for a question the test ends itself. */
+  hangLimitMs?: number;
 }
 
 /**
@@ -30,12 +50,28 @@ export function startHook(
   home: string,
   payload: object | string,
   env: Record<string, string> = {},
-  { holdStdin = false }: { holdStdin?: boolean } = {},
+  {
+    holdStdin = false,
+    script,
+    scriptArgs = [],
+    command,
+    hangLimitMs = HANG_LIMIT_MS,
+  }: StartHookOptions = {},
 ): RunningHook {
   const startedAt = Date.now();
   // Tests run inside a Claude Code session with Remote Control must not hand its id to the hook
   const { CLAUDE_CODE_BRIDGE_SESSION_ID: _outer, ...outerEnv } = process.env;
-  const child = spawn(process.execPath, [HOOK_PATH], {
+  // Another script must never see the outer session's own pid or conversation id.
+  if (script !== undefined || command !== undefined) {
+    for (const key of Object.keys(outerEnv)) {
+      if (key.startsWith("CLAUDE")) delete outerEnv[key];
+    }
+  }
+  const [program, args] =
+    command === undefined
+      ? [process.execPath, [script ?? HOOK_PATH, ...scriptArgs]]
+      : ["sh", ["-c", command]];
+  const child = spawn(program, args, {
     env: { ...outerEnv, HOME: home, ...env },
   });
   let stdout = "";
@@ -50,10 +86,12 @@ export function startHook(
   let timedOut = false;
   const closed = new Promise<HookResult>((resolve) => {
     // Kills only the child started here, so a hung hook cannot outlive the test.
-    const limit = setTimeout(() => {
-      timedOut = true;
-      child.kill("SIGKILL");
-    }, HANG_LIMIT_MS);
+    const limit = Number.isFinite(hangLimitMs)
+      ? setTimeout(() => {
+          timedOut = true;
+          child.kill("SIGKILL");
+        }, hangLimitMs)
+      : undefined;
     child.on("close", (code) => {
       clearTimeout(limit);
       resolve({
@@ -67,6 +105,12 @@ export function startHook(
   });
   child.stdin.on("error", () => {});
   return {
+    kill: (signal = "SIGKILL") => {
+      child.kill(signal);
+    },
+    stdoutSoFar: () => stdout,
+    exited: closed,
+    pid: child.pid ?? 0,
     finish() {
       if (holdStdin) return closed;
       child.stdin.end(
@@ -87,7 +131,7 @@ export function runHook(
   home: string,
   payload: object | string,
   env: Record<string, string> = {},
-  options: { holdStdin?: boolean } = {},
+  options: StartHookOptions = {},
 ): Promise<HookResult> {
   return startHook(home, payload, env, options).finish();
 }

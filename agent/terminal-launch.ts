@@ -58,8 +58,8 @@ function launchFile(
   );
 }
 
-/** Single-quotes a value for zsh, so a space or quote in a folder name cannot break out. */
-function shellQuote(value: string): string {
+/** Single-quotes a value for the shell, so a space or quote in a folder name cannot break out. */
+export function shellQuote(value: string): string {
   return `'${value.replaceAll("'", "'\\''")}'`;
 }
 

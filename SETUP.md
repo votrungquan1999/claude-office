@@ -46,9 +46,23 @@ If settings.json is not valid JSON, or a hook list is not an array, setup stops 
 
 Check it worked: `jq '.hooks | keys' ~/.claude/settings.json` should list `SessionStart`, `SessionEnd`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `PermissionRequest`, `PermissionDenied`, `Notification`, `Stop`, `StopFailure`, `Elicitation`, `ElicitationResult`, `SubagentStart` and `SubagentStop`. Running Claude sessions pick the change up by themselves; if one does not show up in the office, restart that session.
 
-The hooks never slow or block Claude: they are async, always exit 0 and print nothing, even when the agent is not running.
+The office's own hooks never slow or block Claude: they are async, always exit 0 and print nothing, even when the agent is not running. The leader's waiting hook below is the one exception.
 
 There is no uninstall command. To remove the office by hand: delete the entries whose command contains `/claude-office/hooks/claude-office-hook.mjs` from `~/.claude/settings.json` (or restore the backup if nothing else changed since), delete the `~/.claude/claude-office` link (`rm ~/.claude/claude-office`; it is a link, so the repo is not touched), and delete `~/.claude/settings.json.backup-claude-office`.
+
+### The leader's waiting hook
+
+Only a Mac that started a leader has this hook. `npm run leader -- <company folder>` adds three command hooks to `~/.claude/settings.json` the first time it runs, after a second backup `~/.claude/settings.json.backup-claude-office-leader`. They are not async and each has a time limit: `PermissionRequest` (one week), `Elicitation` and `Stop` (a little over ten minutes and one minute). `npm run setup` must have run once on the Mac first, because they find `hooks/claude-office-wait.mjs` through the `~/.claude/claude-office` link; without it the start is refused and says so. `npm run setup` keeps these entries current, but only where they already exist. The start is also refused, before anything is changed, when `~/.claude/settings.json` has `disableAllHooks` on (no question would reach the leader), when the company folder cannot be written, or when `<company folder>/leader` is a plain file.
+
+- **When a hook may wait:** only for a permission prompt of an employee that the leader took over, while that company's leader runs and listens, and its right to answer permissions is on. In every other case the script prints nothing, exits 0 and the prompt appears as always. Until the leader answers, the employee waits at the prompt; this version sets no limit of its own, and a prompt of a background helper shows nothing at the employee while it is held.
+- **When the leader closes:** the script lets go of every prompt it held, and each stays open at its employee. New prompts come to you at once until the leader runs again.
+- **Waking or replacing a leader:** `npm run leader -- <company folder> --wake` opens the closed leader's conversation again; `--replace` starts a new leader with the same employees, rules and rights. After the office page's Wake button, write the leader one message, or it does not listen.
+- **The leader's folder:** every start writes `<company folder>/leader/CLAUDE.md` anew, also when you changed it; if that folder already holds a `CLAUDE.md` that the office did not write, the start is refused and nothing is changed.
+- **What an open question costs:** one Node process (about 54 MB, measured) for as long as it is open.
+- **What it costs when no leader runs:** with no list file the command ends in the shell without starting Node. With a list file, each prompt (and each end of a turn) starts Node, which ends silently after about 80 ms.
+- **Tokens:** a leader is a Claude session and uses tokens whenever it works.
+- **Known limits:** prompts that Claude Code raises without the `PermissionRequest` event (for example the network access of sandboxed commands, or the question whether to trust a folder) never reach the leader. The office page does not know about leaders: a desk can show "Needs you" for a short time while the leader is about to answer, a listening leader can stand there too, and a background helper's held prompt does not show. The `Elicitation` and `Stop` entries are installed but do nothing yet.
+- **Removing it by hand:** delete the entries whose command contains `/hooks/claude-office-wait.mjs` from `~/.claude/settings.json`, delete `~/.claude/settings.json.backup-claude-office-leader`, and delete `~/.claude-office/leader` (the list).
 
 ## 5. Start the agent at login
 

@@ -15,8 +15,12 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { OFFICE_HOOK_EVENTS } from "./hook-entries";
-import { installHooks } from "./install-hooks";
+import { buildLeaderHookEntries, OFFICE_HOOK_EVENTS } from "./hook-entries";
+import {
+  installHooks,
+  installLeaderHooks,
+  refreshLeaderHooks,
+} from "./install-hooks";
 
 const USAGE_PROMPT = {
   hooks: [
@@ -274,5 +278,187 @@ describe("installing the office hooks", () => {
     // Then the link follows the repo
     expect(result.link).toBe("relinked");
     expect(readlinkSync(join(claudeDir(), "claude-office"))).toBe(repo);
+  });
+});
+
+describe("installing the leader's waiting entries", () => {
+  const SCRIPT = "/Users/q/.claude/claude-office/hooks/claude-office-wait.mjs";
+  const OFFICE_BACKUP = ".backup-claude-office";
+  const LEADER_BACKUP = ".backup-claude-office-leader";
+  let folder: string;
+  let settingsFile: string;
+
+  const entries = (script = SCRIPT) => buildLeaderHookEntries({ script });
+  const install = (script = SCRIPT) =>
+    installLeaderHooks({ settingsFile, entries: entries(script) });
+  const readSettings = () => JSON.parse(readFileSync(settingsFile, "utf8"));
+  /** Every command of an event, flattened over its groups. */
+  const commandsOf = (event: string): string[] =>
+    (readSettings().hooks[event] ?? []).flatMap(
+      (group: { hooks: Array<{ command: string }> }) =>
+        group.hooks.map((hook) => hook.command),
+    );
+
+  beforeEach(() => {
+    folder = mkdtempSync(join(tmpdir(), "claude-office-leader-install-"));
+    mkdirSync(join(folder, ".claude"));
+    settingsFile = join(folder, ".claude", "settings.json");
+  });
+  afterEach(() => {
+    rmSync(folder, { recursive: true, force: true });
+  });
+
+  it("adds the three entries in groups of their own beside the owner's hooks, and keeps a second backup", () => {
+    // Given the owner's settings, already patched by the office setup once, with its backup
+    writeFileSync(settingsFile, JSON.stringify(OWNERS_SETTINGS));
+    installHooks({ home: folder, repoRoot: folder });
+    const settingsWithOffice = readFileSync(settingsFile, "utf8");
+    const firstBackup = readFileSync(`${settingsFile}${OFFICE_BACKUP}`, "utf8");
+
+    // When the leader's entries are added
+    const result = install();
+
+    // Then the three events hold the new command in a group of its own, after the other hooks
+    expect(result).toBe("updated");
+    const { hooks } = readSettings();
+    for (const event of ["PermissionRequest", "Elicitation", "Stop"]) {
+      const groups = hooks[event] as Array<{
+        hooks: Array<{ command: string; async?: boolean }>;
+      }>;
+      const ours = groups.filter((group) =>
+        group.hooks.some((hook) => hook.command.includes(SCRIPT)),
+      );
+      expect(ours).toHaveLength(1);
+      expect(ours[0].hooks).toHaveLength(1);
+      expect(ours[0].hooks[0].async).toBeUndefined();
+    }
+    // And the office's own async entry on those events is the one it was
+    expect(
+      commandsOf("Stop").some((command) =>
+        command.includes("claude-office-hook.mjs"),
+      ),
+    ).toBe(true);
+    // And the owner's other hooks stand where they were
+    expect(hooks.UserPromptSubmit[0]).toEqual(USAGE_PROMPT);
+
+    // And a second backup holds the settings from before, while the first one is untouched
+    expect(readFileSync(`${settingsFile}${LEADER_BACKUP}`, "utf8")).toBe(
+      settingsWithOffice,
+    );
+    expect(readFileSync(`${settingsFile}${OFFICE_BACKUP}`, "utf8")).toBe(
+      firstBackup,
+    );
+  });
+
+  it("changes nothing when run again, and neither setup nor the leader's start undoes the other's entries", () => {
+    // Given settings that hold the leader's entries and the office's
+    writeFileSync(settingsFile, JSON.stringify(OWNERS_SETTINGS));
+    install();
+    installHooks({ home: folder, repoRoot: folder });
+    const bytes = readFileSync(settingsFile, "utf8");
+    const modified = statSync(settingsFile).mtimeMs;
+
+    // When both run again
+    const leaderAgain = install();
+    const officeAgain = installHooks({ home: folder, repoRoot: folder });
+
+    // Then neither changed a byte
+    expect(leaderAgain).toBe("unchanged");
+    expect(officeAgain.settings).toBe("unchanged");
+    expect(readFileSync(settingsFile, "utf8")).toBe(bytes);
+    expect(statSync(settingsFile).mtimeMs).toBe(modified);
+
+    // And each event has exactly one entry of each kind
+    const stop = commandsOf("Stop");
+    expect(
+      stop.filter((command) => command.includes("claude-office-hook.mjs")),
+    ).toHaveLength(1);
+    expect(
+      stop.filter((command) => command.includes("claude-office-wait.mjs")),
+    ).toHaveLength(1);
+  });
+
+  it("replaces an entry that names an old script path instead of adding a second one", () => {
+    // Given entries that point at a checkout that moved
+    writeFileSync(settingsFile, JSON.stringify(OWNERS_SETTINGS));
+    install("/old/place/hooks/claude-office-wait.mjs");
+
+    // When the entries are added for the new path
+    install();
+
+    // Then each event has one entry and it names the new path
+    for (const event of ["PermissionRequest", "Elicitation", "Stop"]) {
+      const waits = commandsOf(event).filter((command) =>
+        command.includes("claude-office-wait.mjs"),
+      );
+      expect(waits).toHaveLength(1);
+      expect(waits[0]).toContain(SCRIPT);
+    }
+  });
+
+  it.each([
+    ["unparseable JSON", "{ not json", /not valid JSON/],
+    [
+      "a hooks list that is not an array",
+      JSON.stringify({ hooks: { Stop: { oops: true } } }),
+      /hooks\.Stop.*array/,
+    ],
+  ])(
+    "stops without touching anything when settings hold %s",
+    (_name, content, message) => {
+      // Given settings the merge cannot read
+      writeFileSync(settingsFile, content);
+
+      // When the entries are added
+      // Then it refuses, and leaves the file as it was with no backup
+      expect(() => install()).toThrow(message);
+      expect(readFileSync(settingsFile, "utf8")).toBe(content);
+      expect(readdirSync(join(folder, ".claude"))).toEqual(["settings.json"]);
+    },
+  );
+
+  it("patches a symlinked settings file at its target and keeps the link", () => {
+    // Given settings.json is a link into a dotfiles folder
+    const dotfiles = mkdtempSync(join(tmpdir(), "claude-office-dotfiles-"));
+    try {
+      const real = join(dotfiles, "settings.json");
+      writeFileSync(real, JSON.stringify(OWNERS_SETTINGS));
+      symlinkSync(real, settingsFile);
+
+      // When the entries are added
+      install();
+
+      // Then the target holds them with its backup beside it, and the link is intact
+      expect(lstatSync(settingsFile).isSymbolicLink()).toBe(true);
+      expect(readFileSync(real, "utf8")).toContain("claude-office-wait.mjs");
+      expect(existsSync(`${real}${LEADER_BACKUP}`)).toBe(true);
+      expect(existsSync(`${settingsFile}${LEADER_BACKUP}`)).toBe(false);
+    } finally {
+      rmSync(dotfiles, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps the entries current for setup where they exist, and adds none where they do not", () => {
+    // Given a Mac that never had a leader: setup has patched the settings only for the office
+    writeFileSync(settingsFile, JSON.stringify(OWNERS_SETTINGS));
+    installHooks({ home: folder, repoRoot: folder });
+    const before = readFileSync(settingsFile, "utf8");
+
+    // When setup refreshes the leader's entries
+    // Then it adds none and leaves the file alone
+    expect(refreshLeaderHooks({ home: folder })).toBe("absent");
+    expect(readFileSync(settingsFile, "utf8")).toBe(before);
+    expect(existsSync(`${settingsFile}${LEADER_BACKUP}`)).toBe(false);
+
+    // And once a leader's entries exist for an old checkout path, the refresh points them at the link
+    install("/old/place/hooks/claude-office-wait.mjs");
+    expect(refreshLeaderHooks({ home: folder })).toBe("updated");
+    const waits = commandsOf("PermissionRequest").filter((command) =>
+      command.includes("claude-office-wait.mjs"),
+    );
+    expect(waits).toHaveLength(1);
+    expect(waits[0]).toContain(
+      `${folder}/.claude/claude-office/hooks/claude-office-wait.mjs`,
+    );
   });
 });

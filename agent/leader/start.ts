@@ -1,8 +1,12 @@
 import { randomUUID } from "node:crypto";
 import {
   accessSync,
+  chmodSync,
   constants,
   existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
   realpathSync,
   statSync,
 } from "node:fs";
@@ -25,10 +29,13 @@ import {
 } from "../../leader-cli/members.mjs";
 import { readProcessTable } from "../../leader-cli/sessions.mjs";
 import { findClaude } from "../commands";
+import { buildLeaderHookEntries } from "../setup/hook-entries";
+import { installLeaderHooks, leaderScriptPath } from "../setup/install-hooks";
 import {
   openInTerminal,
   readWindowRecord,
   removeLaunchFiles,
+  shellQuote,
   type TerminalOpener,
   writeHireFiles,
   writeWakeFile,
@@ -55,6 +62,8 @@ export interface StartOptions {
   wake?: boolean;
   /** Where the list lives; the Mac's usual place when absent. */
   listDir?: string;
+  /** A folder for a trial with real sessions: the list and the settings entries go there, and the Mac's own settings stay as they are. */
+  trial?: string;
   now?: () => number;
   /** How long to wait for the window to record claude's process, and how often to look. */
   waitMs?: number;
@@ -75,14 +84,29 @@ interface LeaderRow {
   started_at: number;
 }
 
+/** The waiting script of this checkout, which a trial runs directly. */
+const TRIAL_SCRIPT = fileURLToPath(
+  new URL("../../hooks/claude-office-wait.mjs", import.meta.url),
+);
+
 const CODE_FOLDER = fileURLToPath(
   new URL("../../leader-cli/", import.meta.url),
 );
 
-/** The command the leader runs, quoted for a shell when its path needs it. */
-function leadCommand(): string {
+/** A path as one shell word: bare when it is plain, quoted otherwise. */
+function shellWord(path: string): string {
+  return /^[\w./-]+$/.test(path) ? path : shellQuote(path);
+}
+
+/** The command the leader runs; a trial's list folder travels with it, since a window does not inherit this command's environment. */
+function leadCommand(trial: string | undefined): string {
   const path = join(CODE_FOLDER, "lead.mjs");
-  return `node ${/^[\w./-]+$/.test(path) ? path : `'${path.replaceAll("'", "'\\''")}'`}`;
+  return `node ${shellWord(path)}${trial ? ` --list ${shellWord(trial)}` : ""}`;
+}
+
+/** The folder that holds the list: a trial's, else the one given, else the Mac's usual one. */
+function listDirOf(options: StartOptions): string | undefined {
+  return options.trial ?? options.listDir;
 }
 
 /** Whether a folder is the one a leader writes its instructions into. */
@@ -134,7 +158,7 @@ function justStarting(folder: string): StartResult {
 function checkCompany(options: StartOptions, folder: string): Checked {
   const { home } = options;
   const now = (options.now ?? Date.now)();
-  const peek = openList(listFolder(home, options.listDir));
+  const peek = openList(listFolder(home, listDirOf(options)));
   if (!peek) {
     return options.wake
       ? refuse(
@@ -247,11 +271,15 @@ function reply(options: StartOptions, text: string, own: string): StartResult {
 }
 
 /**
- * Looks for what would make a start fail or pretend, before the list is touched.
+ * Looks for what would make a start fail or pretend, before the settings or the list are touched.
  * @param folder - The company's real folder.
+ * @param settingsFile - The Claude settings the leader will use.
  * @returns A refusal in one sentence, or undefined when all is well.
  */
-function checkBeforeChanging(folder: string): StartResult | undefined {
+function checkBeforeChanging(
+  folder: string,
+  settingsFile: string,
+): StartResult | undefined {
   const own = join(folder, "leader");
   const found = statSync(own, { throwIfNoEntry: false });
   if (found && !found.isDirectory()) {
@@ -268,7 +296,25 @@ function checkBeforeChanging(folder: string): StartResult | undefined {
       message: `${found ? own : folder} cannot be written to, so no leader was started and nothing was changed: make it writable, then start again.`,
     };
   }
+  // With every hook off Claude Code never asks the leader anything, yet the start would say it leads.
+  if (hooksSwitchedOff(settingsFile)) {
+    return {
+      ok: false,
+      message: `${settingsFile} has disableAllHooks on, so no question would reach a leader and no leader was started: switch it off, then start again.`,
+    };
+  }
   return undefined;
+}
+
+/** Whether a settings file turns all hooks off; a file that is missing or unreadable says nothing here, the install reports it. */
+function hooksSwitchedOff(settingsFile: string): boolean {
+  try {
+    return (
+      JSON.parse(readFileSync(settingsFile, "utf8")).disableAllHooks === true
+    );
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -292,10 +338,46 @@ export async function startLeader(options: StartOptions): Promise<StartResult> {
   const checked = checkCompany(options, folder);
   if ("refusal" in checked) return checked.refusal;
   const { active } = checked;
-  const unusable = checkBeforeChanging(folder);
+  const settingsFile = options.trial
+    ? join(options.trial, "settings.json")
+    : join(home, ".claude", "settings.json");
+  // The waiting script is found through the link that `npm run setup` makes; a trial runs the checkout's own script and needs no link.
+  if (
+    !options.trial &&
+    !lstatSync(join(home, ".claude", "claude-office"), {
+      throwIfNoEntry: false,
+    })
+  ) {
+    return {
+      ok: false,
+      message:
+        "The office is not set up on this Mac yet: run npm run setup first, then start again.",
+    };
+  }
+  const unusable = checkBeforeChanging(folder, settingsFile);
   if (unusable) return unusable;
+  // A Claude session picks up changed hooks by itself, so nothing needs a restart.
+  try {
+    if (options.trial) {
+      mkdirSync(options.trial, { recursive: true, mode: 0o700 });
+      chmodSync(options.trial, 0o700);
+    }
+    installLeaderHooks({
+      settingsFile,
+      entries: buildLeaderHookEntries(
+        options.trial
+          ? { script: TRIAL_SCRIPT, listDir: options.trial }
+          : { script: leaderScriptPath(home) },
+      ),
+    });
+  } catch (error) {
+    return {
+      ok: false,
+      message: `Could not add the leader's hook to Claude's settings, so no leader was started: ${error instanceof Error ? error.message : String(error)}`,
+    };
+  }
   const name = leaderName(folder);
-  const db = createList(listFolder(home, options.listDir));
+  const db = createList(listFolder(home, listDirOf(options)));
   removeOld(db, now());
   db.prepare(
     "INSERT OR IGNORE INTO companies (folder, created_at) VALUES (?, ?)",
@@ -304,9 +386,15 @@ export async function startLeader(options: StartOptions): Promise<StartResult> {
   const own = writeLeaderFolder(
     folder,
     readInstructions(CODE_FOLDER),
-    leadCommand(),
+    leadCommand(options.trial),
   );
-  const extraArgs = ["--name", name, "--permission-mode", "auto"];
+  const extraArgs = [
+    "--name",
+    name,
+    "--permission-mode",
+    "auto",
+    ...(options.trial ? ["--settings", settingsFile] : []),
+  ];
   const message = firstMessage({
     folder,
     rights,
@@ -398,7 +486,7 @@ export async function startLeader(options: StartOptions): Promise<StartResult> {
   db.close();
   return reply(
     options,
-    `${options.wake ? "Woke" : "Started"} ${name} for ${folder}: this must be the folder the office shows as the company.`,
+    `${options.wake ? "Woke" : "Started"} ${name} for ${folder}: this must be the folder the office shows as the company.${options.trial ? `\nTrial: start an employee by hand with: claude --settings ${shellWord(settingsFile)}` : ""}`,
     own,
   );
 }
@@ -412,24 +500,43 @@ export async function startLeader(options: StartOptions): Promise<StartResult> {
 export function parseStartArgs(
   argv: string[],
   cwd: string,
-): { folder: string; replace: boolean; wake: boolean } | { error: string } {
-  const flags = argv.filter((arg) => arg.startsWith("--"));
+):
+  | { folder: string; replace: boolean; wake: boolean; trial?: string }
+  | { error: string } {
+  // The word after --trial is its folder, not the company's.
+  const trialAt = argv.indexOf("--trial");
+  const trialValue = trialAt === -1 ? undefined : argv[trialAt + 1];
+  if (trialAt !== -1 && (!trialValue || trialValue.startsWith("--"))) {
+    return { error: "--trial needs a folder: --trial <folder>." };
+  }
+  const rest =
+    trialAt === -1
+      ? argv
+      : argv.filter((_, i) => i !== trialAt && i !== trialAt + 1);
+  const flags = rest.filter((arg) => arg.startsWith("--"));
   const unknown = flags.find(
     (flag) => flag !== "--replace" && flag !== "--wake",
   );
   if (unknown)
-    return { error: `Unknown option ${unknown}. Options: --replace, --wake.` };
+    return {
+      error: `Unknown option ${unknown}. Options: --replace, --wake, --trial <folder>.`,
+    };
   const replace = flags.includes("--replace");
   const wake = flags.includes("--wake");
   if (replace && wake) return { error: "Use --replace or --wake, not both." };
-  const [folder] = argv.filter((arg) => !arg.startsWith("--"));
+  const [folder] = rest.filter((arg) => !arg.startsWith("--"));
   if (!folder) {
     return {
       error:
         "Usage: npm run leader -- <folder> [--wake | --replace]: name the company folder.",
     };
   }
-  return { folder: resolve(cwd, folder), replace, wake };
+  return {
+    folder: resolve(cwd, folder),
+    replace,
+    wake,
+    ...(trialValue ? { trial: resolve(cwd, trialValue) } : {}),
+  };
 }
 
 /** Runs the command from a shell: opens a real Terminal window, so tests never call it. */

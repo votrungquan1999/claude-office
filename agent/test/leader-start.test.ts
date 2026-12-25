@@ -40,6 +40,7 @@ async function macWithCompany() {
   // Claude Code records real paths, and the temp folder sits behind a link on macOS.
   const company = realpathSync(fake.makeFolder("acme"));
   fake.trust(company, true);
+  fake.linkOffice();
   const claudePath = join(fake.home, "bin-claude");
   writeFileSync(claudePath, "#!/bin/sh\n", { mode: 0o755 });
   return { fake, terminal, company, claudePath };
@@ -112,6 +113,146 @@ describe("starting a leader for a company", () => {
     expect(instructions).toContain("lead.mjs");
     expect(instructions).not.toContain("<lead>");
     expect(existsSync(join(company, "CLAUDE.md"))).toBe(false);
+  });
+
+  it("refuses to start before the office is set up on this Mac, and creates nothing", async () => {
+    // Given a Mac where `npm run setup` never made the link, with settings of its own
+    const { fake, terminal, company, claudePath } = await macWithCompany();
+    rmSync(join(fake.home, ".claude", "claude-office"));
+    const settings = join(fake.home, ".claude", "settings.json");
+    writeFileSync(settings, '{"theme":"dark"}');
+
+    // When the owner starts a leader
+    const result = await startLeader({
+      home: fake.home,
+      folder: company,
+      open: terminal.open,
+      claudePath,
+    });
+
+    // Then it says to run setup first
+    expect(result.ok).toBe(false);
+    expect(result.message).toBe(
+      "The office is not set up on this Mac yet: run npm run setup first, then start again.",
+    );
+
+    // And no window opened, no folder or list was made, and the settings are as they were
+    expect(terminal.opened).toEqual([]);
+    expect(existsSync(join(company, "leader"))).toBe(false);
+    expect(existsSync(listFolder(fake.home))).toBe(false);
+    expect(readFileSync(settings, "utf8")).toBe('{"theme":"dark"}');
+  });
+
+  it("adds the waiting entries to Claude's settings at the first start, after a backup, and leaves them alone later", async () => {
+    // Given a Mac with settings of its own
+    const { fake, terminal, company, claudePath } = await macWithCompany();
+    const claude = await processes.live();
+    const open = async (script: string) => {
+      await terminal.open(script);
+      terminal.attach([claude.pid]);
+    };
+    const settings = join(fake.home, ".claude", "settings.json");
+    const original = JSON.stringify({
+      theme: "dark",
+      hooks: {
+        Stop: [{ hooks: [{ type: "command", command: "other-tool" }] }],
+      },
+    });
+    writeFileSync(settings, original);
+
+    // When the first leader starts
+    await startLeader({ home: fake.home, folder: company, open, claudePath });
+
+    // Then prompts, forms and the end of a turn each have the waiting script with a time limit, beside the other tool's hook
+    const { hooks, theme } = JSON.parse(readFileSync(settings, "utf8"));
+    expect(theme).toBe("dark");
+    expect(Object.keys(hooks).sort()).toEqual([
+      "Elicitation",
+      "PermissionRequest",
+      "Stop",
+    ]);
+    expect(hooks.Stop[0].hooks[0].command).toBe("other-tool");
+    expect(hooks.Stop[1].hooks[0]).toMatchObject({ timeout: 60 });
+    expect(hooks.PermissionRequest[0].hooks[0].command).toContain(
+      join(
+        fake.home,
+        ".claude",
+        "claude-office",
+        "hooks",
+        "claude-office-wait.mjs",
+      ),
+    );
+
+    // And a backup of the settings from before sits beside them
+    expect(
+      readFileSync(`${settings}.backup-claude-office-leader`, "utf8"),
+    ).toBe(original);
+
+    // And a start with --replace changes no byte of the settings
+    const after = readFileSync(settings, "utf8");
+    claude.kill();
+    const another = await processes.live();
+    await startLeader({
+      home: fake.home,
+      folder: company,
+      open: async (script) => {
+        await terminal.open(script);
+        terminal.attach([another.pid]);
+      },
+      claudePath,
+      replace: true,
+    });
+    expect(readFileSync(settings, "utf8")).toBe(after);
+  });
+
+  it("stops before anything else when the settings cannot be changed", async () => {
+    // Given settings that are not valid JSON
+    const { fake, terminal, company, claudePath } = await macWithCompany();
+    const settings = join(fake.home, ".claude", "settings.json");
+    writeFileSync(settings, "{ not json");
+
+    // When the owner starts a leader
+    const result = await startLeader({
+      home: fake.home,
+      folder: company,
+      open: terminal.open,
+      claudePath,
+    });
+
+    // Then it says so and creates nothing
+    expect(result.ok).toBe(false);
+    expect(result.message).toContain("settings.json is not valid JSON");
+    expect(terminal.opened).toEqual([]);
+    expect(existsSync(join(company, "leader"))).toBe(false);
+    expect(existsSync(listFolder(fake.home))).toBe(false);
+    expect(readFileSync(settings, "utf8")).toBe("{ not json");
+  });
+
+  it("refuses in one sentence, before the settings or the list change, when Claude's settings switch all hooks off", async () => {
+    // Given settings with every hook switched off
+    const { fake, terminal, company, claudePath } = await macWithCompany();
+    const settings = join(fake.home, ".claude", "settings.json");
+    writeFileSync(settings, '{"disableAllHooks":true}');
+
+    // When the owner starts a leader
+    const result = await startLeader({
+      home: fake.home,
+      folder: company,
+      open: terminal.open,
+      claudePath,
+    });
+
+    // Then it says that no question would reach the leader until that is off
+    expect(result).toEqual({
+      ok: false,
+      message: `${settings} has disableAllHooks on, so no question would reach a leader and no leader was started: switch it off, then start again.`,
+    });
+
+    // And nothing was created or changed
+    expect(terminal.opened).toEqual([]);
+    expect(existsSync(join(company, "leader"))).toBe(false);
+    expect(existsSync(listFolder(fake.home))).toBe(false);
+    expect(readFileSync(settings, "utf8")).toBe('{"disableAllHooks":true}');
   });
 
   it("refuses in one sentence, before the settings or the list change, when the company folder cannot be written", async () => {
@@ -1213,6 +1354,28 @@ describe("the start command's arguments", () => {
     });
     expect(parseStartArgs(["a", "--nope"], "/work")).toEqual({
       error: expect.stringContaining("--nope"),
+    });
+  });
+
+  it("reads a trial folder against the folder the command was typed in, with or without a wake or a replacement", () => {
+    // When the arguments name a trial folder, in any position
+    // Then it is made a full path and the other options still count
+    expect(parseStartArgs(["acme", "--trial", "check"], "/work")).toEqual({
+      folder: "/work/acme",
+      replace: false,
+      wake: false,
+      trial: "/work/check",
+    });
+    expect(
+      parseStartArgs(["--wake", "--trial", "/abs/check", "acme"], "/work"),
+    ).toEqual({
+      folder: "/work/acme",
+      replace: false,
+      wake: true,
+      trial: "/abs/check",
+    });
+    expect(parseStartArgs(["acme", "--trial"], "/work")).toEqual({
+      error: expect.stringContaining("--trial needs a folder"),
     });
   });
 });

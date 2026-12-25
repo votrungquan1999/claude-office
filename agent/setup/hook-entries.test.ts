@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { buildOfficeHookEntries } from "./hook-entries";
+import { buildLeaderHookEntries, buildOfficeHookEntries } from "./hook-entries";
 
 const EVENTS = [
   "SessionStart",
@@ -63,5 +63,35 @@ describe("the office hook entries", () => {
     } finally {
       rmSync(base, { recursive: true, force: true });
     }
+  });
+});
+
+describe("the leader's waiting hook entries", () => {
+  const SCRIPT = "/Users/q/.claude/claude-office/hooks/claude-office-wait.mjs";
+
+  it("covers prompts, forms and the end of a turn with a time limit and no async flag", () => {
+    // When the entries are built for a Mac
+    const entries = buildLeaderHookEntries({ script: SCRIPT });
+
+    // Then prompts may wait a week, forms a little over ten minutes and the end of a turn a minute
+    expect(Object.keys(entries).sort()).toEqual([
+      "Elicitation",
+      "PermissionRequest",
+      "Stop",
+    ]);
+    const command = `[ -f "$HOME/.claude-office/leader/leader.db" ] && [ -f '${SCRIPT}' ] && command -v node >/dev/null 2>&1 && exec node '${SCRIPT}' 2>/dev/null; exit 0`;
+    expect(entries.PermissionRequest).toEqual({
+      hooks: [{ type: "command", command, timeout: 604800 }],
+    });
+    expect(entries.Elicitation.hooks[0]).toEqual({
+      type: "command",
+      command,
+      timeout: 610,
+    });
+    expect(entries.Stop.hooks[0]).toEqual({
+      type: "command",
+      command,
+      timeout: 60,
+    });
   });
 });

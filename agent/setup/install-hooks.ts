@@ -14,8 +14,13 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
-import { buildOfficeHookEntries, type OfficeHookEntry } from "./hook-entries";
+import { dirname, join } from "node:path";
+import {
+  buildLeaderHookEntries,
+  buildOfficeHookEntries,
+  type OfficeHookEntry,
+  type WaitHookEntry,
+} from "./hook-entries";
 
 export interface InstallHooksOptions {
   /** The user's home folder. */
@@ -32,7 +37,11 @@ export interface InstallHooksResult {
 
 /** Our hook's command names this script, wherever the repo was cloned; older installs had it bare at the end, newer ones quoted and followed by shell guards. */
 const OFFICE_HOOK_SCRIPT = "/claude-office/hooks/claude-office-hook.mjs";
+/** The leader's waiting script; without a leading `/claude-office` because a trial keeps it elsewhere. */
+const WAIT_HOOK_SCRIPT = "/hooks/claude-office-wait.mjs";
 const BACKUP_SUFFIX = ".backup-claude-office";
+/** The leader's entries get a backup of their own, since the settings have changed since the office's first one. */
+const LEADER_BACKUP_SUFFIX = ".backup-claude-office-leader";
 const MAX_WRITE_ATTEMPTS = 3;
 
 type Json = Record<string, unknown>;
@@ -46,11 +55,14 @@ function hooksOf(group: unknown): unknown[] {
   return isObject(group) && Array.isArray(group.hooks) ? group.hooks : [];
 }
 
-function isOurs(hook: unknown): boolean {
+/** One settings group of the office's async hook or of the leader's waiting hook. */
+type HookEntry = OfficeHookEntry | WaitHookEntry;
+
+function isOurs(hook: unknown, script: string): boolean {
   return (
     isObject(hook) &&
     typeof hook.command === "string" &&
-    hook.command.includes(OFFICE_HOOK_SCRIPT)
+    hook.command.includes(script)
   );
 }
 
@@ -64,8 +76,9 @@ function isOurs(hook: unknown): boolean {
  */
 function mergeSettings(
   text: string | undefined,
-  entries: Record<string, OfficeHookEntry>,
+  entries: Record<string, HookEntry>,
   label: string,
+  script: string = OFFICE_HOOK_SCRIPT,
 ): string {
   let settings: unknown = {};
   if (text !== undefined) {
@@ -98,11 +111,11 @@ function mergeSettings(
     const groups: unknown[] = existing ?? [];
     let placed = false;
     hooks[event] = groups.flatMap((group) => {
-      const ours = hooksOf(group).filter(isOurs).length;
+      const ours = hooksOf(group).filter((hook) => isOurs(hook, script)).length;
       if (ours === 0) return [group];
       // Later copies are dropped so each event ends with exactly one office hook.
       if (placed) {
-        const rest = hooksOf(group).filter((hook) => !isOurs(hook));
+        const rest = hooksOf(group).filter((hook) => !isOurs(hook, script));
         return rest.length ? [{ ...(group as Json), hooks: rest }] : [];
       }
       placed = true;
@@ -110,7 +123,7 @@ function mergeSettings(
       if (ours === hooksOf(group).length) return [structuredClone(entry)];
       let swapped = false;
       const swappedHooks = hooksOf(group).flatMap((hook) => {
-        if (!isOurs(hook)) return [hook];
+        if (!isOurs(hook, script)) return [hook];
         if (swapped) return [];
         swapped = true;
         return [structuredClone(entry.hooks[0])];
@@ -175,23 +188,27 @@ function readIfExists(file: string): string | undefined {
  * Writes the merged settings beside the target and renames it in, so Claude Code never reads a
  * half file, and re-merges when the file changed while setup worked.
  * @param target - The real settings path.
- * @param entries - The office entries by event.
+ * @param entries - The entries by event.
+ * @param script - The script that marks an entry as ours.
+ * @param backupSuffix - The name the first-seen settings are copied to, once.
  * @returns What happened.
  */
 function writeSettings(
   target: string,
-  entries: Record<string, OfficeHookEntry>,
+  entries: Record<string, HookEntry>,
+  script: string = OFFICE_HOOK_SCRIPT,
+  backupSuffix: string = BACKUP_SUFFIX,
 ): InstallHooksResult["settings"] {
   for (let attempt = 1; attempt <= MAX_WRITE_ATTEMPTS; attempt++) {
     const current = readIfExists(target);
-    const merged = mergeSettings(current, entries, target);
+    const merged = mergeSettings(current, entries, target, script);
     if (merged === current) return "unchanged";
 
     if (current !== undefined) {
       try {
         copyFileSync(
           target,
-          `${target}${BACKUP_SUFFIX}`,
+          `${target}${backupSuffix}`,
           constants.COPYFILE_EXCL,
         );
       } catch (error) {
@@ -241,4 +258,57 @@ export function installHooks(options: InstallHooksOptions): InstallHooksResult {
   print(`Link ~/.claude/claude-office: ${link}`);
   print(`Hooks in ${settingsPath}: ${settings}`);
   return { link, settings };
+}
+
+/**
+ * Adds the leader's waiting entries to a settings file next to everything else; the file is checked before anything is written.
+ * @param options - The settings file and the entries.
+ * @returns What happened to the file.
+ */
+export function installLeaderHooks(options: {
+  settingsFile: string;
+  entries: Record<string, WaitHookEntry>;
+}): InstallHooksResult["settings"] {
+  mkdirSync(dirname(options.settingsFile), { recursive: true });
+  const target = resolveSettingsPath(options.settingsFile);
+  return writeSettings(
+    target,
+    options.entries,
+    WAIT_HOOK_SCRIPT,
+    LEADER_BACKUP_SUFFIX,
+  );
+}
+
+/**
+ * Brings the leader's waiting entries up to date where the settings already hold them; a Mac that never started a leader gets none.
+ * @param options - The home folder.
+ * @returns "absent" when there are no entries to keep current, else what happened to the file.
+ */
+export function refreshLeaderHooks(options: {
+  home: string;
+}): InstallHooksResult["settings"] | "absent" {
+  const settingsFile = join(options.home, ".claude", "settings.json");
+  const text = readIfExists(settingsFile);
+  if (text === undefined || !text.includes(WAIT_HOOK_SCRIPT)) return "absent";
+  return installLeaderHooks({
+    settingsFile,
+    entries: buildLeaderHookEntries({
+      script: leaderScriptPath(options.home),
+    }),
+  });
+}
+
+/**
+ * Where the leader's waiting script stands for a Mac's settings: behind the link that setup makes.
+ * @param home - The user's home folder.
+ * @returns The script's path.
+ */
+export function leaderScriptPath(home: string): string {
+  return join(
+    home,
+    ".claude",
+    "claude-office",
+    "hooks",
+    "claude-office-wait.mjs",
+  );
 }

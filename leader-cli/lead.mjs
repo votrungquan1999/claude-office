@@ -10,6 +10,7 @@ import {
   takeOver,
   takeOverAll,
 } from "./members.mjs";
+import { answerQuestion, waitForQuestions } from "./questions.mjs";
 import { readProcessTable } from "./sessions.mjs";
 
 /** The commands, each with its one-line help. */
@@ -18,15 +19,30 @@ const COMMANDS = {
     "take-over <name | link | id> | take-over --all: make a running employee of this company yours",
   "give-back":
     "give-back <name | link | id>: give an employee back to the owner",
+  wait: "wait: print the questions of the employees and end; run it in the background and run it again after every answer",
+  answer:
+    'answer <number> yes | no "<text for the employee>" --why "<reason>" --level <not_severe|medium|severe> --sure <0-100>: answer a permission question',
 };
 
 /**
- * Runs one `lead` command.
- * @param {string[]} argv - The arguments after the command's name.
- * @param {NodeJS.ProcessEnv} env - The environment, which names the caller.
- * @returns {{code: number, text: string}} The exit code and what to print.
+ * Takes the `--list <folder>` option out of the arguments; a trial names its own list folder this way, because a window does not inherit environment variables.
+ * @param {string[]} args - All arguments.
+ * @returns {{argv: string[], listDir: string | undefined}} The other arguments and the folder.
  */
-export function run(argv, env) {
+function takeListOption(args) {
+  // Only a leading option counts, so the words of an answer can never name a folder.
+  if (args[0] !== "--list") return { argv: args, listDir: undefined };
+  return { argv: args.slice(2), listDir: args[1] };
+}
+
+/**
+ * Runs one `lead` command.
+ * @param {string[]} allArgs - The arguments after the command's name.
+ * @param {NodeJS.ProcessEnv} env - The environment, which names the caller.
+ * @returns {Promise<{code: number, text: string}>} The exit code and what to print.
+ */
+export async function run(allArgs, env) {
+  const { argv, listDir } = takeListOption(allArgs);
   const [command] = argv;
   if (!command || !(command in COMMANDS)) {
     return {
@@ -34,7 +50,7 @@ export function run(argv, env) {
       text: Object.values(COMMANDS).join("\n"),
     };
   }
-  const db = openList(listFolder(homedir()));
+  const db = openList(listFolder(homedir(), listDir));
   if (!db) {
     return {
       code: 1,
@@ -58,6 +74,8 @@ export function run(argv, env) {
       };
     }
     const ctx = { db, home: homedir(), leader, table, now: Date.now() };
+    if (command === "wait") return await waitForQuestions(ctx, env);
+    if (command === "answer") return answerQuestion(ctx, argv.slice(1));
     if (command === "take-over" && argv[1] === "--all") return takeOverAll(ctx);
     // A name of several words may come without quotes; its first word alone could fit somebody else.
     const name = argv.slice(1).join(" ").trim();
@@ -70,7 +88,7 @@ export function run(argv, env) {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
-  const { code, text } = run(process.argv.slice(2), process.env);
+  const { code, text } = await run(process.argv.slice(2), process.env);
   process.stdout.write(`${text}\n`);
   process.exitCode = code;
 }

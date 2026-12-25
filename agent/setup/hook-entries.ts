@@ -1,3 +1,5 @@
+import { shellQuote } from "../terminal-launch";
+
 export interface OfficeHookEntry {
   hooks: Array<{ type: "command"; command: string; async: true }>;
 }
@@ -44,5 +46,49 @@ export function buildOfficeHookEntries(
   };
   return Object.fromEntries(
     OFFICE_HOOK_EVENTS.map((event) => [event, structuredClone(entry)]),
+  );
+}
+
+export interface WaitHookEntry {
+  hooks: Array<{ type: "command"; command: string; timeout: number }>;
+}
+
+/** Where the waiting script runs and keeps its list; a trial names its own folder for both. */
+export interface LeaderHookOptions {
+  /** The script's path as the settings command names it. */
+  script: string;
+  /** A folder holding `leader.db` other than the Mac's usual one. */
+  listDir?: string;
+}
+
+/** Seconds Claude Code lets each waiting entry run: a prompt may wait a week, a form a little over ten minutes, the end of a turn one minute. */
+const WAIT_TIMEOUTS = {
+  PermissionRequest: 604800,
+  Elicitation: 610,
+  Stop: 60,
+} as const;
+
+/**
+ * The settings.json entries of the leader's waiting script.
+ * @param options - The script and, for a trial, the list folder.
+ * @returns Entries keyed by hook event name.
+ */
+export function buildLeaderHookEntries(
+  options: LeaderHookOptions,
+): Record<string, WaitHookEntry> {
+  const list = options.listDir
+    ? shellQuote(`${options.listDir}/leader.db`)
+    : '"$HOME/.claude-office/leader/leader.db"';
+  const script = shellQuote(options.script);
+  const listArgument = options.listDir
+    ? ` --list ${shellQuote(options.listDir)}`
+    : "";
+  // When a check fails, the command still ends with exit 0. `exec` lets a signal reach the script; without the check for node, a failed `exec` would end with 127 and show as a hook error.
+  const command = `[ -f ${list} ] && [ -f ${script} ] && command -v node >/dev/null 2>&1 && exec node ${script}${listArgument} 2>/dev/null; exit 0`;
+  return Object.fromEntries(
+    Object.entries(WAIT_TIMEOUTS).map(([event, timeout]) => [
+      event,
+      { hooks: [{ type: "command", command, timeout }] },
+    ]),
   );
 }

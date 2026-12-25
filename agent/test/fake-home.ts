@@ -3,6 +3,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -42,6 +43,8 @@ export interface FakeHome {
   makeGitRoot(name: string): string;
   /** Records Claude Code's trust answer for a folder in `~/.claude.json`, keeping the rest of the file. */
   trust(path: string, trusted: boolean): void;
+  /** Makes `~/.claude/claude-office` a link to this checkout, as `npm run setup` does. */
+  linkOffice(): void;
   /** Deletes `~/.claude.json`, as on a Mac where Claude Code never ran. */
   removeClaudeJson(): void;
   /** The raw bytes of `~/.claude.json`, to prove the agent never wrote it. */
@@ -169,6 +172,9 @@ export function makeFakeHome(machineId: string): FakeHome {
           },
         }),
       );
+    },
+    linkOffice() {
+      symlinkSync(process.cwd(), join(home, ".claude", "claude-office"));
     },
     removeClaudeJson() {
       rmSync(join(home, ".claude.json"), { force: true });

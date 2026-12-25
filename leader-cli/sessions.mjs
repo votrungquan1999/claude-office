@@ -17,6 +17,10 @@ const HEAD_BYTES = 256 * 1024;
 const PROCESS_LINE =
   /^\s*(\d+)\s+(\d+)\s+(\S+)\s+([A-Z][a-z]{2} [A-Z][a-z]{2} +\d{1,2} \d{2}:\d{2}:\d{2} \d{4})\s*(.*)$/;
 
+/** One `ps -o pid=,lstart=,args=` line. */
+const LINE_WITHOUT_TTY =
+  /^\s*(\d+)\s+([A-Z][a-z]{2} [A-Z][a-z]{2} +\d{1,2} \d{2}:\d{2}:\d{2} \d{4})\s*(.*)$/;
+
 /** `ps -o lstart` in the C locale, e.g. "Mon Nov  6 08:00:00 2026". */
 const C_LOCALE_DATE =
   /^[A-Z][a-z]{2} [A-Z][a-z]{2} \d{1,2} \d{2}:\d{2}:\d{2} \d{4}$/;
@@ -56,6 +60,59 @@ export function readProcessTable() {
     }
   }
   return table;
+}
+
+/**
+ * Reads a few processes in one call.
+ * @param {number[]} pids - The processes to look up; ones that do not exist are left out.
+ * @returns {Map<number, {started: string, args: string}>} Each running pid with its start time and command line.
+ */
+export function processInfo(pids) {
+  const wanted = [
+    ...new Set(pids.filter((pid) => Number.isInteger(pid) && pid > 0)),
+  ];
+  const table = new Map();
+  if (wanted.length === 0) return table;
+  let stdout = "";
+  try {
+    stdout = execFileSync(
+      "ps",
+      ["-ww", "-p", wanted.join(","), "-o", "pid=,lstart=,args="],
+      {
+        encoding: "utf8",
+        env: { ...process.env, LC_ALL: "C", TZ: "UTC" },
+        stdio: ["ignore", "pipe", "ignore"],
+      },
+    );
+  } catch (error) {
+    // ps exits 1 when one of the pids is gone, and still lists the others.
+    stdout = typeof error?.stdout === "string" ? error.stdout : "";
+  }
+  for (const line of stdout.split("\n")) {
+    const match = LINE_WITHOUT_TTY.exec(line);
+    if (match) {
+      table.set(Number(match[1]), {
+        started: normalizeStart(match[2]),
+        args: match[3].trim(),
+      });
+    }
+  }
+  return table;
+}
+
+/**
+ * Whether any process has this pid; cheaper than `ps`, but blind to a reused pid.
+ * @param {number} pid - The process.
+ * @returns {boolean} True when it exists.
+ */
+export function isAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    // Another user's process exists but may not be signalled.
+    return error?.code === "EPERM";
+  }
 }
 
 /**
@@ -156,6 +213,30 @@ export function readRegistry(home) {
     }
   }
   return entries;
+}
+
+/**
+ * Reads one session's own file, `~/.claude/sessions/<pid>.json`.
+ * @param {string} home - The user's home folder.
+ * @param {number} pid - The session's process.
+ * @returns {{sessionId?: string, status?: string, name?: string, kind?: string, entrypoint?: string} | undefined} The fields the waiting code needs, or undefined when there is no readable file.
+ */
+export function readSessionFile(home, pid) {
+  try {
+    const raw = JSON.parse(
+      readFileSync(join(home, ".claude", "sessions", `${pid}.json`), "utf8"),
+    );
+    const text = (value) => (typeof value === "string" ? value : undefined);
+    return {
+      sessionId: text(raw?.sessionId),
+      status: text(raw?.status),
+      name: text(raw?.name),
+      kind: text(raw?.kind),
+      entrypoint: text(raw?.entrypoint),
+    };
+  } catch {
+    return undefined;
+  }
 }
 
 /**

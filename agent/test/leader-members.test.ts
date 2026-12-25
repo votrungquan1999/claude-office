@@ -33,6 +33,7 @@ describe("handing employees to the leader and taking them back", () => {
     const terminal = createFakeTerminal(fake);
     const company = realpathSync(fake.makeFolder("acme"));
     fake.trust(company, true);
+    fake.linkOffice();
     const claudePath = join(fake.home, "bin-claude");
     writeFileSync(claudePath, "#!/bin/sh\n", { mode: 0o755 });
     const claude = await processes.live();
