@@ -73,6 +73,14 @@ export async function until(
   }
 }
 
+/** Resolves true when the promise settles within the time, false when it is still pending. */
+export async function settlesWithin(promise: Promise<unknown>, ms: number) {
+  return Promise.race([
+    promise.then(() => true),
+    new Promise<boolean>((resolve) => setTimeout(() => resolve(false), ms)),
+  ]);
+}
+
 /** What a test left running or on disk; cleared after each test. */
 const strays: Array<() => void> = [];
 afterEach(() => {

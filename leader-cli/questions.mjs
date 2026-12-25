@@ -10,6 +10,7 @@ import {
   isShownEntry,
   processInfo,
   readSessionFile,
+  remoteLink,
   startOf,
 } from "./sessions.mjs";
 
@@ -227,11 +228,14 @@ export function toolText(input) {
  * @param {string} id - The question.
  * @param {string} reason - Why it closed.
  * @param {number} now - Epoch milliseconds.
+ * @returns {number} How many rows changed: 1 when this call closed it, 0 when it was no longer held.
  */
 export function closeQuestion(db, id, reason, now) {
-  db.prepare(
-    "UPDATE questions SET state = 'closed', closed_reason = ?, decided_by = 'nobody', closed_at = ?, rev = rev + 1 WHERE id = ? AND state IN ('open', 'with_owner')",
-  ).run(reason, now, id);
+  return db
+    .prepare(
+      "UPDATE questions SET state = 'closed', closed_reason = ?, decided_by = 'nobody', closed_at = ?, rev = rev + 1 WHERE id = ? AND state IN ('open', 'with_owner')",
+    )
+    .run(reason, now, id).changes;
 }
 
 /**
@@ -290,6 +294,7 @@ export function describeQuestion(question) {
     isChoice
       ? `  Answer it with one pick per question, in order, an option's label or your own text: answer ${question.seq} choose "<pick 1>" "<pick 2>" --why "<reason>" --level <not_severe|medium|severe> --sure <0-100> [--small]`
       : `  Answer it: answer ${question.seq} yes | no "<text the employee reads>" --why "<reason>" --level <not_severe|medium|severe> --sure <0-100>`,
+    `  Or leave it to the owner with your own guess: leave ${question.seq} --level <not_severe|medium|severe> --guess "<your guess>"${isChoice ? " (one --guess per question, --mine <number> for the owner's)" : ""}`,
   ].join("\n");
 }
 
@@ -610,7 +615,7 @@ export function answerQuestion(ctx, args) {
   if (read.level === "severe") {
     return {
       code: 1,
-      text: "A severe question is the owner's: do not answer it. Tell the owner.",
+      text: "A severe question is the owner's: do not answer it. Leave it to the owner with leave.",
     };
   }
   const input = JSON.parse(question.payload);
@@ -648,7 +653,9 @@ export function answerQuestion(ctx, args) {
       text:
         state === "open"
           ? `The right to answer ${isChoice ? "questions" : "permissions"} is off: leave the question to the owner.`
-          : `Question ${read.seq} is no longer open (${state}): nothing was sent.`,
+          : state === "with_owner"
+            ? `Question ${read.seq} is the owner's: you cannot answer it, only change your guess with leave.`
+            : `Question ${read.seq} is no longer open (${state}): nothing was sent.`,
     };
   }
   if (!chosen) {
@@ -676,4 +683,224 @@ export function answerQuestion(ctx, args) {
     notes.push("It is on the owner's review list.");
   }
   return { code: 0, text: notes.join(" ") };
+}
+
+/** The order of the levels, so that a level can only be raised. */
+const LEVEL_RANK = { "": -1, not_severe: 0, medium: 1, severe: 2 };
+
+/**
+ * Reads the words after `leave`.
+ * @param {string[]} args - The arguments after `leave`.
+ * @returns {{seq: number, level: string, guesses: string[], mine: number[]} | {error: string}} The reading (the owner's question numbers, empty when not named), or what is wrong.
+ */
+function readLeaveArgs(args) {
+  const words = [];
+  const guesses = [];
+  let level = "";
+  let mine = "";
+  for (let index = 0; index < args.length; index++) {
+    const arg = args[index];
+    if (arg === "--guess") guesses.push(args[++index] ?? "");
+    else if (arg === "--mine") mine = args[++index] ?? "";
+    else if (arg === "--level") level = args[++index] ?? "";
+    else words.push(arg);
+  }
+  const seq = Number(words[0]);
+  if (words.length !== 1 || !Number.isInteger(seq) || seq < 1) {
+    return { error: "Usage: leave <number> --level <level> --guess <guess>" };
+  }
+  if (!LEVELS.includes(level)) {
+    return { error: `Give --level as one of: ${LEVELS.join(", ")}.` };
+  }
+  const owners = mine
+    .split(",")
+    .map((word) => word.trim())
+    .filter(Boolean)
+    .map(Number);
+  if (owners.some((number) => !Number.isInteger(number) || number < 1)) {
+    return { error: "Give --mine as question numbers, such as 2 or 1,3." };
+  }
+  return { seq, level, guesses, mine: owners };
+}
+
+/**
+ * Leaves a question to the owner, with the leader's own guess and how severe it is.
+ * @param {{db: import("node:sqlite").DatabaseSync, leader: {id: string, company_folder: string}, now: number}} ctx - The list and the leader.
+ * @param {string[]} args - The arguments after `leave`.
+ * @returns {{code: number, text: string}} The reply.
+ */
+export function leaveQuestion(ctx, args) {
+  const { db, leader, now } = ctx;
+  const read = readLeaveArgs(args);
+  if ("error" in read) return { code: 1, text: read.error };
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const question = db
+      .prepare("SELECT * FROM questions WHERE seq = ? AND company_folder = ?")
+      .get(read.seq, leader.company_folder);
+    if (!question) {
+      db.exec("ROLLBACK");
+      return {
+        code: 1,
+        text: `There is no question ${read.seq} of your company.`,
+      };
+    }
+    if (question.state !== "open" && question.state !== "with_owner") {
+      db.exec("ROLLBACK");
+      return {
+        code: 1,
+        text: `Question ${read.seq} is no longer open (${question.state}): nothing was changed.`,
+      };
+    }
+    const parts = JSON.parse(question.parts ?? "[]");
+    const refused = guessProblem(parts, read.guesses);
+    if (refused) {
+      db.exec("ROLLBACK");
+      return { code: 1, text: refused };
+    }
+    // A prompt of several questions needs to say which of them is the owner's, here or from an earlier leave.
+    if (
+      parts.length > 1 &&
+      read.mine.length === 0 &&
+      !parts.some((part) => part.mine)
+    ) {
+      db.exec("ROLLBACK");
+      return {
+        code: 1,
+        text: "Say which question of the prompt is the owner's with --mine <number>.",
+      };
+    }
+    if (read.mine.some((number) => number > parts.length)) {
+      db.exec("ROLLBACK");
+      return {
+        code: 1,
+        text: `The prompt has ${parts.length} question(s): --mine names one that is not there.`,
+      };
+    }
+    for (const [index, part] of parts.entries()) {
+      part.guess = read.guesses[index].trim();
+      if (read.mine.length > 0) part.mine = read.mine.includes(index + 1);
+    }
+    // A level is only raised, never lowered, and the question never goes back to the leader.
+    const level =
+      LEVEL_RANK[read.level] > LEVEL_RANK[question.level]
+        ? read.level
+        : question.level;
+    db.prepare(
+      `UPDATE questions SET state = 'with_owner', owner_reason = COALESCE(owner_reason, 'left'), level = ?, parts = ?, left_to_owner_at = COALESCE(left_to_owner_at, ?), rev = rev + 1
+       WHERE id = ? AND state IN ('open', 'with_owner')`,
+    ).run(level, JSON.stringify(parts), now, question.id);
+    db.exec("COMMIT");
+    return {
+      code: 0,
+      text: textForOwner(ctx.home, { ...question, level, parts }),
+    };
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+}
+
+/**
+ * The words the leader passes on to the owner about a question that is now theirs.
+ * @param {string} home - The user's home folder.
+ * @param {object} question - The question's row, with its level and parts as just written.
+ * @returns {string} The text, with the instruction to the leader.
+ */
+function textForOwner(home, question) {
+  const name = oneLine(question.employee_name);
+  const entry = readSessionFile(home, question.employee_pid);
+  const link = remoteLink(entry?.bridgeSessionId);
+  const mine =
+    question.parts.length > 1
+      ? question.parts.filter((part) => part.mine)
+      : question.parts;
+  const others =
+    question.parts.length > 1
+      ? question.parts.filter((part) => !part.mine)
+      : [];
+  return [
+    `Question ${question.seq} is the owner's now (level ${question.level}). Tell the owner, in plain words, without internal numbers:`,
+    `  Who asks: ${name}, in the folder ${oneLine(question.cwd)}.`,
+    link
+      ? `  Where: ${link}`
+      : "  Where: no link; open the session on the Mac.",
+    ...mine.flatMap((part) => [
+      `  ${question.parts.length > 1 ? "The owner's question" : "It asks"}: ${oneLine(part.question)}`,
+      `  Your guess: ${oneLine(part.guess)}`,
+    ]),
+    ...(others.length > 0
+      ? [
+          "  The same prompt has more questions, which stay open with it; your suggestions for them, which the owner can agree to in one sentence:",
+          ...others.map(
+            (part) => `    - ${oneLine(part.question)}: ${oneLine(part.guess)}`,
+          ),
+        ]
+      : []),
+    // Hook input does not tell a helper that its session waits for from one that runs on its own, so a helper's question always carries the warning.
+    ...(question.agent_id
+      ? [
+          "  Note for the owner: it may not show at the employee; you can answer here, or say: show it at the employee.",
+        ]
+      : entry?.status === "waiting"
+        ? []
+        : [
+            "  Note for the owner: it may not show at the employee; you can answer here.",
+          ]),
+  ].join("\n");
+}
+
+/**
+ * Checks the guesses given for a question.
+ * @param {Array<{question: string}>} parts - The question's parts.
+ * @param {string[]} guesses - The guesses, one per part.
+ * @returns {string | undefined} What is wrong, or undefined.
+ */
+function guessProblem(parts, guesses) {
+  if (guesses.length !== parts.length) {
+    return `Give your own guess with --guess, one for each of the ${parts.length} question(s) of the prompt, in order.`;
+  }
+  const plain = (text) => text.replace(/\s+/g, " ").trim().toLowerCase();
+  for (const [index, part] of parts.entries()) {
+    // A copy of the question is no guess; it would let a question pass as thought about.
+    if (
+      !plain(guesses[index]) ||
+      plain(guesses[index]) === plain(part.question)
+    ) {
+      return `Give your own --guess for question ${index + 1}: what you would answer, in your own words, not empty and not the question itself.`;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Lets a held question go back to the employee's own prompt: the script ends without output and the owner answers there.
+ * @param {{db: import("node:sqlite").DatabaseSync, leader: {company_folder: string}, now: number}} ctx - The list and the leader.
+ * @param {string[]} args - The arguments after `show-at-employee`.
+ * @returns {{code: number, text: string}} The reply.
+ */
+export function showAtEmployee(ctx, args) {
+  const { db, leader, now } = ctx;
+  const seq = Number(args[0]);
+  const question = Number.isInteger(seq)
+    ? db
+        .prepare("SELECT * FROM questions WHERE seq = ? AND company_folder = ?")
+        .get(seq, leader.company_folder)
+    : undefined;
+  if (!question) {
+    return {
+      code: 1,
+      text: "Usage: show-at-employee <number of a question of your company>",
+    };
+  }
+  if (closeQuestion(db, question.id, "let_go", now) !== 1) {
+    return {
+      code: 1,
+      text: `Question ${seq} is not held any more (${question.state}): nothing was changed.`,
+    };
+  }
+  return {
+    code: 0,
+    text: `Question ${seq} is let go: the normal prompt should appear at ${oneLine(question.employee_name)} within a few seconds, where the owner can answer it.`,
+  };
 }

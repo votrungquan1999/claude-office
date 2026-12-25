@@ -219,7 +219,7 @@ export function readRegistry(home) {
  * Reads one session's own file, `~/.claude/sessions/<pid>.json`.
  * @param {string} home - The user's home folder.
  * @param {number} pid - The session's process.
- * @returns {{sessionId?: string, status?: string, name?: string, kind?: string, entrypoint?: string} | undefined} The fields the waiting code needs, or undefined when there is no readable file.
+ * @returns {{sessionId?: string, status?: string, name?: string, kind?: string, entrypoint?: string, bridgeSessionId?: string} | undefined} The fields the waiting code needs, or undefined when there is no readable file.
  */
 export function readSessionFile(home, pid) {
   try {
@@ -233,6 +233,7 @@ export function readSessionFile(home, pid) {
       name: text(raw?.name),
       kind: text(raw?.kind),
       entrypoint: text(raw?.entrypoint),
+      bridgeSessionId: text(raw?.bridgeSessionId),
     };
   } catch {
     return undefined;

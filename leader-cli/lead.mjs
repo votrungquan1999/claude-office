@@ -10,7 +10,12 @@ import {
   takeOver,
   takeOverAll,
 } from "./members.mjs";
-import { answerQuestion, waitForQuestions } from "./questions.mjs";
+import {
+  answerQuestion,
+  leaveQuestion,
+  showAtEmployee,
+  waitForQuestions,
+} from "./questions.mjs";
 import { readProcessTable } from "./sessions.mjs";
 
 /** The commands, each with its one-line help. */
@@ -22,6 +27,10 @@ const COMMANDS = {
   wait: "wait: print the questions of the employees and end; run it in the background and run it again after every answer",
   answer:
     'answer <number> yes | no "<text for the employee>" | choose "<pick>" ... --why "<reason>" --level <not_severe|medium|severe> --sure <0-100> [--small]: answer a permission or a multiple-choice question; --small puts a small visible choice on the owner\'s review list',
+  leave:
+    'leave <number> --level <not_severe|medium|severe> --guess "<your own guess>" [--guess ...] [--mine <numbers>]: leave a question to the owner with your own guess',
+  "show-at-employee":
+    "show-at-employee <number>: let a held question go back to the employee's own prompt, where the owner can answer it",
 };
 
 /**
@@ -75,6 +84,9 @@ export async function run(allArgs, env) {
     }
     const ctx = { db, home: homedir(), leader, table, now: Date.now() };
     if (command === "wait") return await waitForQuestions(ctx, env);
+    if (command === "show-at-employee")
+      return showAtEmployee(ctx, argv.slice(1));
+    if (command === "leave") return leaveQuestion(ctx, argv.slice(1));
     if (command === "answer") return answerQuestion(ctx, argv.slice(1));
     if (command === "take-over" && argv[1] === "--all") return takeOverAll(ctx);
     // A name of several words may come without quotes; its first word alone could fit somebody else.
