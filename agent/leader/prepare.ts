@@ -7,6 +7,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, join } from "node:path";
+import { NOT_BUILT_NOTE } from "../../leader-cli/rights.mjs";
 import { writeFileAtomic } from "../config";
 
 /** The rights a company can switch, as the list stores them. */
@@ -109,6 +110,6 @@ export function firstMessage(options: {
       : "You are the leader of this company.",
     `The company folder is ${options.folder}.`,
     "Read CLAUDE.md in your folder first.",
-    `Your rights: questions ${state(rights.questions)}, permissions ${state(rights.permissions)}, plans ${state(rights.plans)}, forms ${state(rights.forms)}, next instructions ${state(rights.next)}. Tell the owner in one line which are on and which are off.`,
+    `Your rights: questions ${state(rights.questions)}, permissions ${state(rights.permissions)}, plans ${state(rights.plans)}${NOT_BUILT_NOTE}, forms ${state(rights.forms)}${NOT_BUILT_NOTE}, next instructions ${state(rights.next)}${NOT_BUILT_NOTE}. Tell the owner in one line which are on and which are off.`,
   ].join("\n");
 }

@@ -561,6 +561,12 @@ describe("a question the leader has not decided in time becomes the owner's and 
     // Then the leader has nothing to tell the owner about that question
     expect(rowOf(world, 1).closed_reason).toBe("settled_at_employee");
     expect(await settlesWithin(again.heard, 600)).toBe(false);
+
+    // And its next command says that the question is over
+    const rights = await world.lead(["rights"]);
+    expect(rights.stdout).toContain(
+      "Question 1 from Anna was settled at the employee: no longer open",
+    );
   });
 
   it("does not hand a question to the owner while the leader listens, however long it takes", async () => {

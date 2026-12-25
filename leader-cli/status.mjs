@@ -1,19 +1,11 @@
 import { employeesOf, folderOf } from "./members.mjs";
 import { quoteQuestion } from "./questions.mjs";
+import { switchLines } from "./rights.mjs";
 import { rulesText } from "./rules.mjs";
 import { isRunning } from "./sessions.mjs";
 
 /** More employees that do not run than this are counted in one line instead of listed. */
 const MOST_LISTED_NOT_RUNNING = 5;
-
-/** The company rights the owner can switch, as the leader's words and the column that holds each. */
-const RIGHTS = [
-  ["answer questions", "right_questions"],
-  ["answer permissions", "right_permissions"],
-  ["approve plans", "right_plans"],
-  ["fill in forms", "right_forms"],
-  ["give next instructions", "right_next"],
-];
 
 /**
  * Everything the leader needs to know to go on after its memory was shortened: its employees, which rights are on, which questions are open and whose they are, and the owner's rules.
@@ -59,10 +51,7 @@ export function statusText(ctx) {
                 )),
           ]),
       "What the owner lets you do:",
-      ...RIGHTS.map(
-        ([name, column]) =>
-          `  - ${name}: ${company?.[column] === 0 ? "off, those questions go to the owner" : "on"}`,
-      ),
+      ...switchLines(company).map((line) => `  - ${line}`),
       "Open questions:",
       ...(open.length === 0
         ? ["  none"]

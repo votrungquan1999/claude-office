@@ -629,6 +629,7 @@ describe("a question the owner settles at the employee", () => {
 
     it.each([
       ["leave", ["leave", "2", "--level", "medium", "--guess", "no"]],
+      ["rights", ["rights"]],
       ["status", ["status"]],
     ])(
       "says so before the reply of the leader's next command, here %s",
@@ -648,6 +649,23 @@ describe("a question the owner settles at the employee", () => {
         expect(again.stdout).not.toContain(OVER);
       },
     );
+
+    it("still prints the reply when the list cannot note that the leader was told", async () => {
+      // Given a question of the owner that was settled at the employee, and a list that refuses the note
+      const { world } = await leftAndSettled();
+      world.db.exec(
+        "CREATE TRIGGER no_note BEFORE UPDATE ON news BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+      );
+
+      // When the leader runs a command
+      const reply = await world.lead(["rights"]);
+
+      // Then it reads both, without an error
+      expect(reply.code).toBe(0);
+      expect(reply.stdout).toContain(OVER);
+      expect(reply.stdout).toContain("permissions: on");
+      expect(reply.stderr).not.toContain("disk full");
+    });
 
     it("says nothing about a question that was still the leader's own", async () => {
       // Given a question the leader has read and not decided, settled at the employee

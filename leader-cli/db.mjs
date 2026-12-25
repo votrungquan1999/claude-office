@@ -229,7 +229,7 @@ export function openList(folder, busyMs = 5000) {
 /**
  * Adds a line to the log.
  * @param {DatabaseSync} db - An open list.
- * @param {{at: number, folder: string, leaderId: string, kind: "start" | "wake" | "replace" | "take-over" | "give-back" | "stopped listening" | "review list not written", detail?: object}} line - When, for which company and leader, and what happened.
+ * @param {{at: number, folder: string, leaderId: string, kind: "start" | "wake" | "replace" | "take-over" | "give-back" | "switch" | "stopped listening" | "review list not written", detail?: object}} line - When, for which company and leader, and what happened.
  */
 export function addLog(db, { at, folder, leaderId, kind, detail }) {
   db.prepare(

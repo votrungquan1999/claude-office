@@ -359,6 +359,29 @@ export function closeQuestion(db, id, reason, now) {
 }
 
 /**
+ * Closes a question the leader has not decided when its switch is off, so the employee's own prompt stays; one the owner holds stays held.
+ * @param {import("node:sqlite").DatabaseSync} db - The list.
+ * @param {{id: string, kind: string, state: string, company_folder: string}} question - The question's row.
+ * @param {number} now - Epoch milliseconds.
+ * @returns {number} 1 when this call closed it, 0 when the switch is on or the question is no longer undecided.
+ */
+export function releaseIfSwitchedOff(db, question, now) {
+  const right = RIGHT_OF[question.kind];
+  const company = db
+    .prepare(`SELECT ${right} AS ok FROM companies WHERE folder = ?`)
+    .get(question.company_folder);
+  // Looked at first: this runs at every round, and even a write that changes nothing locks the list for everybody else.
+  if (question.state !== "open" || company?.ok !== 0) return 0;
+  // The switch is read again in the same statement as the change, so it can never win against a leader's answer made while the switch was on.
+  return db
+    .prepare(
+      `UPDATE questions SET state = 'closed', closed_reason = 'right_off', decided_by = 'nobody', closed_at = ?, rev = rev + 1
+       WHERE id = ? AND state = 'open' AND EXISTS (SELECT 1 FROM companies WHERE folder = questions.company_folder AND ${right} = 0)`,
+    )
+    .run(now, question.id).changes;
+}
+
+/**
  * The time of day a moment is shown as to the leader.
  * @param {number} at - Epoch milliseconds.
  * @returns {string} Hours, minutes and seconds.

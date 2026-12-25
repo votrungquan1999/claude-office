@@ -19,6 +19,7 @@ import {
   sweepQuestions,
   waitForQuestions,
 } from "./questions.mjs";
+import { rightsCommand } from "./rights.mjs";
 import { readProcessTable } from "./sessions.mjs";
 import { statusText } from "./status.mjs";
 
@@ -35,6 +36,8 @@ const COMMANDS = {
     'answer <number> yes | no "<text for the employee>" | choose "<pick>" ... --why "<reason>" --level <not_severe|medium|severe> --sure <0-100> [--small] [--owner "<the owner\'s words>" --where chat|employee | --rule "<a line of rules.md>"]: answer a permission or a multiple-choice question; a question that is the owner\'s needs their words or a rule; --small puts a small visible choice on the owner\'s review list',
   leave:
     'leave <number> --level <not_severe|medium|severe> --guess "<your own guess>" [--guess ...] [--mine <numbers>]: leave a question to the owner with your own guess',
+  rights:
+    "rights | rights <questions|permissions|plans|forms|next> <on|off> --owner \"<the owner's words>\": show the owner's five switches, or change one when the owner asks you to",
   "show-at-employee":
     "show-at-employee <number>: let a held question go back to the employee's own prompt, where the owner can answer it",
 };
@@ -61,6 +64,7 @@ function takeListOption(args) {
 async function runCommand(ctx, command, argv, env) {
   if (command === "status") return statusText(ctx);
   if (command === "show-at-employee") return showAtEmployee(ctx, argv.slice(1));
+  if (command === "rights") return rightsCommand(ctx, argv.slice(1));
   if (command === "leave") return leaveQuestion(ctx, argv.slice(1));
   if (command === "answer")
     return await answerQuestion(ctx, argv.slice(1), env);

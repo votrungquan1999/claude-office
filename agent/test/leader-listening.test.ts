@@ -623,8 +623,8 @@ describe("the leader gets the owner's rules at every wake and can ask for its st
     // Then everything it needs is there
     expect(status.code).toBe(0);
     expect(status.stdout).toContain("Anna");
-    expect(status.stdout).toContain("approve plans: off");
-    expect(status.stdout).toContain("answer permissions: on");
+    expect(status.stdout).toMatch(/- plans: off.*not built yet/);
+    expect(status.stdout).toContain("- permissions: on");
     expect(status.stdout).toContain("Question 1 from Anna: yours to decide");
     expect(status.stdout).toContain("| make");
     expect(status.stdout).toContain("- Never push on Fridays.");

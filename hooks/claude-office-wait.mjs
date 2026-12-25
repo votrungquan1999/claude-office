@@ -300,6 +300,8 @@ try {
       leave();
     }
     if (!sessions.isAlive(callerPid)) stop("employee_gone");
+    // The owner switched this kind off while the leader had not decided: the prompt stays at the employee.
+    if (questions.releaseIfSwitchedOff(db, row, Date.now()) === 1) leave();
     const now = Date.now();
     // The wall clock decides, so a Mac that slept hands the question to the owner on waking.
     if (row.state === "open" && row.think_until <= now) {

@@ -115,6 +115,28 @@ describe("starting a leader for a company", () => {
     expect(existsSync(join(company, "CLAUDE.md"))).toBe(false);
   });
 
+  it("marks plans, forms and next instructions as not built yet in the first message, as `lead rights` does", async () => {
+    // Given a company with a window that comes up
+    const { fake, terminal, company, claudePath } = await macWithCompany();
+
+    // When the owner starts a leader
+    await startLeader({
+      home: fake.home,
+      folder: company,
+      open: terminal.open,
+      claudePath,
+      waitMs: 0,
+    });
+
+    // Then the first message says which rights are on, and that the last three are not built yet
+    const [script] = terminal.opened;
+    const message = readFileSync(script.replace(/\.command$/, ".msg"), "utf8");
+    const note =
+      "(not built yet: the owner decides these themselves whatever this says)";
+    expect(message).toContain("questions on, permissions on, plans on " + note);
+    expect(message).toContain(`forms on ${note}, next instructions on ${note}`);
+  });
+
   it("refuses to start before the office is set up on this Mac, and creates nothing", async () => {
     // Given a Mac where `npm run setup` never made the link, with settings of its own
     const { fake, terminal, company, claudePath } = await macWithCompany();

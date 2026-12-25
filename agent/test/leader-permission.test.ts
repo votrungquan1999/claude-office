@@ -333,9 +333,11 @@ describe("an employee that stops on a permission prompt", () => {
     const world = await leaderWorld(processes);
     const anna = await world.addEmployee("Anna");
     const listening = await world.listen();
+    // A slow poll keeps the script from releasing the question first, so the answer itself meets the closed switch.
     const asked = world.ask(
       anna,
       permissionPayload(anna.sessionId, world.company),
+      { OFFICE_WAIT_POLL_MS: "60000" },
     );
     await listening.heard;
     world.db.prepare("UPDATE companies SET right_permissions = 0").run();
