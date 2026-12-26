@@ -1,6 +1,6 @@
 # The leader
 
-A company in the office can have a leader: a Claude Code session the owner talks to, which answers the permission prompts, plans, multiple-choice questions and forms of the employees handed to it, hears when an employee finishes a turn, writes to employees, and brings the owner only what is theirs.
+A company in the office can have a leader: a Claude Code session the owner talks to, which answers the permission prompts, plans and multiple-choice questions of the employees handed to it, hears when an employee finishes a turn, writes to employees, and brings the owner only what is theirs.
 
 The office itself is described in [../office-v1/spec.md](../office-v1/spec.md); how to install and remove the leader's hook is in [SETUP.md](../../../SETUP.md#the-leaders-waiting-hook).
 
@@ -12,9 +12,10 @@ The leader (the agent) judges; the code holds, delivers, stores, wakes and shows
 
 - **One leader per company:** the owner starts it with `npm run leader -- <company folder>`. It opens in its own Terminal window, in auto mode, under the name "<company> leader", and works in a `leader` folder inside the company folder. `--wake` opens the last leader's conversation again; `--replace` starts a new one when the last one's window is closed.
 - **Employees join by hand:** the leader takes over running sessions of the company by name, link or id, or all at once, and gives them back. The owner types nothing at an employee.
-- **It holds prompts:** a command or tool that needs permission, a plan (`ExitPlanMode`), a multiple-choice question and a form of a connected tool wait for the leader. The employee waits; the leader goes on with the others. The leader answers: yes, or no with words (for a plan, what to change), one pick per question, the fields of a form filled in, or a form declined. A prompt can also be handed back to the employee's own prompt (`show-at-employee`), where the owner answers it.
+- **It holds prompts:** a command or tool that needs permission, a plan (`ExitPlanMode`), and a multiple-choice question of the employee itself wait for the leader. The employee waits; the leader goes on with the others. The leader answers: yes, or no with words (for a plan, what to change), or one pick per question.
+- **It is told of what it cannot answer:** a prompt of a sub-agent and a form of a connected tool show at the employee at once, as without a leader, and no outside program can answer them. The waiting script then holds nothing: it writes one piece of news (who asks, whether it is a sub-agent's prompt or a form, what it asks, the link, and that it cannot be answered from the leader's chat) and ends without output. This happens only for an employee of a running leader whose switch for that kind is on. `lead wait` prints the news once; it is not kept in `lead log`. The leader tells the owner with the link when it matters, and may write to the employee.
 - **It sees the office:** `lead status` shows each employee as the office page does, since when, and the end of its last message; `lead show <employee>` gives the last message whole and when the owner last typed there.
-- **It hears finished turns:** `lead wait` also prints who finished a turn and what it said, once, unless a helper or a background job of that employee still runs. With the switch "next instructions" off, finished turns are not reported.
+- **It hears finished turns:** `lead wait` also prints who finished a turn and what it said, once, unless a helper or a background job of that employee still runs. A turn is reported 10 seconds after it ended at the earliest, and only when the owner has not typed at that employee in the last 5 minutes; the listening command looks again by itself. A second message that a Stop hook makes the employee write in the same turn is added after the first, in the status file and in what `lead wait` prints, and `lead show` prints everything the employee wrote since it was last told something by a person or another session. With the switch "next instructions" off, finished turns are not reported.
 - **It writes to employees** with Claude Code's own message tool, to the address `lead status` prints.
 - **The owner can answer in two places:** in the leader's chat or at the employee. A prompt stays open until one of them answers; an answer given at the employee closes it.
 - **Trouble never costs a question:** when the leader is missing, closed, not listening or too slow, the normal prompt is there for the owner, as in a session without a leader. After 10 minutes without an answer the owner is told; the leader may still answer.
@@ -22,7 +23,7 @@ The leader (the agent) judges; the code holds, delivers, stores, wakes and shows
 
 ## Notes on answers
 
-`--why`, `--level`, `--sure`, `--owner`, `--where`, `--rule` and `--small` are notes for the record, never conditions. The code refuses an answer only when Claude Code could not take it: the wrong kind of answer for the prompt (a yes to a form), a yes with words, a no without words, a pick count that does not match the prompt, fields that are not a JSON object, or a prompt that is already closed. Whether to say yes, and how serious a question is, is the leader's own judgement, guided by its instructions (`leader-cli/instructions.md`).
+`--why`, `--level`, `--sure`, `--owner`, `--where`, `--rule` and `--small` are notes for the record, never conditions. The code refuses an answer only when Claude Code could not take it: the wrong kind of answer for the prompt (a yes to a pick prompt), a yes with words, a no without words, a pick count that does not match the prompt, or a prompt that is already closed. Whether to say yes, and how serious a question is, is the leader's own judgement, guided by its instructions (`leader-cli/instructions.md`).
 
 ## How the office status reaches the leader
 
@@ -40,9 +41,8 @@ The leader runs the others in its chat, as `node <repo>/leader-cli/lead.mjs <com
 
 - `take-over <name | link | id>`, `take-over --all`, `give-back <name | link | id>`
 - `wait`, `status`, `show <employee>`
-- `answer <number> yes | no "<text>" | choose "<pick>" ... | fill '<json>' | decline`, with the notes above
+- `answer <number> yes | no "<text>" | choose "<pick>" ...`, with the notes above
 - `leave <number>`, with `--guess`, `--level`, `--mine`: tell the owner the question is theirs
-- `show-at-employee <number>`
 - `rights`, `rights <questions|permissions|plans|forms|next> <on|off> --owner <words>`
 - `log`, with `--all`, `--today`, `--last <n>` or `--id <number>`
 
@@ -54,17 +54,17 @@ The leader runs the others in its chat, as `node <repo>/leader-cli/lead.mjs <com
 
 ## How the pieces fit
 
-- **Settings entries:** four command hooks run the waiting script: `PermissionRequest` (permissions, plans, choices), `Elicitation` (forms), `Stop` (the end of a turn) and `UserPromptSubmit` (who sent a message). The command first tests in the shell whether the list exists.
+- **Settings entries:** four command hooks run the waiting script: `PermissionRequest` (permissions, plans, choices), `Elicitation` (forms, which are only told to the leader), `Stop` (the end of a turn) and `UserPromptSubmit` (who sent a message). The command first tests in the shell whether the list exists.
 - **The waiting script** is one process per open prompt. It decides from the input alone whether Claude Code can take an answer, finds the employee and its leader in the list, stores the question and looks at it every half second until it is answered or let go. Every failure ends with exit 0 and no output.
 - **A plan is matched by its tool name,** not its text: the text of a revised plan differs between the conversation file and the hook.
 - **One deciding write:** an answer is stored by a single update, so the leader, the owner and the clock can never all win.
-- **Held prompts:** at most 30 on a Mac, one Node process each. A prompt waits at most a week, a form 610 seconds, the end of a turn 60 seconds, a sender check 10 seconds (the settings limits); after that the employee's own prompt appears.
+- **Held prompts:** at most 30 on a Mac, one Node process each. A prompt waits at most a week, the end of a turn 60 seconds, a sender check and the telling of a form 10 seconds (the settings limits); after that the employee's own prompt appears.
 
 ## Accepted limits
 
 - **The leader's judgement is not checked.** No code reads a command to see what it does; the instructions say what is always the owner's (merging, deploying, pushing, pull requests, money, posting outside).
 - **An employee can change `rules.md`,** because the file lies in the company folder.
-- **Prompts without the `PermissionRequest` event never reach the leader,** such as the network access of sandboxed commands or the question whether to trust a folder. A form that asks for a web page (not fields) is not held.
+- **Prompts without the `PermissionRequest` event never reach the leader,** such as the network access of sandboxed commands or the question whether to trust a folder. A form that asks for a web page (not fields) is not told either.
 - **Questions written as plain text** at the end of a turn come to the leader as finished turns.
 - **The office page** does not show a held prompt as the leader's; a desk can show Needs permission while the leader is about to answer.
 

@@ -36,6 +36,6 @@ export function rulesText(companyFolder) {
   if (rules.length === 0) return "The owner has given no rules yet.";
   return [
     "The owner's rules (all of them, one per line):",
-    ...rules.map((rule) => `- ${rule}`),
+    ...rules.map((rule) => `- ${rule.replace(/^- /, "")}`),
   ].join("\n");
 }

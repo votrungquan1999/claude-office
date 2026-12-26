@@ -209,38 +209,32 @@ describe("an employee that stops on a permission prompt", () => {
     ).toEqual({ behavior: "deny", message: "Not now." });
   });
 
-  it("shows that a helper asks, and answers it like the employee's own prompt", async () => {
-    // Given a prompt raised by a helper of an employee
+  it("lets a sub-agent's prompt go at once and tells the leader that it is on the employee's screen", async () => {
+    // Given a leader that listens and a prompt raised by a sub-agent of an employee
     const world = await leaderWorld(processes);
     const anna = await world.addEmployee("Anna");
     const listening = await world.listen();
+
+    // When the waiting script gets the prompt
     const asked = world.ask(
       anna,
-      permissionPayload(anna.sessionId, world.company, "ls", {
+      permissionPayload(anna.sessionId, world.company, "ls /tmp", {
         agent_id: "helper-1",
       }),
     );
 
-    // When the leader hears it and says yes
-    const heard = await listening.heard;
-    await world.lead([
-      "answer",
-      "1",
-      "yes",
-      "--why",
-      "read only",
-      "--level",
-      "not_severe",
-      "--sure",
-      "99",
-    ]);
-
-    // Then the question names the employee and the helper, and the yes arrives
-    expect(heard.stdout).toContain("asked by a helper of Anna");
+    // Then the script ends at once without output and holds nothing
+    expect(await asked.done).toMatchObject({ code: 0, stdout: "" });
     expect(
-      parsePermissionOutput((await asked.done).stdout).hookSpecificOutput
-        .decision.behavior,
-    ).toBe("allow");
+      world.db.prepare("SELECT COUNT(*) AS n FROM questions").get(),
+    ).toEqual({ n: 0 });
+
+    // And the leader is told what it asks, and that it cannot be answered from its chat
+    const heard = await listening.heard;
+    expect(heard.stdout).toContain("Anna");
+    expect(heard.stdout).toContain("a prompt of one of its sub-agents");
+    expect(heard.stdout).toContain("ls /tmp");
+    expect(heard.stdout).toContain("cannot be answered from your chat");
   });
 
   it("never holds the leader's own prompt", async () => {

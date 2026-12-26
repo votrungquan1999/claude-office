@@ -203,24 +203,6 @@ describe("a question the owner settles at the employee", () => {
     expect(row(2).closed_reason).toBe("handed_in");
   });
 
-  it("finds a helper's question in the helper's own file", async () => {
-    // Given a helper's prompt whose call is only in the helper's file
-    const { conversation, row, hold } = await company();
-    const helper = conversation.helper("a1");
-    const callId = helper.call("Bash", { command: "npm publish" });
-    const asked = await hold(1, "npm publish", {
-      conversation,
-      extra: { agent_id: "a1" },
-    });
-
-    // When the result is written in the helper's file
-    helper.result(callId);
-
-    // Then the question is settled at the employee
-    expect((await asked.done).stdout).toBe("");
-    expect(row(1).closed_reason).toBe("settled_at_employee");
-  });
-
   it("keeps two equal questions of one message open until both have their result", async () => {
     // Given two equal calls in one message and a script for each
     const { conversation, row, hold } = await company();

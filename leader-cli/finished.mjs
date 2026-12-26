@@ -1,5 +1,12 @@
 import { employeesOf } from "./members.mjs";
 import { clock, messageLine, readOfficeStatus, roomName } from "./office.mjs";
+import { lastTypedAt } from "./show.mjs";
+
+/** A turn is told this long after it ended, so a second message that a hook of the owner's makes comes in the same report. */
+const SETTLE_MS = 10_000;
+
+/** A turn is told only when the owner has not typed at the employee for this long. */
+const OWNER_AWAY_MS = 5 * 60 * 1000;
 
 /** The states in which the office shows a turn as over; with a helper or a background job still running it shows Working. */
 const OVER = ["idle", "review", "waitingForYou"];
@@ -9,9 +16,10 @@ const OVER = ["idle", "review", "waitingForYou"];
  * @param {import("node:sqlite").DatabaseSync} db - The list.
  * @param {string} home - The user's home folder.
  * @param {string} companyFolder - The leader's company.
+ * @param {number} [now] - Epoch milliseconds.
  * @returns {Array<{id: number, endedAt: number, text: string}>} The news, oldest first.
  */
-export function finishedTurns(db, home, companyFolder) {
+export function finishedTurns(db, home, companyFolder, now = Date.now()) {
   const company = db
     .prepare("SELECT right_next FROM companies WHERE folder = ?")
     .get(companyFolder);
@@ -22,7 +30,8 @@ export function finishedTurns(db, home, companyFolder) {
     return (
       entry?.lastTurnEndedAt &&
       OVER.includes(entry.state) &&
-      entry.lastTurnEndedAt > row.reported_stop_at
+      entry.lastTurnEndedAt > row.reported_stop_at &&
+      entry.lastTurnEndedAt <= now - SETTLE_MS
     );
   };
   // Looked at first on the list alone: this runs at every poll of the listening command.
@@ -34,6 +43,10 @@ export function finishedTurns(db, home, companyFolder) {
   if (!members.some(over)) return [];
   return employeesOf(db, home, companyFolder)
     .filter(over)
+    .filter((row) => {
+      const typed = lastTypedAt(home, row.session_id);
+      return typed === undefined || typed <= now - OWNER_AWAY_MS;
+    })
     .map((row) => {
       const entry = office.sessions[row.session_id];
       return {

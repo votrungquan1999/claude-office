@@ -213,53 +213,6 @@ describe("a question the leader leaves to the owner", () => {
     ).toEqual(["blue", "later, the tests are not green yet", "sans"]);
   });
 
-  it("warns that a helper's question may not show at the employee, and lets the script go without output when the owner says to show it there", async () => {
-    // Given a question of a helper of an employee, left to the owner
-    const world = await leaderWorld(processes);
-    const anna = await world.addEmployee("Anna");
-    world.fake.updateSession(anna.sessionId, { status: "busy" });
-    const listening = await world.listen();
-    const asked = world.ask(
-      anna,
-      permissionPayload(anna.sessionId, world.company, "git push origin main", {
-        agent_id: "helper-1",
-      }),
-    );
-    await listening.heard;
-    const left = await world.lead([
-      "leave",
-      "1",
-      "--level",
-      "severe",
-      "--guess",
-      "Looks fine",
-    ]);
-    expect(left.stdout).toContain(
-      "it may not show at the employee; you can answer here, or say: show it at the employee",
-    );
-    expect(await settlesWithin(asked.done, 500)).toBe(false);
-
-    // When the owner says to show it at the employee
-    const shown = await world.lead(["show-at-employee", "1"]);
-
-    // Then the script ends without output so the normal prompt can appear
-    expect(shown.stdout).toContain("let go");
-    expect(shown.code).toBe(0);
-    const result = await asked.done;
-    expect(result).toMatchObject({ code: 0, stdout: "" });
-
-    // And the record says it was let go, decided by nobody
-    expect(
-      world.db
-        .prepare("SELECT state, closed_reason, decided_by FROM questions")
-        .get(),
-    ).toMatchObject({
-      state: "closed",
-      closed_reason: "let_go",
-      decided_by: "nobody",
-    });
-  });
-
   it("stays held after the employee is given back, and can still be told about again", async () => {
     // Given a question with the owner and another one the leader has not decided
     const world = await leaderWorld(processes);
@@ -367,30 +320,6 @@ describe("a question the leader leaves to the owner", () => {
     expect(
       world.db.prepare("SELECT state, closed_reason FROM questions").get(),
     ).toMatchObject({ state: "closed", closed_reason: "script_killed" });
-  });
-
-  it("can be let go while the leader has not decided it, and a question that is already closed is refused", async () => {
-    // Given a question the leader has heard but not decided
-    const world = await leaderWorld(processes);
-    const anna = await world.addEmployee("Anna");
-    const listening = await world.listen();
-    const asked = world.ask(
-      anna,
-      permissionPayload(anna.sessionId, world.company, "git push origin main"),
-    );
-    await listening.heard;
-
-    // When the owner says to show it at the employee, twice, and for a question that does not exist
-    const first = await world.lead(["show-at-employee", "1"]);
-    const again = await world.lead(["show-at-employee", "1"]);
-    const missing = await world.lead(["show-at-employee", "9"]);
-
-    // Then the first lets it go, the others are refused, and the script ended without output
-    expect(first.code).toBe(0);
-    expect(again.code).toBe(1);
-    expect(again.stdout).toContain("not held any more");
-    expect(missing.code).toBe(1);
-    expect(await asked.done).toMatchObject({ code: 0, stdout: "" });
   });
 });
 

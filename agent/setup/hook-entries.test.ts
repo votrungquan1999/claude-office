@@ -73,7 +73,7 @@ describe("the leader's waiting hook entries", () => {
     // When the entries are built for a Mac
     const entries = buildLeaderHookEntries({ script: SCRIPT });
 
-    // Then prompts may wait a week, forms a little over ten minutes and the end of a turn a minute
+    // Then prompts may wait a week, forms a few seconds and the end of a turn a minute
     expect(Object.keys(entries).sort()).toEqual([
       "Elicitation",
       "PermissionRequest",
@@ -87,7 +87,7 @@ describe("the leader's waiting hook entries", () => {
     expect(entries.Elicitation.hooks[0]).toEqual({
       type: "command",
       command,
-      timeout: 610,
+      timeout: 10,
     });
     expect(entries.Stop.hooks[0]).toEqual({
       type: "command",

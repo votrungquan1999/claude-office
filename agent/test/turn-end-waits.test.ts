@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { NextRequest } from "next/server";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { POST as moveToIdle } from "@/app/api/office/sessions/review-seen/route";
 import { sessionHeadersFor } from "@/test/owner-session";
 import { useLiveProcesses } from "./live-process";
@@ -41,6 +43,32 @@ describe("a finished turn waits for the owner", () => {
 
     // Then the desk waits for the owner
     expect(state).toBe("waitingForYou");
+  }, 60_000);
+
+  it("keeps the message that a Stop hook makes the employee write after the one before it", async () => {
+    // Given a session whose turn ended with a message
+    const { send, fake } = await startSession();
+    await send({ hook_event_name: "Stop", last_assistant_message: "Pushed." });
+
+    // When a Stop hook makes it write a second message in the same turn
+    await send({
+      hook_event_name: "Stop",
+      stop_hook_active: true,
+      last_assistant_message: "Nothing is running.",
+    });
+
+    // Then the office keeps both, the first one first
+    await vi.waitFor(() => {
+      const file = JSON.parse(
+        readFileSync(
+          join(fake.home, ".claude-office", "office-status.json"),
+          "utf8",
+        ),
+      );
+      expect(file.sessions.s1.lastMessage).toBe(
+        "Pushed.\n\nNothing is running.",
+      );
+    });
   }, 60_000);
 
   it("goes to Waiting for you when Claude Code's own status is the only sign the turn ended", async () => {

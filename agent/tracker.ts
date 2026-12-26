@@ -1219,11 +1219,16 @@ export class SessionTracker {
     ) {
       tracked.lastTurnEndedAt = event.hookTs;
       // A turn cut off by an error has no answer; the error's name is what the leader needs to read.
-      tracked.lastMessage =
+      const message =
         event.last_assistant_message ??
         (event.error
           ? `[the turn was cut off by an error: ${event.error}]`
           : undefined);
+      // A Stop hook that makes the employee write on adds to what it said before, in the same turn.
+      tracked.lastMessage =
+        event.stop_hook_active && tracked.lastMessage && message
+          ? `${tracked.lastMessage}\n\n${message}`
+          : message;
     }
     this.addSteps(tracked, event.session_id, reduceSteps(tracked.steps, event));
     if (event.hook_event_name === "SessionEnd") {

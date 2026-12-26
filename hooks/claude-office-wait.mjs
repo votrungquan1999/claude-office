@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Holds an employee's prompt for its leader and prints the leader's answer; at the end of a leader's turn it can send the leader back to listen.
+// Holds an employee's prompt for its leader and prints the leader's answer, or tells the leader of a prompt it cannot answer; at the end of a leader's turn it can send the leader back to listen.
 // Printing nothing and exiting 0 leaves the normal prompt to the owner and lets a turn end, so every failure ends that way, and never with exit 2.
 import { statSync } from "node:fs";
 import { homedir } from "node:os";
@@ -207,6 +207,31 @@ try {
     const readiness = questions.leaderReadiness(home, leader, table);
     return { employee, leader, table, readiness };
   };
+
+  // A form or a sub-agent's prompt shows at the employee at once and nobody outside can answer it: the leader is only told, and the script ends.
+  if (questions.showsAtEmployee(input)) {
+    const known = look();
+    if (known && known.readiness !== "not") {
+      const { addLeaderNews } = await import(`${code.href}news.mjs`);
+      const { employee, leader } = known;
+      const name =
+        sessions.readSessionFile(home, callerPid)?.name ||
+        employee.name ||
+        input.session_id;
+      addLeaderNews(db, {
+        leader,
+        kind: "at_employee",
+        text: questions.atEmployeeText(
+          home,
+          { name, pid: callerPid, cwd: input.cwd ?? employee.cwd },
+          input,
+          raw,
+        ),
+        now: Date.now(),
+      });
+    }
+    leave();
+  }
 
   let seen = look();
   const gapEnds = Date.now() + gapMs;

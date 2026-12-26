@@ -193,9 +193,13 @@ describe("an answer to a question that needs the owner", () => {
   });
 
   it("says how a closed question was closed and adds the owner's words to the record without changing the rest", async () => {
-    // Given a question let go to the employee
+    // Given a question that an earlier version let go to the employee
     const held = await asking("severe");
-    await held.world.lead(["show-at-employee", "1"]);
+    held.world.db
+      .prepare(
+        "UPDATE questions SET state = 'closed', closed_reason = 'let_go', decided_by = 'nobody', closed_at = ?",
+      )
+      .run(Date.now());
     await held.asked.done;
     const before = held.row();
 

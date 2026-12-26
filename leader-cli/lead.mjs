@@ -16,7 +16,6 @@ import {
   answerQuestion,
   confirmHandedIn,
   leaveQuestion,
-  showAtEmployee,
   sweepQuestions,
   waitForQuestions,
 } from "./questions.mjs";
@@ -31,19 +30,17 @@ const COMMANDS = {
     "take-over <name | link | id> | take-over --all: make a running employee of this company yours",
   "give-back":
     "give-back <name | link | id>: give an employee back to the owner",
-  wait: "wait: print what is new (questions, plans, forms, finished turns) and end; run it in the background and run it again after every answer",
+  wait: "wait: print what is new (questions, plans, prompts at an employee's screen, finished turns) and end; run it in the background and run it again after every answer",
   status:
     "status: print your employees as the office shows them, what the owner lets you do, the open questions and the owner's rules; run it after a start, a wake or /clear, or when unsure",
   show: "show <employee>: the employee's last message whole, what the office shows for it and when the owner last typed there",
   answer:
-    'answer <number> yes | no "<text for the employee>" | choose "<pick>" ... | fill \'<fields as JSON>\' | decline [--why "<reason>" --level <not_severe|medium|severe> --sure <0-100> --owner "<the owner\'s words>" --where chat|employee --rule "<a line of rules.md>" --small]: answer a permission, a plan, a multiple-choice question or a form; the options are notes for the record',
+    'answer <number> yes | no "<text for the employee>" | choose "<pick>" ... [--why "<reason>" --level <not_severe|medium|severe> --sure <0-100> --owner "<the owner\'s words>" --where chat|employee --rule "<a line of rules.md>" --small]: answer a permission, a plan or a multiple-choice question; the options are notes for the record',
   leave:
     'leave <number> [--guess "<your guess>" ...] [--level <not_severe|medium|severe>] [--mine <numbers>]: tell the owner the question is theirs, with your guess',
   log: "log: what you decided since the owner last asked, the small choices first; log --all: each of those decisions in full; log --today or --last <n> or --id <number>: other periods or one decision, without moving what the owner last asked; run it only when the owner asks",
   rights:
     "rights | rights <questions|permissions|plans|forms|next> <on|off> --owner \"<the owner's words>\": show the owner's five switches, or change one when the owner asks you to",
-  "show-at-employee":
-    "show-at-employee <number>: let a held question go back to the employee's own prompt, where the owner can answer it",
 };
 
 /**
@@ -68,7 +65,6 @@ function takeListOption(args) {
 async function runCommand(ctx, command, argv, env) {
   if (command === "status") return statusText(ctx);
   if (command === "show") return showEmployee(ctx, argv.slice(1));
-  if (command === "show-at-employee") return showAtEmployee(ctx, argv.slice(1));
   if (command === "log") return logCommand(ctx, argv.slice(1));
   if (command === "rights") return rightsCommand(ctx, argv.slice(1));
   if (command === "leave") return leaveQuestion(ctx, argv.slice(1));

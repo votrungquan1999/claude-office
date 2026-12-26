@@ -115,7 +115,8 @@ describe("the leader hears that an employee finished a turn", () => {
     const world = await leaderWorld(processes);
     const anna = await world.addEmployee("Anna");
     const ben = await world.addEmployee("Ben");
-    const endedAt = Date.now() + 1000;
+    world.db.prepare("UPDATE employees SET reported_stop_at = 0").run();
+    const endedAt = Date.now() - 20_000;
     writeOfficeStatus(world, {
       [anna.sessionId]: {
         state: "idle",
@@ -144,6 +145,56 @@ describe("the leader hears that an employee finished a turn", () => {
     // And the turn is not told again
     const again = world.lead(["wait"]);
     expect(await settlesWithin(again, 1000)).toBe(false);
+  });
+});
+
+describe("a finished turn is reported late", () => {
+  const processes = useLiveProcesses();
+
+  it("only 10 seconds after it ended and once the owner has not typed there for 5 minutes, with every message of the turn", async () => {
+    // Given an employee whose turn ended 3 seconds ago with two messages of one turn
+    const world = await leaderWorld(processes);
+    const anna = await world.addEmployee("Anna");
+    world.db.prepare("UPDATE employees SET reported_stop_at = 0").run();
+    const status = (endedAgoMs: number) =>
+      writeOfficeStatus(world, {
+        [anna.sessionId]: {
+          state: "idle",
+          stateSince: Date.now() - endedAgoMs,
+          lastTurnEndedAt: Date.now() - endedAgoMs,
+          lastMessage: "Pushed the branch.\n\nNothing is running.",
+        },
+      });
+    const typedAgo = (ms: number) => {
+      const file = join(world.fake.home, ".claude", "projects", "p");
+      mkdirSync(file, { recursive: true });
+      writeFileSync(
+        join(file, `${anna.sessionId}.jsonl`),
+        `${JSON.stringify({
+          type: "user",
+          origin: { kind: "human" },
+          message: { content: "hello" },
+          timestamp: new Date(Date.now() - ms).toISOString(),
+        })}\n`,
+      );
+    };
+    status(3000);
+    const waiting = world.lead(["wait"]);
+
+    // Then it is not reported yet
+    expect(await settlesWithin(waiting, 500)).toBe(false);
+
+    // And when 10 seconds are over but the owner typed there a minute ago, it is still not reported
+    status(20_000);
+    typedAgo(60_000);
+    expect(await settlesWithin(waiting, 500)).toBe(false);
+
+    // And when the owner typed 6 minutes ago, it is reported once with both messages
+    typedAgo(6 * 60_000);
+    const heard = await waiting;
+    expect(heard.stdout).toContain("Anna finished a turn");
+    expect(heard.stdout).toContain("Pushed the branch. Nothing is running.");
+    expect(await settlesWithin(world.lead(["wait"]), 500)).toBe(false);
   });
 });
 
@@ -201,64 +252,44 @@ describe("a plan an employee presents", () => {
 describe("a form of a connected tool", () => {
   const processes = useLiveProcesses();
 
-  /** An employee that asks one form, heard by the leader. */
-  async function asked(world: World, name: string) {
-    const employee = await world.addEmployee(name);
+  it("is let go at once and the leader is told that it is on the employee's screen", async () => {
+    // Given a leader that listens
+    const world = await leaderWorld(processes);
+    const anna = await world.addEmployee("Anna");
     const listening = await world.listen();
-    const form = world.ask(
-      employee,
-      formPayload(employee.sessionId, world.company),
-    );
-    return { form, heard: await listening.heard };
-  }
 
-  it("is filled in with the fields the leader gives", async () => {
-    // Given a form that is held
-    const world = await leaderWorld(processes);
-    const { form, heard } = await asked(world, "Anna");
-    expect(heard.stdout).toContain("asks for a form to be filled in");
-    expect(heard.stdout).toContain("Which word belongs to ticket 7?");
+    // When an employee raises a form
+    const form = world.ask(anna, formPayload(anna.sessionId, world.company));
 
-    // When the leader fills it in
-    const reply = await world.lead(["answer", "1", "fill", '{"word":"kiwi"}']);
-
-    // Then the employee's script prints the documented accept with the fields
-    expect(reply.code).toBe(0);
-    expect(JSON.parse((await form.done).stdout)).toEqual({
-      hookSpecificOutput: {
-        hookEventName: "Elicitation",
-        action: "accept",
-        content: { word: "kiwi" },
-      },
-    });
-  });
-
-  it("is declined when the leader declines it", async () => {
-    // Given a form that is held
-    const world = await leaderWorld(processes);
-    const { form } = await asked(world, "Anna");
-
-    // When the leader declines it
-    const reply = await world.lead(["answer", "1", "decline"]);
-
-    // Then the employee's script prints the documented decline
-    expect(reply.code).toBe(0);
-    expect(JSON.parse((await form.done).stdout)).toEqual({
-      hookSpecificOutput: { hookEventName: "Elicitation", action: "decline" },
-    });
-  });
-
-  it("goes back to the owner at the employee when the leader hands it back", async () => {
-    // Given a form that is held
-    const world = await leaderWorld(processes);
-    const { form } = await asked(world, "Anna");
-
-    // When the leader hands it back
-    const reply = await world.lead(["show-at-employee", "1"]);
-
-    // Then the script ends without output, so the employee's own form shows
-    expect(reply.code).toBe(0);
+    // Then the script ends at once without output and holds nothing
     expect(await form.done).toMatchObject({ code: 0, stdout: "" });
+    expect(
+      world.db.prepare("SELECT COUNT(*) AS n FROM questions").get(),
+    ).toEqual({ n: 0 });
+
+    // And the leader is told what it asks and that it cannot be answered from its chat
+    const heard = await listening.heard;
+    expect(heard.stdout).toContain("a form from a connected tool");
+    expect(heard.stdout).toContain("Which word belongs to ticket 7?");
+    expect(heard.stdout).toContain("cannot be answered from your chat");
+  });
+
+  it("is not told to the leader when the switch for forms is off", async () => {
+    // Given a leader that listens and has no right to answer forms
+    const world = await leaderWorld(processes);
+    const anna = await world.addEmployee("Anna");
+    await world.lead(["rights", "forms", "off", "--owner", "no forms"]);
+    const listening = await world.listen();
+
+    // When an employee raises a form
+    const form = world.ask(anna, formPayload(anna.sessionId, world.company));
+
+    // Then the script ends without output and the leader hears nothing
+    expect(await form.done).toMatchObject({ code: 0, stdout: "" });
+    expect(await settlesWithin(listening.heard, 800)).toBe(false);
+    expect(world.db.prepare("SELECT COUNT(*) AS n FROM news").get()).toEqual({
+      n: 0,
+    });
   });
 });
 

@@ -65,6 +65,36 @@ function isTyped(entry) {
 }
 
 /**
+ * Whether an entry is something the employee was told by a person or by another session.
+ * @param {object} entry - A conversation entry.
+ * @returns {boolean} True for typed words or a message from another session.
+ */
+function isReceived(entry) {
+  if (isTyped(entry)) return true;
+  const content = entry.message?.content;
+  const text = typeof content === "string" ? content : content?.[0]?.text;
+  return (
+    entry.type === "user" &&
+    typeof text === "string" &&
+    text.startsWith("<cross-session-message")
+  );
+}
+
+/**
+ * When the owner last typed at an employee.
+ * @param {string} home - The user's home folder.
+ * @param {string} sessionId - The employee's conversation.
+ * @returns {number | undefined} Epoch milliseconds; undefined when the part of the conversation that was read holds none.
+ */
+export function lastTypedAt(home, sessionId) {
+  const file = conversationFile(home, sessionId);
+  const at = Date.parse(
+    (file ? readTail(file) : []).findLast(isTyped)?.timestamp ?? "",
+  );
+  return Number.isNaN(at) ? undefined : at;
+}
+
+/**
  * The text of an assistant entry.
  * @param {object} entry - A conversation entry.
  * @returns {string} Its text blocks joined; empty when it has none.
@@ -95,10 +125,15 @@ export function showEmployee(ctx, args) {
   const file = conversationFile(ctx.home, row.session_id);
   const entries = file ? readTail(file) : [];
   const lastTyped = entries.findLast(isTyped);
-  const lastSaid = entries.findLast((item) => textOf(item) !== "");
+  // Everything it wrote since it was last told something: one turn can end in several messages.
+  const received = entries.findLastIndex(isReceived);
+  const said = entries
+    .slice(received + 1)
+    .filter((item) => textOf(item) !== "");
+  const lastSaid = said.at(-1);
   const typedAt = Date.parse(lastTyped?.timestamp ?? "");
   const saidAt = Date.parse(lastSaid?.timestamp ?? "");
-  const message = lastSaid ? textOf(lastSaid) : entry?.lastMessage;
+  const message = lastSaid ? said.map(textOf).join("\n\n") : entry?.lastMessage;
   return {
     code: 0,
     text: [
