@@ -51,7 +51,8 @@ CREATE TABLE IF NOT EXISTS employees (
   cwd TEXT NOT NULL DEFAULT '',
   bridge_session_id TEXT,
   state TEXT NOT NULL DEFAULT 'member',
-  taken_at INTEGER NOT NULL
+  taken_at INTEGER NOT NULL,
+  reported_stop_at INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS questions (
   id TEXT PRIMARY KEY,
@@ -178,6 +179,25 @@ function retryWhileLocked(step, limitMs) {
 }
 
 /**
+ * Adds what a list made by an earlier version lacks, so it keeps working without a manual step.
+ * @param {DatabaseSync} db - An open list.
+ */
+function addMissingColumns(db) {
+  const columns = db.prepare("PRAGMA table_info(employees)").all();
+  if (columns.some((column) => column.name === "reported_stop_at")) return;
+  try {
+    db.exec(
+      "ALTER TABLE employees ADD COLUMN reported_stop_at INTEGER NOT NULL DEFAULT 0",
+    );
+  } catch {
+    // Another program added it a moment ago; its own update below has run or is running.
+    return;
+  }
+  // Turns that ended before this moment are no news.
+  db.prepare("UPDATE employees SET reported_stop_at = ?").run(Date.now());
+}
+
+/**
  * Creates the list when it is missing and opens it; only the start command calls this.
  * @param {string} folder - The list folder.
  * @returns {DatabaseSync} The open list.
@@ -198,6 +218,7 @@ export function createList(folder) {
     throw new Error("the list was made by a newer version");
   }
   db.exec(SCHEMA);
+  addMissingColumns(db);
   db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
   return db;
 }
@@ -220,6 +241,7 @@ export function openList(folder, busyMs = 5000) {
       db.close();
       return undefined;
     }
+    addMissingColumns(db);
     return db;
   } catch {
     return undefined;

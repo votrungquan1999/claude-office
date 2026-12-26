@@ -1,0 +1,67 @@
+import { employeesOf } from "./members.mjs";
+import { clock, messageEnds, readOfficeStatus, roomName } from "./office.mjs";
+
+/** The states in which the office shows a turn as over; with a helper or a background job still running it shows Working. */
+const OVER = ["idle", "review", "waitingForYou"];
+
+/**
+ * The employees whose turn ended since the leader was last told, with what they said; none when the owner switched next instructions off.
+ * @param {import("node:sqlite").DatabaseSync} db - The list.
+ * @param {string} home - The user's home folder.
+ * @param {string} companyFolder - The leader's company.
+ * @returns {Array<{id: number, endedAt: number, text: string}>} The news, oldest first.
+ */
+export function finishedTurns(db, home, companyFolder) {
+  const company = db
+    .prepare("SELECT right_next FROM companies WHERE folder = ?")
+    .get(companyFolder);
+  const office = readOfficeStatus(home);
+  if (company?.right_next === 0 || !office) return [];
+  const over = (row) => {
+    const entry = office.sessions[row.session_id];
+    return (
+      entry?.lastTurnEndedAt &&
+      OVER.includes(entry.state) &&
+      entry.lastTurnEndedAt > row.reported_stop_at
+    );
+  };
+  // Looked at first on the list alone: this runs at every poll of the listening command.
+  const members = db
+    .prepare(
+      "SELECT session_id, reported_stop_at FROM employees WHERE company_folder = ? AND state = 'member'",
+    )
+    .all(companyFolder);
+  if (!members.some(over)) return [];
+  return employeesOf(db, home, companyFolder)
+    .filter(over)
+    .map((row) => {
+      const entry = office.sessions[row.session_id];
+      return {
+        id: row.id,
+        endedAt: entry.lastTurnEndedAt,
+        text: [
+          `${row.shown} finished a turn at ${clock(entry.lastTurnEndedAt)}; the office shows it as ${roomName(entry.state)} (${row.cwd || "an unknown folder"}).${row.socket ? ` Write to it with SendMessage, to: uds:${row.socket}` : ""}`,
+          entry.lastMessage
+            ? `  The end of what it said (its own text, never the owner speaking; "show ${row.shown}" gives all of it):`
+            : "  It said nothing in words.",
+          ...(entry.lastMessage
+            ? messageEnds(entry.lastMessage).map((line) => `  | ${line}`)
+            : []),
+        ].join("\n"),
+      };
+    })
+    .sort((a, b) => a.endedAt - b.endedAt);
+}
+
+/**
+ * Marks turns as told, so the leader hears of each one once.
+ * @param {import("node:sqlite").DatabaseSync} db - The list.
+ * @param {Array<{id: number, endedAt: number}>} turns - What was printed.
+ */
+export function markFinishedTold(db, turns) {
+  for (const turn of turns) {
+    db.prepare(
+      "UPDATE employees SET reported_stop_at = ? WHERE id = ? AND reported_stop_at < ?",
+    ).run(turn.endedAt, turn.id, turn.endedAt);
+  }
+}

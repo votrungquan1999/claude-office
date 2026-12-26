@@ -27,6 +27,8 @@ export interface FakeSession {
   withoutStatusTime?: boolean;
   /** Remote Control id Claude Code writes while Remote Control is connected. */
   bridgeSessionId?: string;
+  /** The socket Claude Code listens on for messages from other sessions. */
+  messagingSocketPath?: string;
 }
 
 export interface FakeHome {
@@ -120,6 +122,7 @@ export function makeFakeHome(machineId: string): FakeHome {
           : { entrypoint: session.entrypoint }),
         name: session.name ?? "made-up",
         bridgeSessionId: session.bridgeSessionId,
+        messagingSocketPath: session.messagingSocketPath,
         // Keys Claude Code writes that the agent does not use.
         pidDomain: "darwin",
         peerProtocol: 1,

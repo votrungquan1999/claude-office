@@ -13,6 +13,7 @@ import type { FolderRecorder } from "./folders";
 import type { KanbanCards } from "./kanban-cards";
 import type { KanbanCard } from "./kanban-watch";
 import type { RestRoom, StoredKept, StoredSession } from "./kept";
+import type { OfficeStatusFile } from "./office-status";
 import {
   findRegistryEntry,
   isRegistryReadable,
@@ -108,6 +109,8 @@ export interface TrackerOptions {
   repos?: RepoResolver;
   /** Fetches a session's AI-Kanban card for its description; absent in tests that do not need it. */
   kanbanCards?: KanbanCards;
+  /** Receives each session's published room for the leader's commands; absent in tests that do not need it. */
+  officeStatus?: OfficeStatusFile;
   /** Told when a kept window's mark moves to another conversation. */
   onKeptMoved?: (fromId: string, toId: string) => void;
   /** Receives one line for each session a reconcile pass ends; never a message or a folder. */
@@ -179,6 +182,10 @@ interface Tracked {
   storedDeskName?: string;
   /** When the conversation or a sub-agent last started a turn or a tool, by the hook's stamp; ends an owner's move of a Working to Idle. */
   activityAt?: number;
+  /** When the main thread's latest turn ended, by the hook's stamp. */
+  lastTurnEndedAt?: number;
+  /** The tail of the answer that turn ended with. */
+  lastMessage?: string;
   /** The room last published, to tell when the session changes room. */
   publishedRoom?: string;
   /** When the session entered `publishedRoom`, by the Mac's clock. */
@@ -1204,6 +1211,15 @@ export class SessionTracker {
       tracked.statusTs = -Infinity;
     }
     tracked.memory = next;
+    if (
+      !event.agent_id &&
+      (event.hook_event_name === "Stop" ||
+        event.hook_event_name === "StopFailure") &&
+      event.hookTs >= (tracked.lastTurnEndedAt ?? -Infinity)
+    ) {
+      tracked.lastTurnEndedAt = event.hookTs;
+      tracked.lastMessage = event.last_assistant_message;
+    }
     this.addSteps(tracked, event.session_id, reduceSteps(tracked.steps, event));
     if (event.hook_event_name === "SessionEnd") {
       tracked.endedAt = this.options.now();
@@ -1353,6 +1369,15 @@ export class SessionTracker {
       tracked.publishedRoom = room;
       tracked.stateSince = tracked.endedAt ?? this.options.now();
     }
+    this.options.officeStatus?.set(sessionId, {
+      name: deskName || tracked.registryName,
+      state: notRunning ? "asleep" : state,
+      stateSince: tracked.stateSince ?? this.options.now(),
+      ...(tracked.lastTurnEndedAt === undefined
+        ? {}
+        : { lastTurnEndedAt: tracked.lastTurnEndedAt }),
+      ...(tracked.lastMessage ? { lastMessage: tracked.lastMessage } : {}),
+    });
     writer.submit(
       {
         machineId,

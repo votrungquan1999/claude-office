@@ -30,6 +30,7 @@ import {
 } from "./kanban-cards";
 import { startKanbanWatch } from "./kanban-watch";
 import { cleanLaunchFiles, KeptDesks } from "./kept";
+import { OfficeStatusFile } from "./office-status";
 import { readProcessStart } from "./process-start";
 import {
   isRunning,
@@ -209,7 +210,9 @@ export async function startAgent(options: AgentOptions): Promise<RunningAgent> {
   const kept = new KeptDesks();
   // Read once: the office's own copy of the AI-Kanban login, else Claude Code's, copied in
   let kanbanAccess = readKanbanAccess(home) ?? copyKanbanAccess(home);
+  const officeStatus = new OfficeStatusFile(home, now);
   const tracker = new SessionTracker({
+    officeStatus,
     onKeptMoved: (fromId, toId) => kept.moveKept(fromId, toId),
     log,
     home,
@@ -384,6 +387,7 @@ export async function startAgent(options: AgentOptions): Promise<RunningAgent> {
     clearInterval(commandTimer);
     heartbeat.stop();
     tracker.stop();
+    officeStatus.stop();
     writer.stop();
     await client.close();
   };

@@ -289,11 +289,12 @@ function addEmployee(ctx, entry) {
     entry.procStart ?? table.get(entry.pid)?.started ?? "",
   );
   db.prepare(
-    `INSERT INTO employees (company_folder, session_id, pid, proc_start, name, cwd, bridge_session_id, state, taken_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 'member', ?)
+    `INSERT INTO employees (company_folder, session_id, pid, proc_start, name, cwd, bridge_session_id, state, taken_at, reported_stop_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'member', ?, ?)
      ON CONFLICT (session_id) DO UPDATE SET company_folder = excluded.company_folder, pid = excluded.pid,
        proc_start = excluded.proc_start, name = excluded.name, cwd = excluded.cwd,
-       bridge_session_id = excluded.bridge_session_id, state = 'member', taken_at = excluded.taken_at`,
+       bridge_session_id = excluded.bridge_session_id, state = 'member', taken_at = excluded.taken_at,
+       reported_stop_at = excluded.reported_stop_at`,
   ).run(
     leader.company_folder,
     entry.sessionId,
@@ -302,6 +303,8 @@ function addEmployee(ctx, entry) {
     entry.name ?? "",
     entry.cwd ?? "",
     entry.bridgeSessionId ?? null,
+    ctx.now,
+    // A turn that ended before the hand-over is no news.
     ctx.now,
   );
   addLog(db, {
@@ -496,19 +499,18 @@ export function employeesOf(db, home, companyFolder) {
         ...row,
         shown: live?.name || row.name || row.session_id,
         bridge: live?.bridgeSessionId ?? row.bridge_session_id,
+        socket: live?.messagingSocketPath,
       };
     });
 }
 
 /**
- * Gives an employee of the leader's company back to the owner.
- * @param {{db: import("node:sqlite").DatabaseSync, home: string, leader: {id: string, company_folder: string}, now: number}} ctx - The list and the leader.
- * @param {string} query - The name the employee shows now, or its session id, the start of it or its link.
- * @returns {{code: number, text: string}} The reply.
+ * The employees that a name, session id, start of an id or link names: the closest kind of fit that fits anybody counts.
+ * @param {ReturnType<typeof employeesOf>} rows - The company's employees.
+ * @param {string} query - What the leader wrote.
+ * @returns {ReturnType<typeof employeesOf>} Those that fit.
  */
-export function giveBack(ctx, query) {
-  const { db, home, leader, now } = ctx;
-  const rows = employeesOf(db, home, leader.company_folder);
+function matchEmployees(rows, query) {
   const wantedLink = query.replace(/^https:\/\/claude\.ai\/code\//, "");
   const wanted = comparable(query);
   const byId = rows.filter(
@@ -516,14 +518,23 @@ export function giveBack(ctx, query) {
   );
   const byStart = rows.filter((row) => startsId(row.session_id, query));
   const exact = rows.filter((row) => comparable(row.shown) === wanted);
-  const matches =
-    byId.length > 0
-      ? byId
-      : byStart.length > 0
-        ? byStart
-        : exact.length > 0
-          ? exact
-          : rows.filter((row) => comparable(row.shown).includes(wanted));
+  if (byId.length > 0) return byId;
+  if (byStart.length > 0) return byStart;
+  if (exact.length > 0) return exact;
+  return rows.filter((row) => comparable(row.shown).includes(wanted));
+}
+
+/**
+ * The one employee of the leader's company that a query names, or the reply that says why there is none.
+ * @param {{db: import("node:sqlite").DatabaseSync, home: string, leader: {company_folder: string}}} ctx - The list and the leader.
+ * @param {string} query - The name the employee shows now, or its session id, the start of it or its link.
+ * @param {string} verb - What would be done with it, for the reply about several matches.
+ * @returns {{row: ReturnType<typeof employeesOf>[number]} | {code: number, text: string}} The employee, or the reply.
+ */
+export function findOneEmployee(ctx, query, verb) {
+  const { db, home, leader } = ctx;
+  const rows = employeesOf(db, home, leader.company_folder);
+  const matches = matchEmployees(rows, query);
   if (matches.length === 0) {
     return {
       code: 1,
@@ -533,10 +544,23 @@ export function giveBack(ctx, query) {
   if (matches.length > 1) {
     return {
       code: 1,
-      text: `"${query}" fits several employees, so I gave back none (give one back by the id shown):\n${matches.map((row) => `- ${row.shown} (${folderOf(row)}, ${idAndLink(row.session_id, row.bridge)})`).join("\n")}`,
+      text: `"${query}" fits several employees, so ${verb} none (name one by the id shown):\n${matches.map((row) => `- ${row.shown} (${folderOf(row)}, ${idAndLink(row.session_id, row.bridge)})`).join("\n")}`,
     };
   }
-  const [row] = matches;
+  return { row: matches[0] };
+}
+
+/**
+ * Gives an employee of the leader's company back to the owner.
+ * @param {{db: import("node:sqlite").DatabaseSync, home: string, leader: {id: string, company_folder: string}, now: number}} ctx - The list and the leader.
+ * @param {string} query - The name the employee shows now, or its session id, the start of it or its link.
+ * @returns {{code: number, text: string}} The reply.
+ */
+export function giveBack(ctx, query) {
+  const { db, leader, now } = ctx;
+  const found = findOneEmployee(ctx, query, "I gave back");
+  if (!("row" in found)) return found;
+  const { row } = found;
   db.prepare(
     "UPDATE employees SET state = 'given_back' WHERE id = ? AND state = 'member'",
   ).run(row.id);

@@ -22,6 +22,7 @@ import {
 } from "./questions.mjs";
 import { rightsCommand } from "./rights.mjs";
 import { readProcessTable } from "./sessions.mjs";
+import { showEmployee } from "./show.mjs";
 import { statusText } from "./status.mjs";
 
 /** The commands, each with its one-line help. */
@@ -30,13 +31,14 @@ const COMMANDS = {
     "take-over <name | link | id> | take-over --all: make a running employee of this company yours",
   "give-back":
     "give-back <name | link | id>: give an employee back to the owner",
-  wait: "wait: print the questions of the employees and end; run it in the background and run it again after every answer",
+  wait: "wait: print what is new (questions, plans, forms, finished turns) and end; run it in the background and run it again after every answer",
   status:
-    "status: print your employees, what the owner lets you do, the open questions and whose they are, and the owner's rules; run it after a start, a wake or /clear, or when unsure",
+    "status: print your employees as the office shows them, what the owner lets you do, the open questions and the owner's rules; run it after a start, a wake or /clear, or when unsure",
+  show: "show <employee>: the employee's last message whole, what the office shows for it and when the owner last typed there",
   answer:
-    'answer <number> yes | no "<text for the employee>" | choose "<pick>" ... --why "<reason>" --level <not_severe|medium|severe> --sure <0-100> [--small] [--owner "<the owner\'s words>" --where chat|employee | --rule "<a line of rules.md>"]: answer a permission or a multiple-choice question; a question that is the owner\'s needs their words or a rule; --small puts a small visible choice on the owner\'s review list',
+    'answer <number> yes | no "<text for the employee>" | choose "<pick>" ... | fill \'<fields as JSON>\' | decline [--why "<reason>" --level <not_severe|medium|severe> --sure <0-100> --owner "<the owner\'s words>" --where chat|employee --rule "<a line of rules.md>" --small]: answer a permission, a plan, a multiple-choice question or a form; the options are notes for the record',
   leave:
-    'leave <number> --level <not_severe|medium|severe> --guess "<your own guess>" [--guess ...] [--mine <numbers>]: leave a question to the owner with your own guess',
+    'leave <number> [--guess "<your guess>" ...] [--level <not_severe|medium|severe>] [--mine <numbers>]: tell the owner the question is theirs, with your guess',
   log: "log: what you decided since the owner last asked, the small choices first; log --all: each of those decisions in full; log --today or --last <n> or --id <number>: other periods or one decision, without moving what the owner last asked; run it only when the owner asks",
   rights:
     "rights | rights <questions|permissions|plans|forms|next> <on|off> --owner \"<the owner's words>\": show the owner's five switches, or change one when the owner asks you to",
@@ -65,6 +67,7 @@ function takeListOption(args) {
  */
 async function runCommand(ctx, command, argv, env) {
   if (command === "status") return statusText(ctx);
+  if (command === "show") return showEmployee(ctx, argv.slice(1));
   if (command === "show-at-employee") return showAtEmployee(ctx, argv.slice(1));
   if (command === "log") return logCommand(ctx, argv.slice(1));
   if (command === "rights") return rightsCommand(ctx, argv.slice(1));

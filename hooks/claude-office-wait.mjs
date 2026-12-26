@@ -86,6 +86,26 @@ async function endOfTurn(code, home, input, callerPid) {
   }
 }
 
+/**
+ * Tells the employee, with a message from another session, whether that session is its leader.
+ * @param {URL} code - The folder of the leader's code.
+ * @param {string} home - The user's home folder.
+ * @param {object} input - The hook's input.
+ * @param {number} callerPid - The session's process.
+ */
+async function handOver(code, home, input, callerPid) {
+  const { listFolder, openList } = await import(`${code.href}db.mjs`);
+  const db = openList(listFolder(home, listArgument()), 1000);
+  if (!db) return;
+  const { handOverAnswer } = await import(`${code.href}handover.mjs`);
+  const answer = handOverAnswer(db, home, input, callerPid);
+  if (answer) {
+    await new Promise((resolve) =>
+      process.stdout.write(`${JSON.stringify(answer)}\n`, resolve),
+    );
+  }
+}
+
 try {
   const raw = await readStdin();
   if (raw === undefined) leave();
@@ -97,6 +117,13 @@ try {
   const code = new URL("../leader-cli/", import.meta.url);
   if (input?.hook_event_name === "Stop") {
     await endOfTurn(code, home, input, callerPid);
+    leave();
+  }
+  if (input?.hook_event_name === "UserPromptSubmit") {
+    // Every prompt of every session passes here, so anything but a message from another session ends at once.
+    if (String(input.prompt).startsWith("<cross-session-message")) {
+      await handOver(code, home, input, callerPid);
+    }
     leave();
   }
   const questions = await import(`${code.href}questions.mjs`);
@@ -197,7 +224,7 @@ try {
     sessions.readSessionFile(home, callerPid)?.name ||
     employee.name ||
     input.session_id;
-  const asked = questions.insertQuestion(db, home, {
+  const asked = questions.insertQuestion(db, {
     employee: { ...employee, name },
     leader,
     input,

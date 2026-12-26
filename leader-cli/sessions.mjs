@@ -179,7 +179,7 @@ export function isLaunchOf(args, sessionId) {
 /**
  * Reads Claude Code's own session files (`~/.claude/sessions/<pid>.json`); the `.key` files beside them are secrets and never read.
  * @param {string} home - The user's home folder.
- * @returns {Array<{sessionId: string, pid?: number, kind?: string, entrypoint?: string, name?: string, cwd?: string, status?: string, startedAt?: number, procStart?: string, bridgeSessionId?: string}>} The readable entries.
+ * @returns {Array<{sessionId: string, pid?: number, kind?: string, entrypoint?: string, name?: string, cwd?: string, status?: string, startedAt?: number, procStart?: string, bridgeSessionId?: string, messagingSocketPath?: string}>} The readable entries.
  */
 export function readRegistry(home) {
   const dir = join(home, ".claude", "sessions");
@@ -207,6 +207,7 @@ export function readRegistry(home) {
         startedAt: number(raw.startedAt),
         procStart: text(raw.procStart),
         bridgeSessionId: text(raw.bridgeSessionId),
+        messagingSocketPath: text(raw.messagingSocketPath),
       });
     } catch {
       // A file mid-write or removed since the listing.
@@ -369,7 +370,7 @@ function readHead(path) {
  * @param {string} sessionId - The conversation.
  * @returns {string | undefined} The file, or undefined when there is none.
  */
-function conversationFile(home, sessionId) {
+export function conversationFile(home, sessionId) {
   const projects = join(home, ".claude", "projects");
   try {
     return readdirSync(projects)

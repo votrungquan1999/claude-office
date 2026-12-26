@@ -61,11 +61,12 @@ export interface LeaderHookOptions {
   listDir?: string;
 }
 
-/** Seconds Claude Code lets each waiting entry run: a prompt may wait a week, a form a little over ten minutes, the end of a turn one minute. */
+/** Seconds Claude Code lets each waiting entry run: a prompt may wait a week, a form a little over ten minutes, the end of a turn one minute, and a look at who sent a message a few seconds. */
 const WAIT_TIMEOUTS = {
   PermissionRequest: 604800,
   Elicitation: 610,
   Stop: 60,
+  UserPromptSubmit: 10,
 } as const;
 
 /**
