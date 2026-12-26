@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
 import { getDb } from "@/db/mongo";
+import { nameEmployee } from "@/lib/owner-moves";
 import { requireOwner } from "@/lib/require-owner";
 import { ownerNameRequestSchema } from "@/shared/session";
 
@@ -18,22 +19,7 @@ export async function POST(request: NextRequest) {
   if (!body.success) {
     return Response.json({ error: "invalid request" }, { status: 400 });
   }
-  const { machineId, sessionId, name } = body.data;
-  // One line: the name is drawn as a one-line label
-  const oneLine = name.replace(/\s+/g, " ").trim();
-  const db = await getDb();
-  // No upsert: a row made here would lack the fields the changes answer needs
-  const result = await db.collection("sessions").updateOne(
-    { machineId, sessionId },
-    {
-      ...(oneLine
-        ? { $set: { ownerName: oneLine } }
-        : { $unset: { ownerName: "" } }),
-      // The database clock stamps the change, so a web server's clock never enters
-      $currentDate: { changedAt: true },
-    },
-  );
-  if (result.matchedCount === 0) {
+  if (!(await nameEmployee(await getDb(), body.data))) {
     return Response.json({ error: "not found" }, { status: 404 });
   }
   return Response.json({});
