@@ -81,6 +81,32 @@ describe("the leader sees the office", () => {
   });
 });
 
+describe("a long last message", () => {
+  const processes = useLiveProcesses();
+
+  it("is shown whole as the office kept it, with no invented start or count", async () => {
+    // Given an employee whose kept message is the 1000-character end of a longer answer
+    const world = await leaderWorld(processes);
+    const anna = await world.addEmployee("Anna");
+    const kept = `${"word ".repeat(190)}THE END.`;
+    writeOfficeStatus(world, {
+      [anna.sessionId]: {
+        state: "idle",
+        stateSince: Date.now(),
+        lastTurnEndedAt: Date.now(),
+        lastMessage: kept,
+      },
+    });
+
+    // When the leader asks for its state
+    const status = await world.lead(["status"]);
+
+    // Then the whole kept text is there and nothing is said to be left out
+    expect(status.stdout).toContain(`"${kept}"`);
+    expect(status.stdout).not.toContain("left out");
+  });
+});
+
 describe("the leader hears that an employee finished a turn", () => {
   const processes = useLiveProcesses();
 

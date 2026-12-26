@@ -303,7 +303,7 @@ describe("an employee that stops on a multiple-choice question", () => {
     ]);
   });
 
-  it("refuses the small mark on a permission, and writes nothing", async () => {
+  it("answers a permission marked small and leaves the review list as it was", async () => {
     // Given a held permission
     const world = await leaderWorld(processes);
     const review = join(world.company, "leader", "review.md");
@@ -316,12 +316,8 @@ describe("an employee that stops on a multiple-choice question", () => {
     // When the leader marks it as small
     const permission = await world.lead(["answer", "1", "yes", "--small"]);
 
-    // Then it is refused, nothing is answered and the list is as it was
-    expect(permission.code).toBe(1);
-    expect(permission.stdout).toContain("--small is only for");
-    expect(world.db.prepare("SELECT state FROM questions").all()).toEqual([
-      { state: "open" },
-    ]);
+    // Then it is answered, and a permission is never on the review list
+    expect(permission.code).toBe(0);
     expect(readFileSync(review, "utf8")).toBe(before);
   });
 

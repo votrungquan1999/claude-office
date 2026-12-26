@@ -33,21 +33,7 @@ function listens(db, leaderId) {
 }
 
 /**
- * Whether one of the leader's helpers is still working, so that an undecided question may wait for its answer.
- * @param {unknown} tasks - The `background_tasks` field of the end-of-turn input.
- * @returns {boolean} True only when the field lists a running helper; a missing field says nothing.
- */
-function helperRuns(tasks) {
-  return (
-    Array.isArray(tasks) &&
-    tasks.some(
-      (task) => task?.type === "subagent" && task?.status === "running",
-    )
-  );
-}
-
-/**
- * The answer to the end of a leader's turn: a refusal while nobody listens or a question is undecided, and after three refusals in a row the leader may stop and its undecided questions are the owner's.
+ * The answer to the end of a leader's turn: a refusal while nobody listens, and after three refusals in a row the leader may stop and its open questions are the owner's.
  * @param {import("node:sqlite").DatabaseSync} db - The list.
  * @param {string} home - The user's home folder.
  * @param {{session_id?: string, background_tasks?: unknown}} input - The end-of-turn hook input.
@@ -79,13 +65,7 @@ export async function endOfTurn(db, home, input, caller) {
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
   const deaf = !listens(db, leader.id);
-  const open = db
-    .prepare(
-      "SELECT * FROM questions WHERE leader_id = ? AND state = 'open' ORDER BY seq",
-    )
-    .all(leader.id);
-  const undecided = helperRuns(input.background_tasks) ? [] : open;
-  if (!deaf && undecided.length === 0) {
+  if (!deaf) {
     // Only a leader with a count to clear writes, so a healthy turn never locks the list.
     if (leader.stop_refusals !== 0 || leader.stop_problem !== null) {
       db.prepare(
@@ -94,14 +74,7 @@ export async function endOfTurn(db, home, input, caller) {
     }
     return undefined;
   }
-  const problem = [
-    ...(deaf ? ["nobody is listening"] : []),
-    ...(undecided.length > 0
-      ? [
-          `${undecided.length === 1 ? "question" : "questions"} ${undecided.map((row) => row.seq).join(", ")} still undecided`,
-        ]
-      : []),
-  ].join(" and ");
+  const problem = "nobody is listening";
   const now = Date.now();
   const before =
     leader.last_refusal_at !== null &&
@@ -115,13 +88,18 @@ export async function endOfTurn(db, home, input, caller) {
     ).run(refusals, problem, now, leader.id);
     return {
       decision: "block",
-      reason: `Not yet: ${problem}. ${deaf ? `Run \`${caller.leadCommand} wait\` yourself as a background command, never through a helper` : `Answer it with \`${caller.leadCommand} answer\` or \`${caller.leadCommand} leave\``}, then end your turn.`,
+      reason: `Not yet: ${problem}. Run \`${caller.leadCommand} wait\` yourself as a background command, never through a helper, then end your turn.`,
     };
   }
   // The turn ends now, so the next end of turn is a new one with three tries of its own.
   db.prepare(
     "UPDATE leaders SET stop_refusals = 0, stop_problem = ?, last_refusal_at = ? WHERE id = ?",
   ).run(problem, now, leader.id);
+  const open = db
+    .prepare(
+      "SELECT * FROM questions WHERE leader_id = ? AND state = 'open' ORDER BY seq",
+    )
+    .all(leader.id);
   for (const row of open)
     passToOwner(db, home, row, "leader_stopped", now, true);
   const text = `The leader stopped trying to listen (${problem}). ${open.length === 0 ? "No question was open." : `${open.length} undecided question(s) are now the owner's, without a guess.`} The owner's next message here makes the leader listen again.`;

@@ -2,7 +2,7 @@ import { employeesOf, folderOf } from "./members.mjs";
 import {
   ago,
   clock,
-  messageEnds,
+  messageLine,
   readOfficeStatus,
   roomName,
 } from "./office.mjs";
@@ -33,7 +33,7 @@ function employeeLines(row, running, entry, now) {
     ...(entry?.lastMessage
       ? [
           "      It last said (the employee's own text):",
-          ...messageEnds(entry.lastMessage).map((line) => `        ${line}`),
+          `        ${messageLine(entry.lastMessage)}`,
         ]
       : []),
   ];

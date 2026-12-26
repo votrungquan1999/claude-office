@@ -95,7 +95,7 @@ describe("a leader cannot end its turn while nobody listens", () => {
     expect(await ending).toMatchObject({ code: 0, stdout: "" });
   });
 
-  it("is told to decide a question that is still open, also after a restart of the listening command showed it", async () => {
+  it("is let through with an open question while the listening command runs", async () => {
     // Given a listening leader with a question it has seen and not decided
     const world = await leaderWorld(processes);
     const anna = await world.addEmployee("Anna");
@@ -107,49 +107,8 @@ describe("a leader cannot end its turn while nobody listens", () => {
     // When its turn ends
     const result = await endTurn(world, stopPayload(world));
 
-    // Then it is refused, with the question's number
-    const answer = JSON.parse(result.stdout);
-    expect(answer.decision).toBe("block");
-    expect(answer.reason).toContain("question 1");
-  });
-
-  it.each([
-    [
-      "a helper that still checks",
-      { background_tasks: [{ type: "subagent", status: "running" }] },
-      "",
-    ],
-    [
-      "only a command in the background",
-      {
-        background_tasks: [
-          { type: "shell", status: "running", command: "sleep 100" },
-        ],
-      },
-      "block",
-    ],
-    [
-      "a helper that has finished",
-      { background_tasks: [{ type: "subagent", status: "completed" }] },
-      "block",
-    ],
-    ["no list of background tasks at all", {}, "block"],
-  ])("with an open question and %s", async (_name, extra, decision) => {
-    // Given a listening leader with a question it has not decided
-    const world = await leaderWorld(processes);
-    const anna = await world.addEmployee("Anna");
-    const listening = await world.listen();
-    world.ask(anna, permissionPayload(anna.sessionId, world.company, "make"));
-    await listening.heard;
-    await world.listen();
-
-    // When its turn ends
-    const result = await endTurn(world, stopPayload(world, extra));
-
-    // Then only a running helper lets it wait for its answer
-    expect(result.stdout === "" ? "" : JSON.parse(result.stdout).decision).toBe(
-      decision,
-    );
+    // Then it ends, since the listening command brings the question back
+    expect(result.stdout).toBe("");
   });
 });
 
@@ -204,33 +163,6 @@ describe("a leader that cannot listen stops trying after three refusals and says
     expect(news.stdout).toContain("stopped trying to listen");
     expect(news.stdout).toContain("You gave no guess for it");
     expect(news.stdout).not.toContain("Your guess:");
-  });
-
-  it("lets a helper's question go to the employee and says so", async () => {
-    // Given a leader that heard a helper's question and does not listen any more
-    const world = await leaderWorld(processes);
-    const anna = await world.addEmployee("Anna");
-    const listening = await world.listen();
-    const asked = world.ask(
-      anna,
-      permissionPayload(anna.sessionId, world.company, "make", {
-        agent_id: "helper-1",
-      }),
-    );
-    await listening.heard;
-
-    // When the leader is let go after three refusals
-    for (let turn = 0; turn < 3; turn++) {
-      await endTurn(world, stopPayload(world));
-    }
-
-    // Then the question closes as let go, the employee's own prompt shows, and the leader reads that it shows there
-    await asked.done;
-    expect(
-      world.db.prepare("SELECT closed_reason FROM questions").get(),
-    ).toEqual({ closed_reason: "let_go" });
-    const news = await world.lead(["wait"]);
-    expect(news.stdout).toContain("shows at the employee");
   });
 
   it("starts counting again when the problem is solved", async () => {

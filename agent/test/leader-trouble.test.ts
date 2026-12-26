@@ -551,85 +551,46 @@ describe("a question the leader has not decided in time becomes the owner's and 
     expect(await settlesWithin(second.heard, 10)).toBe(false);
   });
 
-  it.each([
-    [
-      "10 minutes",
+  it("keeps a helper's question open for the leader's answer after 10 minutes", async () => {
+    // Given a question of an employee's helper that the leader has heard and not decided
+    const world = await leaderWorld(processes);
+    const anna = await world.addEmployee("Anna");
+    const listening = await world.listen();
+    const asked = world.ask(
+      anna,
+      permissionPayload(anna.sessionId, world.company, "make deploy", {
+        agent_id: "helper-1",
+      }),
       { OFFICE_WAIT_DEAF_MS: "999999" },
-      true,
-      "was not decided in 10 minutes",
-    ],
-    [
-      "the leader not hearing",
-      { OFFICE_WAIT_DEAF_MS: "300", OFFICE_WAIT_READY_MS: "50" },
-      false,
-      "came while you were not listening",
-    ],
-  ])(
-    "a helper's question after %s goes to the employee's own prompt and the chat cannot answer it",
-    async (_name, env, expires, wording) => {
-      // Given a question of an employee's helper that the leader has heard and not decided
-      const world = await leaderWorld(processes);
-      const anna = await world.addEmployee("Anna");
-      const listening = await world.listen();
-      const asked = world.ask(
-        anna,
-        permissionPayload(anna.sessionId, world.company, "make deploy", {
-          agent_id: "helper-1",
-        }),
-        env,
-      );
-      await listening.heard;
+    );
+    await listening.heard;
 
-      // When its time is over, or the leader stops hearing
-      if (expires) {
-        world.db
-          .prepare("UPDATE questions SET think_until = ?")
-          .run(Date.now() - 1000);
-      }
+    // When its 10 minutes are over
+    world.db
+      .prepare("UPDATE questions SET think_until = ?")
+      .run(Date.now() - 1000);
+    const news = await world.lead(["wait"]);
 
-      // Then the script ends without output so the normal prompt shows
-      const done = await asked.done;
-      expect(done).toMatchObject({ code: 0, stdout: "", stderr: "" });
-      expect(rowOf(world, 1)).toMatchObject({
-        state: "closed",
-        closed_reason: "let_go",
-      });
+    // Then the leader is told it is the owner's now, and the script still holds it
+    expect(news.stdout).toContain("is with the owner now");
+    expect(rowOf(world, 1).state).toBe("with_owner");
+    expect(await settlesWithin(asked.done, 300)).toBe(false);
 
-      // And the news says to answer it there and offers no answer here
-      const news = await world.lead(["wait"]);
-      expect(news.stdout).toContain(wording);
-      expect(news.stdout).toContain("so it now shows at the employee");
-      expect(news.stdout).toContain("answer it there");
-      expect(news.stdout).not.toContain("is with the owner now");
-      expect(news.stdout).not.toContain("leave 1");
-
-      // And a late leave, answer or show-at-employee is refused with where it shows
-      const leave = await world.lead([
-        "leave",
-        "1",
-        "--level",
-        "severe",
-        "--guess",
-        "fine",
-      ]);
-      const answer = await world.lead([
-        "answer",
-        "1",
-        "yes",
-        "--why",
-        "ok",
-        "--level",
-        "not_severe",
-        "--sure",
-        "95",
-      ]);
-      const show = await world.lead(["show-at-employee", "1"]);
-      for (const reply of [leave, answer, show]) {
-        expect(reply.code).toBe(1);
-        expect(reply.stdout).toContain("shows at the employee since");
-      }
-    },
-  );
+    // And a late answer from the leader is taken
+    const answer = await world.lead([
+      "answer",
+      "1",
+      "yes",
+      "--why",
+      "ok",
+      "--level",
+      "not_severe",
+      "--sure",
+      "95",
+    ]);
+    expect(answer.code).toBe(0);
+    expect((await asked.done).stdout).toContain("allow");
+  });
 
   it("keeps a helper's question that the leader left to the owner, also after the time is over", async () => {
     // Given a helper's question that the leader left to the owner

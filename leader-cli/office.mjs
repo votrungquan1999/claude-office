@@ -67,21 +67,11 @@ export function ago(at, now) {
   return `${Math.round(seconds / 3600)} h`;
 }
 
-/** How much of a message's start and end the status shows when it is longer than both together. */
-const START_CHARS = 200;
-const END_CHARS = 300;
-
 /**
- * The beginning and end of a message, on one line each, with what lies between counted.
+ * A message on one line. The office keeps only the end of a long answer, so this is that end, not the whole.
  * @param {string} text - The message.
- * @returns {string[]} One or two quoted lines.
+ * @returns {string} The quoted line.
  */
-export function messageEnds(text) {
-  const plain = text.replace(/\s+/g, " ").trim();
-  if (plain.length <= START_CHARS + END_CHARS) return [`"${plain}"`];
-  const left = plain.length - START_CHARS - END_CHARS;
-  return [
-    `"${plain.slice(0, START_CHARS)}" ... (${left} characters left out) ...`,
-    `"${plain.slice(-END_CHARS)}"`,
-  ];
+export function messageLine(text) {
+  return `"${text.replace(/\s+/g, " ").trim()}"`;
 }

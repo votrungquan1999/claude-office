@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { officeDir, writeFileAtomic } from "./config";
 
@@ -31,6 +31,11 @@ export function officeStatusPath(home: string): string {
  */
 export class OfficeStatusFile {
   private readonly entries = new Map<string, OfficeStatusEntry>();
+  /** What the previous run wrote about each turn's end, so a restart does not forget it. */
+  private readonly carried = new Map<
+    string,
+    Pick<OfficeStatusEntry, "lastTurnEndedAt" | "lastMessage">
+  >();
   private timer?: NodeJS.Timeout;
   private readonly heartbeat: NodeJS.Timeout;
 
@@ -38,6 +43,16 @@ export class OfficeStatusFile {
     private readonly home: string,
     private readonly now: () => number,
   ) {
+    try {
+      const old = JSON.parse(readFileSync(officeStatusPath(home), "utf8"));
+      for (const [id, entry] of Object.entries<OfficeStatusEntry>(
+        old.sessions ?? {},
+      )) {
+        if (entry.lastTurnEndedAt) this.carried.set(id, entry);
+      }
+    } catch {
+      // No earlier file, or an unreadable one: nothing to carry.
+    }
     this.heartbeat = setInterval(() => {
       if (this.entries.size > 0) this.save();
     }, HEARTBEAT_MS);
@@ -46,7 +61,17 @@ export class OfficeStatusFile {
 
   /** Records one conversation's state and schedules the write. */
   set(sessionId: string, entry: OfficeStatusEntry): void {
-    this.entries.set(sessionId, entry);
+    const before = this.carried.get(sessionId);
+    this.entries.set(
+      sessionId,
+      entry.lastTurnEndedAt || !before
+        ? entry
+        : {
+            ...entry,
+            lastTurnEndedAt: before.lastTurnEndedAt,
+            lastMessage: before.lastMessage,
+          },
+    );
     if (this.timer) return;
     this.timer = setTimeout(() => this.save(), WRITE_DELAY_MS);
     this.timer.unref();

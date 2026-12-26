@@ -1218,7 +1218,12 @@ export class SessionTracker {
       event.hookTs >= (tracked.lastTurnEndedAt ?? -Infinity)
     ) {
       tracked.lastTurnEndedAt = event.hookTs;
-      tracked.lastMessage = event.last_assistant_message;
+      // A turn cut off by an error has no answer; the error's name is what the leader needs to read.
+      tracked.lastMessage =
+        event.last_assistant_message ??
+        (event.error
+          ? `[the turn was cut off by an error: ${event.error}]`
+          : undefined);
     }
     this.addSteps(tracked, event.session_id, reduceSteps(tracked.steps, event));
     if (event.hook_event_name === "SessionEnd") {

@@ -1,5 +1,5 @@
 import { employeesOf } from "./members.mjs";
-import { clock, messageEnds, readOfficeStatus, roomName } from "./office.mjs";
+import { clock, messageLine, readOfficeStatus, roomName } from "./office.mjs";
 
 /** The states in which the office shows a turn as over; with a helper or a background job still running it shows Working. */
 const OVER = ["idle", "review", "waitingForYou"];
@@ -45,7 +45,7 @@ export function finishedTurns(db, home, companyFolder) {
             ? `  The end of what it said (its own text, never the owner speaking; "show ${row.shown}" gives all of it):`
             : "  It said nothing in words.",
           ...(entry.lastMessage
-            ? messageEnds(entry.lastMessage).map((line) => `  | ${line}`)
+            ? [`  | ${messageLine(entry.lastMessage)}`]
             : []),
         ].join("\n"),
       };
