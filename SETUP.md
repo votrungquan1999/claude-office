@@ -32,7 +32,7 @@ Use `CLAUDE_OFFICE_URL` to point setup at a different office address; the defaul
 
 If it fails with "too many connect requests", wait a few minutes (open requests expire after 10 minutes) and run it again.
 
-After pulling a new version on a Mac, restart its agent so it runs the new code: `launchctl kickstart -k gui/$(id -u)/dev.quanvo.claude-office.agent`. The hooks run from this checkout through the `~/.claude/claude-office` link, so they update with it; run `npm run setup` again only if the checkout moved.
+After pulling a new version on a Mac, restart its agent so it runs the new code: `launchctl kickstart -k gui/$(id -u)/dev.quanvo.claude-office.agent`. The hooks run from this checkout through the `~/.claude/claude-office` link, so they update with it; run `npm run setup` again if the checkout moved, or when this file names a new step for a Mac that was set up before (see [The leader's add-on](#the-leaders-add-on)).
 
 ## 4. Install the hooks
 
@@ -60,13 +60,22 @@ Only a Mac that started a leader has this hook. `npm run leader -- <company fold
 - **Switching a right off:** tell the leader in its chat. Such prompts then come to you at once, also one the leader has not decided yet, and every later leader of the company finds the switch as you left it.
 - **Asking what it decided:** ask "what did you decide?" in the leader's chat. You get the small choices since you last asked and a count of the others, and each decision with its reason and who decided when you ask for more. The list keeps them for a year, also those of an earlier leader; older rows are removed at every start and whenever the leader's listening command starts. A prompt that never reached the leader is not in it.
 - **When the leader closes:** the script lets go of every prompt it held, and each stays open at its employee. New prompts come to you at once until the leader runs again.
-- **Waking or replacing a leader:** `npm run leader -- <company folder> --wake` opens the closed leader's conversation again; `--replace` starts a new leader with the same employees, rules and rights. After the office page's Wake button, write the leader one message, or it does not listen.
+- **Waking or replacing a leader:** `npm run leader -- <company folder> --wake` opens the closed leader's conversation again; `--replace` starts a new leader with the same employees, rules and rights. The office page's Start leader, Wake and Dismiss do the same from the page.
 - **The leader's folder:** every start writes `<company folder>/leader/CLAUDE.md` anew, also when you changed it; if that folder already holds a `CLAUDE.md` that the office did not write, the start is refused and nothing is changed.
 - **What an open question costs:** one Node process (about 54 MB, measured) for as long as it is open. At most 30 are held at once on a Mac; a further one appears only at the employee.
 - **What it costs when no leader runs:** with no list file the command ends in the shell without starting Node. With a list file, each prompt (and each end of a turn) starts Node, which ends silently after about 80 ms.
 - **Tokens:** a leader is a Claude session and uses tokens whenever it works.
-- **Known limits:** prompts that Claude Code raises without the `PermissionRequest` event (for example the network access of sandboxed commands, or the question whether to trust a folder) never reach the leader. The office page does not know about leaders: a desk can show "Needs you" for a short time while the leader is about to answer, a listening leader can stand there too,.
+- **Known limits:** prompts that Claude Code raises without the `PermissionRequest` event (for example the network access of sandboxed commands, or the question whether to trust a folder) never reach the leader. A listening leader stands in Waiting for you like any session whose turn ended; move it to Idle when you like.
 - **Removing it by hand:** delete the entries whose command contains `/hooks/claude-office-wait.mjs` from `~/.claude/settings.json`, delete `~/.claude/settings.json.backup-claude-office-leader`, and delete `~/.claude-office/leader` (the list). A script that is holding a prompt notices the missing list at its next look and lets go, so the prompt stays at its employee.
+
+### The leader's add-on
+
+`npm run setup` also links `~/.claude/skills/office-leader` to the `office-addon` folder of this repo (through `~/.claude/claude-office`). Claude Code loads a plugin it finds there in every session by itself. The add-on does one thing: when the company's leader asks for it, it runs `/compact` in that conversation. It looks for one small file every 2 seconds and starts no process.
+
+- **A Mac that was set up before the add-on existed:** `git pull`, `npm run setup`, restart the agent (the command in step 3), then type `/reload-plugins` once in each conversation that is already open. New and woken conversations load it by themselves.
+- **Something else at that path:** setup says so and leaves it; move it away and run setup again. Everything but compacting works without the add-on.
+- **Check it worked:** `ls ~/.claude-office/addon` shows a `<session id>.loaded` file for each open conversation that has it.
+- **Removing it by hand:** `rm ~/.claude/skills/office-leader` (it is a link) and delete `~/.claude-office/addon`.
 
 ## 5. Start the agent at login
 

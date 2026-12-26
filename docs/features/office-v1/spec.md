@@ -1,8 +1,8 @@
-# Claude Office (version 0.5.0)
+# Claude Office (version 0.6.0)
 
 A web app that shows every interactive Claude Code session on every set-up Mac of the owner, as a status board or a pixel-art office, viewable from a Mac browser or a phone, and lets the owner hire a new employee on an online Mac. Public repo `votrungquan1999/claude-office`, branch `main`, MIT licence.
 
-This file is the living spec for the whole app (version 0.5.0); its folder is named `office-v1`.
+This file is the living spec for the whole app (version 0.6.0); its folder is named `office-v1`.
 
 Design background lives in `docs/brainstorm/`. Where it disagrees with this file, this file wins.
 
@@ -382,6 +382,16 @@ Design background lives in `docs/brainstorm/`. Where it disagrees with this file
 - A kept desk of a Mac that is offline for good cannot be dismissed and clears 7 days after the Mac was last seen, with the session expiry.
 - `/clear` or `/resume` in an office-started window moves the kept mark to the new conversation, so a dismiss then applies to the new desk.
 
+### A company's leader
+
+- A company can have a leader, a session that answers its employees' prompts. What it does is in [the leader's spec](../leader-answering/spec.md); on the page it adds the following ([details](../leader-answering/spec.md#on-the-office-page)).
+- **Order:** the leader is the first row of every list it is in, whatever the rules above say about the others; it has no grip and no Place buttons, and a row moved to the top lands below it.
+- **Marks:** "Leader" on its row; a small "L" on the picture of an employee it handles (outline) or started (filled), written out on the card.
+- **Start leader** stands before Hire while the viewed company has none; its box follows the order like the hire box. Wake and Dismiss work on the leader as on a hire. A start or wake that the Mac refuses shows the Mac's own sentence.
+- **"Leader is thinking"** takes the place of the state word, badge and bubble of an employee whose question the leader still has.
+- **Hire** where a leader runs says that the new employee belongs to it.
+- The session row has two optional fields for this, `leaderRole` and `leaderThinking`; a page or an agent that does not know them works as before.
+
 ### Remote Control
 
 - The details card shows an "Open Remote Control" button linking to `https://claude.ai/code/<bridgeSessionId>` in a new tab on a computer and with no target on the phone layout (any small or touch-sized viewport, including a narrow desktop window), so iOS can hand it to the Claude app (ids containing `/`, `?` or `#` give no link), or a muted "Remote Control off".
@@ -457,7 +467,7 @@ Design background lives in `docs/brainstorm/`. Where it disagrees with this file
 ### Repo front page
 
 - A visitor to the GitHub repo sees a centred title and description, badges (checks, licence, Node 24+, macOS agent), a walking-office GIF, desktop, phone and details-card screenshots, a features list, a quick start, how it works, what never leaves the Mac, an FAQ, requirements, deploy and Mac setup steps, and a link to CONTRIBUTING.
-- The public version is 0.5.0 in `package.json` and in all public text; there is no release.
+- The public version is 0.6.0 in `package.json` and in all public text; there is no release.
 - A GitHub Actions workflow runs lint, type-check and the unit tests on pushes to `main` and on pull requests (not for Markdown-only changes); it does not run the end-to-end tests. Bug reports use an issue form.
 - `npm run capture` rebuilds the README images (including a 1280x640 social preview) from a local Playwright run of a seeded office.
 - A unit test checks the image sizes, README links and anchors, the workflow and issue-form YAML, and the version.
@@ -554,7 +564,7 @@ Design background lives in `docs/brainstorm/`. Where it disagrees with this file
 - **Went home rows end their order with the desk key:** equal end times never swap between devices.
 - **Opening a went-home search result on the phone clears a tag pick only when the pick hides it**, like every other search result (owner).
 - **List and drawer:** the companies drawer floats over the office or board; the list is always beside it.
-- **Version 0.5.0, no release:** agents on 0.5.0 report the code they loaded and when they started; Dismiss closing windows needs agents on 0.4.0 (`DISMISS_MIN_AGENT_VERSION`), a blank hire needs 0.5.0 (`BLANK_HIRE_MIN_AGENT_VERSION`), and a larger number would overstate how finished the app is.
+- **Version 0.6.0, no release:** agents on 0.6.0 start a company's leader from the page (`LEADER_MIN_AGENT_VERSION`); agents on 0.5.0 report the code they loaded and when they started; Dismiss closing windows needs agents on 0.4.0 (`DISMISS_MIN_AGENT_VERSION`), a blank hire needs 0.5.0 (`BLANK_HIRE_MIN_AGENT_VERSION`), and a larger number would overstate how finished the app is.
 - **Cmd+K runs office-wide commands, not actions on one desk:** Wake, Move to Idle, Rename or Dismiss of one desk would need a second step to pick the desk, and Dismiss ends a conversation for good; restarting a Mac's agent stays out too (owner).
 - **Everything in Cmd+K is one step away, except what needs a confirmation** (owner): so one letter can put a command on top, other companies' tags and sleepers need no switch first, the Idle, Asleep and Went home lists open from the pixel office by switching to the board, and a command that changes what the office shows closes the All companies panel over it.
 - **Cmd+K stays empty until the owner types, and then lists every match:** over showing all commands up front, and over a cap of six (owner).
@@ -614,7 +624,7 @@ Design background lives in `docs/brainstorm/`. Where it disagrees with this file
 - Follow `SETUP.md` on the owner's Mac and confirm a live session shows at the deployed office from the Mac and a phone; then pull the new version on each Mac and restart its agent (`launchctl kickstart -k gui/$(id -u)/dev.quanvo.claude-office.agent`); the hooks follow the checkout through the `~/.claude/claude-office` link.
 - Turn on private vulnerability reporting in the GitHub repo settings.
 - Check on a real phone: the swipe lanes and the Working lane hold under a real finger in both orientations, the bottom bar against the home indicator, and the keyboard over the search field, the rename field and the hire dialog.
-- The README images (`npm run capture`, including the phone screenshot) were not re-taken for the status board, the chip bar and the phone's lanes, and `package.json`, the bug-report template and this file say 0.5.0 (the README names no version), the version whose agents report their loaded code; no release was made.
+- The README images (`npm run capture`, including the phone screenshot) were not re-taken for the status board, the chip bar and the phone's lanes, nor for the leader; `package.json` and this file say 0.6.0 (the README names no version), the version whose agents start a leader from the page; no release was made.
 - Check the first GitHub Actions run after the push; the workflow was not run on GitHub.
 - Check the host plan's function-call allowance against about 1,200 polls per hour per visible tab.
 - Note for later: the claude-usage tool's repo-name backfill is out of scope here.
