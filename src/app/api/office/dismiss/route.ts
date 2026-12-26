@@ -1,20 +1,9 @@
 import type { NextRequest } from "next/server";
 import { getDb } from "@/db/mongo";
-import { insertOrder } from "@/lib/insert-order";
+import { orderDismiss } from "@/lib/owner-orders";
 import { refuseUnlessMacOnline } from "@/lib/require-online-mac";
 import { requireOwner } from "@/lib/require-owner";
-import {
-  CommandKind,
-  dismissRequestSchema,
-  type OrderResponse,
-} from "@/shared/commands";
-
-interface SessionRow {
-  kept?: "hired" | "woken";
-  notRunning?: true;
-  cwd: string;
-  startCwd?: string;
-}
+import { dismissRequestSchema } from "@/shared/commands";
 
 /**
  * The owner dismisses a hired or woken employee, or one asleep at its desk: an order for its Mac's agent to stop keeping the desk, and to end its running conversation only when the request says `endRunning`.
@@ -34,24 +23,12 @@ export async function POST(request: NextRequest) {
   const { machineId, sessionId, endRunning } = body.data;
   const refusal = await refuseUnlessMacOnline(machineId);
   if (refusal) return refusal;
-  const db = await getDb();
-  const row = await db
-    .collection<SessionRow>("sessions")
-    .findOne({ machineId, sessionId });
-  // A session neither kept nor asleep has nothing to dismiss.
-  if (!row?.kept && !row?.notRunning) {
-    return Response.json(
-      { error: "that employee cannot be dismissed" },
-      { status: 400 },
-    );
-  }
-  const orderId = await insertOrder(db, {
+  const order = await orderDismiss(await getDb(), {
     machineId,
-    kind: CommandKind.Dismiss,
     sessionId,
-    folder: row.startCwd ?? row.cwd,
     endRunning,
   });
-  const answer: OrderResponse = { orderId, sessionId };
-  return Response.json(answer);
+  return "error" in order
+    ? Response.json({ error: order.error }, { status: order.status })
+    : Response.json(order);
 }

@@ -5,7 +5,7 @@ import {
   type CommandKind,
   CommandStatus,
   UNCLAIMED_ORDER_TTL_MS,
-} from "@/shared/commands";
+} from "../shared/commands";
 
 interface NewOrder {
   machineId: string;
@@ -14,6 +14,7 @@ interface NewOrder {
   folder: string;
   firstMessage?: string;
   endRunning?: boolean;
+  byLeader?: boolean;
 }
 
 /**
@@ -39,6 +40,7 @@ export async function insertOrder(db: Db, order: NewOrder): Promise<string> {
             firstMessage: { $literal: order.firstMessage },
           }),
           ...(order.endRunning === true && { endRunning: true }),
+          ...(order.byLeader === true && { byLeader: true }),
           // The database clock, so the 30 s pickup rule never depends on this server's.
           createdAt: "$$NOW",
           expireAt: { $add: ["$$NOW", UNCLAIMED_ORDER_TTL_MS] },

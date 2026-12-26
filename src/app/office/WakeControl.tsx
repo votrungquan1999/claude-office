@@ -1,35 +1,7 @@
 import { MacBlock } from "@/office/offline";
-import { CommandFailReason } from "@/shared/commands";
 import type { OrderClickState } from "./DetailsPanel";
-import { type OrderOutcomeWords, orderOutcomeText } from "./order-outcome";
+import { orderOutcomeText, WAKE_WORDS } from "./order-outcome";
 import { useOrderStatus } from "./useOrderStatus";
-
-const FAILURE_TEXT: Record<CommandFailReason, string> = {
-  [CommandFailReason.FolderMissing]:
-    "Not woken: the folder is missing on the Mac.",
-  [CommandFailReason.ClaudeNotFound]:
-    "Not woken: Claude Code was not found on the Mac.",
-  [CommandFailReason.LaunchFailed]:
-    "Not woken: the Mac could not open the window.",
-  [CommandFailReason.Interrupted]:
-    "Not woken: the Mac's agent restarted before the window opened.",
-  [CommandFailReason.ConversationNotFound]:
-    "Not woken: the conversation was not found on the Mac.",
-  [CommandFailReason.OpenElsewhere]: "Not woken: open elsewhere.",
-  [CommandFailReason.CannotCheckOpen]:
-    "Not woken: the Mac could not check whether it is open elsewhere. Try again.",
-  [CommandFailReason.InvalidOrder]:
-    "Not woken: the Mac refused the order as not valid.",
-};
-
-/** The wake's own wording for each phase of the order. */
-const WAKE_WORDS: OrderOutcomeWords = {
-  pending: "Waking…",
-  lostContact: "The office lost contact. The Mac may still open the window.",
-  checkMac:
-    "The Mac took the order but the window has not opened. Check the Mac.",
-  failed: (reason) => FAILURE_TEXT[reason],
-};
 
 interface WakeControlProps {
   /** Why the employee's Mac cannot take orders; absent when it can. */

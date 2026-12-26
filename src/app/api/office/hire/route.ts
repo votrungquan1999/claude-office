@@ -1,25 +1,14 @@
-import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
 import { getDb } from "@/db/mongo";
-import { insertOrder } from "@/lib/insert-order";
+import { orderHire } from "@/lib/owner-orders";
 import { refuseUnlessMacOnline } from "@/lib/require-online-mac";
 import { requireOwner } from "@/lib/require-owner";
 import { takesBlankHire } from "@/office/offline";
-import {
-  CommandKind,
-  hireRequestSchema,
-  type OrderResponse,
-} from "@/shared/commands";
+import { hireRequestSchema } from "@/shared/commands";
 
 interface MachineVersionRow {
   machineId: string;
   agentVersion?: string;
-}
-
-interface FolderRow {
-  machineId: string;
-  path: string;
-  existsOnMac?: boolean;
 }
 
 /**
@@ -61,21 +50,8 @@ export async function POST(request: NextRequest) {
       );
     }
   }
-  // Only folders the Mac has already shown the office, and that still exist there.
-  const known = await db
-    .collection<FolderRow>("folders")
-    .findOne({ machineId, path: folder });
-  if (!known || known.existsOnMac === false) {
-    return Response.json({ error: "unknown folder" }, { status: 400 });
-  }
-  const sessionId = randomUUID();
-  const orderId = await insertOrder(db, {
-    machineId,
-    kind: CommandKind.Hire,
-    sessionId,
-    folder,
-    firstMessage,
-  });
-  const answer: OrderResponse = { orderId, sessionId };
-  return Response.json(answer);
+  const order = await orderHire(db, { machineId, folder, firstMessage });
+  return "error" in order
+    ? Response.json({ error: order.error }, { status: order.status })
+    : Response.json(order);
 }

@@ -1,29 +1,47 @@
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { findOneEmployee } from "./members.mjs";
+import { join, resolve } from "node:path";
+import { chooseEmployee, employeesOf, findOneEmployee } from "./members.mjs";
 
 /** How long the office program may take for a move, which is a few calls to its database. */
 const MOVE_MS = 15_000;
 
+/** How long it may take to open a window or to end a conversation and close its window, with an order of the owner's before it. */
+const ORDER_MS = 110_000;
+
+/** How long a restart may take before the page says that the office program has not come back. */
+const RESTART_MS = 60_000;
+
+/** How many of the employees that are not open a reply names when none fits. */
+const NAMED_ABSENT = 30;
+
 /** How long it may take to say how the page shows the employees; without it the commands go by its file. */
 const LOOK_MS = 5000;
+
+/**
+ * Where the office program that runs now can be reached.
+ * @param {string} home - The user's home folder.
+ * @returns {{port: number, token: string} | undefined} Its address and key, new at each of its starts; undefined when it does not run.
+ */
+function readAgent(home) {
+  try {
+    return JSON.parse(
+      readFileSync(join(home, ".claude-office", "agent.json"), "utf8"),
+    );
+  } catch {
+    return undefined;
+  }
+}
 
 /**
  * Asks the office program on this Mac, the only one with the office's database, to do one thing on the page.
  * @param {string} home - The user's home folder.
  * @param {object} action - The action, as agent/leader/page-actions.ts reads it.
  * @param {number} limitMs - How long it may take.
- * @returns {Promise<{answer: object} | {problem: string}>} Its answer, or why there is none.
+ * @returns {Promise<{answer: object} | {problem: string, stopped?: boolean}>} Its answer, or why there is none; `stopped` when it ended after it was asked.
  */
 async function askPage(home, action, limitMs) {
-  let agent;
-  try {
-    agent = JSON.parse(
-      readFileSync(join(home, ".claude-office", "agent.json"), "utf8"),
-    );
-  } catch {
-    return { problem: "the office program does not run on this Mac" };
-  }
+  const agent = readAgent(home);
+  if (!agent) return { problem: "the office program does not run on this Mac" };
   let response;
   try {
     response = await fetch(`http://127.0.0.1:${agent.port}/leader`, {
@@ -33,11 +51,15 @@ async function askPage(home, action, limitMs) {
       signal: AbortSignal.timeout(limitMs),
     });
   } catch (error) {
+    const refused = error?.cause?.code === "ECONNREFUSED";
+    const timedOut = error?.name === "TimeoutError";
     return {
-      problem:
-        error?.name === "TimeoutError"
-          ? "the office program on this Mac did not answer in time; it may still do it"
-          : "the office program does not run on this Mac",
+      stopped: !refused && !timedOut,
+      problem: timedOut
+        ? "the office program on this Mac did not answer in time; it may still do it"
+        : refused
+          ? "the office program does not run on this Mac"
+          : "the office program on this Mac stopped before it answered; it may have done it",
     };
   }
   if (response.ok) return { answer: await response.json() };
@@ -45,7 +67,7 @@ async function askPage(home, action, limitMs) {
     problem:
       response.status === 500
         ? "the office program could not reach its database"
-        : "the office program on this Mac is older than this command; restart it",
+        : "the office program on this Mac runs older code, which does not know this command",
   };
 }
 
@@ -63,10 +85,11 @@ export async function readPage(home) {
  * Does one thing on the page and says what came of it.
  * @param {string} home - The user's home folder.
  * @param {object} action - The action.
+ * @param {number} [limitMs] - How long it may take.
  * @returns {Promise<{code: number, text: string}>} The reply.
  */
-async function act(home, action) {
-  const asked = await askPage(home, action, MOVE_MS);
+async function act(home, action, limitMs = MOVE_MS) {
+  const asked = await askPage(home, action, limitMs);
   if ("problem" in asked) {
     return { code: 1, text: `Not done: ${asked.problem}.` };
   }
@@ -123,4 +146,113 @@ export async function renameEmployee(ctx, args, usage) {
     sessionId: found.row.session_id,
     name: args.at(-1),
   });
+}
+
+/**
+ * Hires an employee in a folder of the company, with a first message.
+ * @param {{home: string, leader: {company_folder: string, name: string}}} ctx - The home folder and the leader.
+ * @param {string[]} args - The words after `hire`: the folder, then the message.
+ * @param {string} usage - The command's help.
+ * @returns {Promise<{code: number, text: string}>} The reply.
+ */
+export async function hireEmployee(ctx, args, usage) {
+  const [folder, ...words] = args;
+  const message = words.join(" ");
+  if (!folder || !message.trim()) return { code: 1, text: usage };
+  const company = ctx.leader.company_folder;
+  return act(
+    ctx.home,
+    {
+      action: "hire",
+      company,
+      folder: resolve(company, folder),
+      leaderName: ctx.leader.name,
+      message,
+    },
+    ORDER_MS,
+  );
+}
+
+/**
+ * Wakes or dismisses an employee of the company, also one that is asleep or went home and is not the leader's.
+ * @param {{db: import("node:sqlite").DatabaseSync, home: string, leader: {company_folder: string}, page?: Record<string, object>}} ctx - The list, the home folder, the leader and how the page shows the employees.
+ * @param {"wake" | "dismiss"} action - What to do.
+ * @param {string[]} args - The words after the command.
+ * @param {string} usage - The command's help.
+ * @returns {Promise<{code: number, text: string}>} The reply.
+ */
+export async function wakeOrDismiss(ctx, action, args, usage) {
+  const query = args.join(" ").trim();
+  if (!query) return { code: 1, text: usage };
+  const { db, home, leader } = ctx;
+  const company = leader.company_folder;
+  const asked = await askPage(home, { action: "absent", company }, LOOK_MS);
+  if ("problem" in asked) {
+    return { code: 1, text: `Not done: ${asked.problem}.` };
+  }
+  const absent = new Map(asked.answer.desks.map((d) => [d.sessionId, d]));
+  // A leader that was replaced went home too, and it is no employee.
+  for (const row of db.prepare("SELECT session_id FROM leaders").all()) {
+    absent.delete(row.session_id);
+  }
+  const members = employeesOf(db, home, company, ctx.page).map((row) => ({
+    ...row,
+    absent: absent.get(row.session_id),
+  }));
+  for (const row of members) absent.delete(row.session_id);
+  const others = [...absent.values()].map((desk) => ({
+    session_id: desk.sessionId,
+    shown: desk.name,
+    own: desk.ownName ?? desk.name,
+    cwd: desk.cwd,
+    bridge: desk.bridgeSessionId,
+    absent: desk,
+  }));
+  const found = chooseEmployee([...members, ...others], query, {
+    verb: action === "wake" ? "I woke" : "I dismissed",
+    // Of several with the same name, the ones the command can do something with.
+    prefer: (row) =>
+      action === "wake"
+        ? row.absent !== undefined
+        : row.absent?.room !== "Went home",
+    none: () =>
+      `No employee of ${company} is called "${query}". Employees: ${members.map((row) => row.shown).join(", ") || "none"}. Others that are asleep or went home, the latest first: ${
+        others
+          .slice(0, NAMED_ABSENT)
+          .map((row) => row.shown)
+          .join(", ") || "none"
+      }${others.length > NAMED_ABSENT ? `, and ${others.length - NAMED_ABSENT} earlier` : ""}.`,
+  });
+  if (!("row" in found)) return found;
+  return act(home, { action, sessionId: found.row.session_id }, ORDER_MS);
+}
+
+/**
+ * Restarts the office program of this Mac and waits until the new one can be reached.
+ * @param {{home: string}} ctx - The home folder.
+ * @returns {Promise<{code: number, text: string}>} The reply.
+ */
+export async function restartOffice(ctx) {
+  const before = readAgent(ctx.home);
+  const asked = await askPage(ctx.home, { action: "restart" }, MOVE_MS);
+  // The program can be gone before its answer is out.
+  if ("problem" in asked && !asked.stopped) {
+    return { code: 1, text: `Not done: ${asked.problem}.` };
+  }
+  if (asked.answer?.done === false) return { code: 1, text: asked.answer.text };
+  const askedAt = Date.now();
+  while (Date.now() - askedAt < RESTART_MS) {
+    const now = readAgent(ctx.home);
+    if (now && now.token !== before?.token) {
+      return {
+        code: 0,
+        text: `The office program of this Mac is back, ${Math.round((Date.now() - askedAt) / 1000)} s after it was asked to restart.`,
+      };
+    }
+    await new Promise((done) => setTimeout(done, 200));
+  }
+  return {
+    code: 1,
+    text: "The office program has not come back after a minute.",
+  };
 }

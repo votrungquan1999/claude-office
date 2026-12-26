@@ -1,23 +1,10 @@
 import { useRef, useState } from "react";
 import { MacBlock } from "@/office/offline";
-import { CommandFailReason } from "@/shared/commands";
 import type { SessionDto } from "@/shared/session";
 import type { OrderClickState } from "./DetailsPanel";
 import { DismissPopup } from "./DismissPopup";
-import { type OrderOutcomeWords, orderOutcomeText } from "./order-outcome";
+import { DISMISS_WORDS, orderOutcomeText } from "./order-outcome";
 import { useOrderStatus } from "./useOrderStatus";
-
-/** The dismiss's own wording for each phase of the order. */
-const DISMISS_WORDS: OrderOutcomeWords = {
-  pending: "Dismissing…",
-  lostContact:
-    "The office lost contact. The Mac may still dismiss the employee.",
-  checkMac: "The Mac took the order but has not finished it. Check the Mac.",
-  failed: (reason) =>
-    reason === CommandFailReason.Interrupted
-      ? "Not dismissed: the Mac's agent restarted first. Try again."
-      : "Not dismissed: the Mac could not do it.",
-};
 
 interface DismissControlProps {
   /** Whether the employee is still kept or asleep at its desk; the button and its pop-up go with it, the order's outcome stays. */

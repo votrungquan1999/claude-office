@@ -1,10 +1,9 @@
 import { useState } from "react";
 import { MacBlock } from "@/office/offline";
-import { CommandFailReason } from "@/shared/commands";
 import { isWithin } from "@/shared/companies";
 import type { FolderDto } from "@/shared/folders";
 import { postHire } from "./hire";
-import { type OrderOutcomeWords, orderOutcomeText } from "./order-outcome";
+import { HIRE_WORDS, orderOutcomeText } from "./order-outcome";
 import { useOrderStatus } from "./useOrderStatus";
 
 export interface HireMac {
@@ -31,29 +30,6 @@ export interface HireDialogProps {
 const BLOCK_NOTES: Record<MacBlock, string> = {
   [MacBlock.Offline]: "offline",
   [MacBlock.Outdated]: "update this Mac's agent",
-};
-
-const FAILURE_TEXT: Record<CommandFailReason, string> = {
-  [CommandFailReason.FolderMissing]: "The folder is missing on the Mac.",
-  [CommandFailReason.ClaudeNotFound]: "Claude Code was not found on the Mac.",
-  [CommandFailReason.LaunchFailed]: "The Mac could not open the window.",
-  [CommandFailReason.Interrupted]:
-    "The Mac's agent restarted before the window opened.",
-  [CommandFailReason.ConversationNotFound]: "The conversation was not found.",
-  [CommandFailReason.OpenElsewhere]: "That conversation is open elsewhere.",
-  [CommandFailReason.CannotCheckOpen]:
-    "The Mac could not check whether that conversation is open elsewhere.",
-  [CommandFailReason.InvalidOrder]: "The Mac refused the order as not valid.",
-};
-
-/** The hire's own wording for each phase of the order. */
-const HIRE_WORDS: OrderOutcomeWords = {
-  pending: "Sending to the Mac…",
-  lostContact:
-    "The office lost contact. The Mac may still run the hire; check the Mac before trying again.",
-  checkMac:
-    "The Mac took the order but the window has not opened. Check the Mac.",
-  failed: (reason) => FAILURE_TEXT[reason],
 };
 
 /**

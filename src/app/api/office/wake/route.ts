@@ -1,14 +1,9 @@
 import type { NextRequest } from "next/server";
 import { getDb } from "@/db/mongo";
-import { insertOrder } from "@/lib/insert-order";
+import { orderWake } from "@/lib/owner-orders";
 import { refuseUnlessMacOnline } from "@/lib/require-online-mac";
 import { requireOwner } from "@/lib/require-owner";
-import { checkWake } from "@/lib/wake-check";
-import {
-  CommandKind,
-  type OrderResponse,
-  wakeRequestSchema,
-} from "@/shared/commands";
+import { wakeRequestSchema } from "@/shared/commands";
 
 /**
  * The owner wakes an employee that went home or is not running: an order for its Mac's agent to resume the conversation.
@@ -28,17 +23,8 @@ export async function POST(request: NextRequest) {
   const { machineId, sessionId } = body.data;
   const refusal = await refuseUnlessMacOnline(machineId);
   if (refusal) return refusal;
-  const db = await getDb();
-  const check = await checkWake(db, machineId, sessionId);
-  if ("error" in check) {
-    return Response.json({ error: check.error }, { status: check.status });
-  }
-  const orderId = await insertOrder(db, {
-    machineId,
-    kind: CommandKind.Wake,
-    sessionId,
-    folder: check.folder,
-  });
-  const answer: OrderResponse = { orderId, sessionId };
-  return Response.json(answer);
+  const order = await orderWake(await getDb(), { machineId, sessionId });
+  return "error" in order
+    ? Response.json({ error: order.error }, { status: order.status })
+    : Response.json(order);
 }

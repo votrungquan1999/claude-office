@@ -44,6 +44,8 @@ export interface CommandDocument {
   firstMessage?: string;
   /** A dismiss the owner confirmed after the warning: the agent may end a running conversation. */
   endRunning?: boolean;
+  /** The company's leader gave the order: it started the employee a hire opens, and handles the one a wake opens. */
+  byLeader?: boolean;
   createdAt: Date;
   claimedAt?: Date;
   expireAt: Date;

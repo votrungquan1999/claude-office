@@ -366,21 +366,33 @@ export function takeOverAll(ctx) {
 }
 
 /**
- * Hands a session the office just hired to the leader of its company, when that leader runs or is starting.
+ * Hands a session the office just opened to the leader of its company, when that leader runs or is starting; one that is an employee already stays as it is.
  * @param {{db: import("node:sqlite").DatabaseSync, home: string, table: Map<number, {started: string, args: string}>, now: number}} ctx - The list, the home folder, the process table and the time.
- * @param {{sessionId: string, cwd: string}} hired - The session and the folder it starts in; its process follows once Claude Code registers it.
+ * @param {{sessionId: string, cwd: string, name?: string, startedByLeader?: boolean}} opened - The session, the folder it starts in, its name when it has one, and whether the leader hired it; its process follows once Claude Code registers it.
  */
-export function joinLeader(ctx, hired) {
+export function joinLeader(ctx, opened) {
   const { db, home, table, now } = ctx;
+  const known = db
+    .prepare(
+      "SELECT 1 FROM employees WHERE session_id = ? AND state = 'member'",
+    )
+    .get(opened.sessionId);
+  if (known) return;
   const leader = db
     .prepare("SELECT * FROM leaders WHERE state = 'active'")
     .all()
     .find(
       (row) =>
-        isInside(hired.cwd, row.company_folder) &&
+        isInside(opened.cwd, row.company_folder) &&
         leaderState(db, home, row, table, now) !== "gone",
     );
-  if (leader) addEmployee({ ...ctx, leader }, hired);
+  if (!leader) return;
+  addEmployee({ ...ctx, leader }, opened);
+  if (opened.startedByLeader) {
+    db.prepare(
+      "UPDATE employees SET started_by_leader = 1 WHERE session_id = ?",
+    ).run(opened.sessionId);
+  }
 }
 
 /**
@@ -565,9 +577,10 @@ export function nameLine(row) {
 
 /**
  * The employees that a name, session id, start of an id or link names: the closest kind of fit that fits anybody counts.
- * @param {ReturnType<typeof employeesOf>} rows - The company's employees.
+ * @template {{session_id: string, shown: string, own: string, bridge?: string | null}} Row
+ * @param {Row[]} rows - The company's employees.
  * @param {string} query - What the leader wrote.
- * @returns {ReturnType<typeof employeesOf>} Those that fit.
+ * @returns {Row[]} Those that fit.
  */
 function matchEmployees(rows, query) {
   const wantedLink = query.replace(/^https:\/\/claude\.ai\/code\//, "");
@@ -594,17 +607,34 @@ function matchEmployees(rows, query) {
 export function findOneEmployee(ctx, query, verb) {
   const { db, home, leader } = ctx;
   const rows = employeesOf(db, home, leader.company_folder, ctx.page);
-  const matches = matchEmployees(rows, query);
-  if (matches.length === 0) {
-    return {
-      code: 1,
-      text: `No employee of ${leader.company_folder} is called "${query}". Employees: ${rows.map((row) => row.shown).join(", ") || "none"}.`,
-    };
-  }
+  return chooseEmployee(rows, query, {
+    verb,
+    none: () =>
+      `No employee of ${leader.company_folder} is called "${query}". Employees: ${rows.map((row) => row.shown).join(", ") || "none"}.`,
+  });
+}
+
+/**
+ * The one of some employees that a query names, or the reply that says why there is none.
+ * @template {{session_id: string, shown: string, own: string, cwd: string, bridge?: string | null, absent?: {room: string, since?: string}}} Row
+ * @param {Row[]} rows - The employees.
+ * @param {string} query - What the leader wrote.
+ * @param {{verb: string, prefer?: (row: Row) => boolean, none: () => string}} how - What would be done, for the reply about several matches; which of several equal fits come first; the reply when nobody fits.
+ * @returns {{row: Row} | {code: number, text: string}} The employee, or the reply.
+ */
+export function chooseEmployee(rows, query, { verb, prefer, none }) {
+  const fitting = matchEmployees(rows, query);
+  const preferred = prefer ? fitting.filter(prefer) : [];
+  const matches = preferred.length > 0 ? preferred : fitting;
+  if (matches.length === 0) return { code: 1, text: none() };
   if (matches.length > 1) {
+    const since = ({ absent }) =>
+      absent
+        ? `, ${absent.room} since ${new Date(absent.since ?? 0).toLocaleString()}`
+        : "";
     return {
       code: 1,
-      text: `"${query}" fits several employees, so ${verb} none (name one by the id shown):\n${matches.map((row) => `- ${row.shown} (${folderOf(row)}, ${idAndLink(row.session_id, row.bridge)})`).join("\n")}`,
+      text: `"${query}" fits several employees, so ${verb} none (name one by the id shown):\n${matches.map((row) => `- ${row.shown} (${folderOf(row)}, ${idAndLink(row.session_id, row.bridge)}${since(row)})`).join("\n")}`,
     };
   }
   return { row: matches[0] };

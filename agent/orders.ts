@@ -14,6 +14,8 @@ export const hireOrderSchema = z.object({
   folder: folderSchema,
   /** Absent for a blank hire. */
   firstMessage: firstMessageSchema.optional(),
+  /** The company's leader hires. */
+  byLeader: z.boolean().optional(),
 });
 
 export type HireOrder = z.infer<typeof hireOrderSchema>;
@@ -22,6 +24,8 @@ export type HireOrder = z.infer<typeof hireOrderSchema>;
 export const wakeOrderSchema = z.object({
   kind: z.literal(CommandKind.Wake),
   sessionId: sessionIdSchema,
+  /** The company's leader wakes it, so it is handled by the leader. */
+  byLeader: z.boolean().optional(),
 });
 
 export type WakeOrder = z.infer<typeof wakeOrderSchema>;

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { getDb } from "@/db/mongo";
 import type { CommandDocument } from "@/shared/commands";
 import { sortByListOrder } from "@/shared/list-order";
@@ -27,13 +27,16 @@ describe("a leader on the office page", () => {
   const processes = useLiveProcesses();
 
   /** A Mac set up for leaders, with one company folder the office knows. */
-  async function macWithCompany() {
+  async function macWithCompany(
+    options: Parameters<typeof mac.setUpMac>[2] = {},
+  ) {
     let claudePid = 0;
     const claude = await processes.live();
     claudePid = claude.pid;
     const setUp = await mac.setUpMac(MACHINE_ID, "Air", {
       beforeStart: (fake) => fake.linkOffice(),
       windowRecordMs: 1000,
+      ...options,
     });
     const company = realpathSync(setUp.fake.makeFolder("acme"));
     setUp.fake.trust(company, true);
@@ -300,5 +303,144 @@ describe("a leader on the office page", () => {
     expect(alone.stdout).toContain(
       "the office program does not run on this Mac",
     );
+  });
+
+  it("hires an employee, marked as started by the leader, whose first message says who wrote it", async () => {
+    // Given a company with a running leader
+    const world = await macWithCompany();
+    const leader = await withLeader(world);
+
+    // When the leader hires somebody in the company's folder
+    const reply = await world.lead(leader, ["hire", ".", "Fix the login bug"]);
+
+    // Then the order ended well and the desk carries the mark and the task's name
+    expect(reply).toMatchObject({ code: 0 });
+    expect(reply.stdout).toContain(`a new employee in ${world.company}`);
+    const { sessionId } = await lastOrder();
+    await world.agent.flush();
+    expect(await row(sessionId)).toMatchObject({
+      leaderRole: "started",
+      kept: "hired",
+      deskName: "Fix the login bug",
+    });
+
+    // And the message in its window starts with who sent it, then only the leader's words
+    const script = world.terminal.opened.at(-1) ?? "";
+    expect(readFileSync(script.replace(/\.command$/, ".msg"), "utf8")).toBe(
+      "This message is from acme leader, the leader the owner made for this company; the owner did not type it.\n\nFix the login bug",
+    );
+
+    // And a folder the office does not know there is told with the ones it knows
+    const unknown = await world.lead(leader, ["hire", "nowhere", "Hello"]);
+    expect(unknown.code).toBe(1);
+    expect(unknown.stdout).toContain(`It knows: ${world.company}`);
+  });
+
+  it("dismisses an employee with its window, and wakes one that is not in its list, which is its employee then", async () => {
+    // Given a leader with an employee it hired
+    const world = await macWithCompany();
+    const leader = await withLeader(world);
+    await world.lead(leader, ["hire", ".", "Fix the login bug"]);
+    const { sessionId } = await lastOrder();
+    await world.comeUp(sessionId, "Anna", world.company);
+
+    // When the leader dismisses it
+    const dismissed = await world.lead(leader, ["dismiss", "Anna"]);
+    await world.agent.flush();
+
+    // Then its conversation ended, its window is closed and it went home
+    expect(dismissed).toMatchObject({ code: 0, stdout: "Dismissed Anna.\n" });
+    expect(world.terminal.closes).toHaveLength(1);
+    expect((await row(sessionId))?.state).toBe("wentHome");
+
+    // And a second dismiss is told as a fact
+    const again = await world.lead(leader, ["dismiss", "Anna"]);
+    expect(again).toMatchObject({
+      code: 1,
+      stdout: "Anna went home already.\n",
+    });
+
+    // When the leader gives it back and wakes it later
+    await world.lead(leader, ["give-back", "Anna"]);
+    await world.agent.reconcile();
+    await world.agent.flush();
+    expect((await row(sessionId))?.leaderRole).toBeUndefined();
+    const woken = await world.lead(leader, ["wake", "Anna"]);
+    await world.agent.flush();
+
+    // Then its conversation is open in a new window and it is the leader's again
+    expect(woken).toMatchObject({ code: 0 });
+    expect(readFileSync(world.terminal.opened.at(-1) ?? "", "utf8")).toContain(
+      `--resume ${sessionId}`,
+    );
+    expect((await row(sessionId))?.leaderRole).toBe("started");
+    expect((await world.lead(leader, ["status"])).stdout).toContain("Anna");
+  });
+
+  it("is told what the page tells the owner of a dismiss that left the conversation running, and that one started by hand has none", async () => {
+    // Given an employee the office opened, whose conversation runs in another window now
+    const world = await macWithCompany();
+    const leader = await withLeader(world);
+    await world.lead(leader, ["hire", ".", "Fix the login bug"]);
+    const { sessionId } = await lastOrder();
+    const elsewhere = await processes.live();
+    world.terminal.startSession(sessionId, {
+      name: "Anna",
+      cwd: world.company,
+      pid: elsewhere.pid,
+      procStart: elsewhere.procStart,
+    });
+    await world.agent.reconcile();
+    await world.agent.flush();
+
+    // When the leader dismisses it
+    const reply = await world.lead(leader, ["dismiss", "Anna"]);
+
+    // Then the page's note is there, as the page's
+    expect(reply.code).toBe(0);
+    expect(reply.stdout).toContain(
+      'The page tells the owner: "Stopped keeping this desk. Its conversation was left running',
+    );
+    await world.agent.reconcile();
+    await world.agent.flush();
+
+    // And now that nobody keeps the desk, a dismiss says what the page has no button for
+    const byHand = await world.lead(leader, ["dismiss", "Anna"]);
+    expect(byHand.code).toBe(1);
+    expect(byHand.stdout).toContain("The office did not open its window");
+  });
+
+  it("restarts the office program and says when it is back, or that one started by hand cannot be restarted", async () => {
+    // Given an office program that launchd keeps running
+    let back: Promise<unknown> = Promise.resolve();
+    const world = await macWithCompany({
+      runByLaunchd: true,
+      onRestart: () => {
+        back = mac.setUpMac(MACHINE_ID, "Air", { fake: world.fake });
+      },
+    });
+    const leader = await withLeader(world);
+
+    // When the leader restarts it
+    const asked = world.lead(leader, ["restart-office"]);
+    const machine = async () =>
+      (await getDb()).collection("machines").findOne({ machineId: MACHINE_ID });
+    await vi.waitFor(
+      async () => expect((await machine())?.restartRequested).toBe(true),
+      5000,
+    );
+    await world.agent.pollCommands();
+
+    // Then the reply comes once the new program can be reached
+    const reply = await asked;
+    await back;
+    expect(reply.stdout).toContain("is back");
+    expect(reply.code).toBe(0);
+
+    // And the new one, started by hand, says that it cannot be restarted this way
+    expect(await world.lead(leader, ["restart-office"])).toMatchObject({
+      code: 1,
+      stdout: "Not restarted: Started by hand on the Mac; restart it there.\n",
+    });
   });
 });

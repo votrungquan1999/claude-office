@@ -4,7 +4,7 @@ import {
   CommandKind,
   CommandStatus,
   NOT_SENT_AFTER_MS,
-} from "@/shared/commands";
+} from "../shared/commands";
 
 interface SessionRow {
   machineId: string;

@@ -13,7 +13,14 @@ import {
   takeOverAll,
 } from "./members.mjs";
 import { takeQuietNews } from "./news.mjs";
-import { moveEmployee, readPage, renameEmployee } from "./page.mjs";
+import {
+  hireEmployee,
+  moveEmployee,
+  readPage,
+  renameEmployee,
+  restartOffice,
+  wakeOrDismiss,
+} from "./page.mjs";
 import {
   answerQuestion,
   confirmHandedIn,
@@ -39,6 +46,12 @@ const COMMANDS = {
   move: "move <employee> idle | review: put it in that room of the owner's page; move <employee> top | bottom | before <other employee> | after <other employee>: give it that place in the owner's list",
   rename:
     'rename <employee> "<name>": the name the owner\'s page shows for it; "" gives its automatic name back',
+  hire: 'hire <folder> "<first message>": open a new employee in a folder of this company that the office knows, by its path or its path inside the company folder; it is yours, and its first message starts with a line that says it is from you, not from the owner',
+  wake: "wake <employee>: open the conversation of an employee of this company that is asleep or went home, in a new window; it is yours afterwards",
+  dismiss:
+    "dismiss <employee>: send an employee home; its running conversation ends and its window closes when the office opened that window",
+  "restart-office":
+    "restart-office: restart the office program of this Mac and say when it is back; conversations go on meanwhile",
   compact:
     'compact <employee> ["<what the summary must keep>"]: run /compact in its conversation, after its current turn when it is busy; wait tells how it ended',
   answer:
@@ -51,7 +64,16 @@ const COMMANDS = {
 };
 
 /** The commands that ask the office program how the page shows the employees. */
-const NEEDS_PAGE = ["status", "show", "move", "rename", "compact", "give-back"];
+const NEEDS_PAGE = [
+  "status",
+  "show",
+  "move",
+  "rename",
+  "compact",
+  "give-back",
+  "wake",
+  "dismiss",
+];
 
 /**
  * Takes the `--list <folder>` option out of the arguments; a trial names its own list folder this way, because a window does not inherit environment variables.
@@ -84,6 +106,11 @@ async function runCommand(ctx, command, argv, env) {
     return await moveEmployee(ctx, argv.slice(1), COMMANDS.move);
   if (command === "rename")
     return await renameEmployee(ctx, argv.slice(1), COMMANDS.rename);
+  if (command === "hire")
+    return await hireEmployee(ctx, argv.slice(1), COMMANDS.hire);
+  if (command === "wake" || command === "dismiss")
+    return await wakeOrDismiss(ctx, command, argv.slice(1), COMMANDS[command]);
+  if (command === "restart-office") return await restartOffice(ctx);
   if (command === "compact" && argv[1]?.trim())
     return compactEmployee(ctx, argv.slice(1));
   if (command === "take-over" && argv[1] === "--all") return takeOverAll(ctx);

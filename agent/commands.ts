@@ -294,6 +294,19 @@ export function createCommandPoller(
     lookups.add(lookup);
   };
 
+  /** Makes a conversation whose window just opened an employee of its company's leader, if one runs. */
+  const handToLeader = (
+    opened: Parameters<typeof joinCompanyLeader>[1],
+  ): void => {
+    try {
+      joinCompanyLeader(home, opened, options.now());
+      options.refreshLeaders?.();
+    } catch (error) {
+      // The window is open: the employee works without its leader, who can still take it over.
+      log(`could not hand the employee to its leader: ${errorText(error)}`);
+    }
+  };
+
   /** Opens the hire's window; returns the reason it could not. */
   const hire = async (
     order: HireOrder,
@@ -333,17 +346,11 @@ export function createCommandPoller(
       launchedAt,
       filesPresent: true,
     });
-    try {
-      joinCompanyLeader(
-        home,
-        { sessionId: order.sessionId, cwd: order.folder },
-        launchedAt,
-      );
-      options.refreshLeaders?.();
-    } catch (error) {
-      // The window is open: the employee works without its leader, who can still take it over.
-      log(`could not hand the hire to its leader: ${errorText(error)}`);
-    }
+    handToLeader({
+      sessionId: order.sessionId,
+      cwd: order.folder,
+      startedByLeader: order.byLeader,
+    });
     const trust = readTrustMap(home);
     tracker.trackHired({
       sessionId: order.sessionId,
@@ -504,6 +511,9 @@ export function createCommandPoller(
         launchedAt,
         filesPresent: true,
       });
+      if (order.byLeader) {
+        handToLeader({ sessionId, cwd: folder, name: stored.deskName });
+      }
       tracker.trackWoken({
         sessionId,
         folder,

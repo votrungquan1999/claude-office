@@ -60,20 +60,25 @@ export function companyLedBy(
 }
 
 /**
- * Hands a session the office just hired to its company's leader, when that leader runs.
+ * Hands a session the office just opened to its company's leader, when that leader runs.
  * @param home - The user's home folder.
- * @param hired - The session and the folder it starts in.
+ * @param opened - The session, the folder it starts in, its name when it has one, and whether the leader hired it.
  * @param now - Epoch milliseconds.
  */
 export function joinCompanyLeader(
   home: string,
-  hired: { sessionId: string; cwd: string },
+  opened: {
+    sessionId: string;
+    cwd: string;
+    name?: string;
+    startedByLeader?: boolean;
+  },
   now: number,
 ): void {
   const db = openList(listFolder(home));
   if (!db) return;
   try {
-    joinLeader({ db, home, table: readProcessTable(), now }, hired);
+    joinLeader({ db, home, table: readProcessTable(), now }, opened);
   } finally {
     db.close();
   }

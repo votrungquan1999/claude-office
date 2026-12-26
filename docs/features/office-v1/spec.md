@@ -386,10 +386,10 @@ Design background lives in `docs/brainstorm/`. Where it disagrees with this file
 
 - A company can have a leader, a session that answers its employees' prompts. What it does is in [the leader's spec](../leader-answering/spec.md); on the page it adds the following ([details](../leader-answering/spec.md#on-the-office-page)).
 - **Order:** the leader is the first row of every list it is in, whatever the rules above say about the others; it has no grip and no Place buttons, and a row moved to the top lands below it.
-- **Marks:** "Leader" on its row; a small "L" on the picture of an employee it handles (outline) or started (filled), written out on the card.
+- **Marks:** "Leader" on its row; a small "L" on the picture of an employee it handles (outline) or hired itself (filled), written out on the card.
 - **Start leader** stands before Hire while the viewed company has none; its box follows the order like the hire box. Wake and Dismiss work on the leader as on a hire. A start or wake that the Mac refuses shows the Mac's own sentence.
 - **"Leader is thinking"** takes the place of the state word, badge and bubble of an employee whose question the leader still has.
-- **Hire** where a leader runs says that the new employee belongs to it.
+- **Hire** where a leader runs says that the new employee belongs to it. The leader's own hires, wakes and dismisses are orders like the owner's, and show on the page as those do.
 - The session row has two optional fields for this, `leaderRole` and `leaderThinking`; a page or an agent that does not know them works as before.
 
 ### Remote Control

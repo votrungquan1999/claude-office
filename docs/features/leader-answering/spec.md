@@ -1,6 +1,6 @@
 # The leader
 
-A company in the office can have a leader: a Claude Code session the owner talks to, which answers the permission prompts, plans and multiple-choice questions of the employees handed to it, hears when an employee finishes a turn, writes to employees, keeps the owner's page tidy, compacts employees, and brings the owner only what is theirs.
+A company in the office can have a leader: a Claude Code session the owner talks to, which answers the permission prompts, plans and multiple-choice questions of the employees handed to it, hears when an employee finishes a turn, writes to employees, keeps the owner's page tidy, hires, wakes, dismisses and compacts employees, and brings the owner only what is theirs.
 
 The office itself is described in [../office-v1/spec.md](../office-v1/spec.md); how to install and remove the leader's hook is in [SETUP.md](../../../SETUP.md#the-leaders-waiting-hook).
 
@@ -22,10 +22,16 @@ The leader (the agent) judges; the code holds, delivers, stores, wakes and shows
 - **It moves and names employees on the page:** to Idle or Review, to another place in the owner's list, and under another name, by the same rules and the same code as the owner's own buttons. A move the page has no button for (for example Idle for an employee that waits for a permission) is answered with that fact. A new finished turn puts the employee back in Waiting for you.
 - **It compacts employees:** `lead compact` leaves a request that the add-on in that conversation picks up; the add-on runs `/compact` there with the leader's words, after the current turn when the employee is busy. `lead wait` tells how it ended. Nothing checks whether the notes were saved: that is the leader's work.
 
+- **It hires, wakes and dismisses employees, and restarts the office program:** each is the page's own order, with the page's own checks, and the reply says how it ended in the page's words. There is no confirmation and no limit on how many.
+  - **Hire** (`lead hire`) opens a window in a folder that the office knows on this Mac inside the company. The employee is handled by the leader from the start and carries the "Started by leader" mark. A first message reaches the new conversation as if the owner had typed it, so its first line, added by the office, says: "This message is from <leader name>, the leader the owner made for this company; the owner did not type it." The desk's name leaves that line out.
+  - **Wake** (`lead wake`) opens the conversation of an employee of the company that is asleep or went home, also one that is not in the leader's list; it is the leader's afterwards.
+  - **Dismiss** (`lead dismiss`) ends a running conversation too, as the page's confirmed Dismiss does. What the page would tell the owner, such as a window that stays open or a conversation left running, is printed as the page's words.
+  - **Restart** (`lead restart-office`) sets the page's restart signal and waits up to a minute for the new program; one that was started by hand cannot be restarted this way, and the reply says so.
+
 ## On the office page
 
 - **Always on top:** the leader is the first row of every list it is in (Needs you, Working, Idle, Asleep, Everyone, the phone's lanes). It stands in the same rooms as every employee and can be moved to Idle; only its place inside a list is fixed, so it has no grip and no Move to top or bottom, and nothing is placed above it. While the pointer is in the Working lane, that lane keeps its order, also for the leader.
-- **Marks:** the leader's row has the word "Leader". Employees have a small "L" on their picture: an outline for "Handled by leader" (taken over, or hired from the page while a leader runs), filled for "Started by leader" (hired by the leader, which it cannot do yet). The details card writes the words out. Give-back takes the mark away.
+- **Marks:** the leader's row has the word "Leader". Employees have a small "L" on their picture: an outline for "Handled by leader" (taken over, or hired from the page while a leader runs), filled for "Started by leader" (hired by the leader). The details card writes the words out. Give-back takes the mark away.
 - **No folder name:** the leader's rows and desk label leave out its own folder, "leader"; the details card shows it.
 - **Start leader** stands next to Hire while the viewed company has no leader with a desk, awake or asleep. After a dismiss it starts a new leader; the dismissed one can be woken from Went home instead, until a new one replaced it. A Mac whose agent is older than 0.6.0 says so.
 - **Wake and Dismiss** work as for a hire, also for a leader started in a terminal. A wake, also one of Wake all, goes through the start command's own checks. A dismissed leader gets 15 seconds to end by itself.
@@ -39,7 +45,7 @@ The leader (the agent) judges; the code holds, delivers, stores, wakes and shows
 ## How the leader and the office reach each other
 
 - **Status:** the office program on the Mac writes `~/.claude-office/office-status.json` (readable only by the user, replaced whole, rewritten at least every 30 seconds) with each session's state, since when, when its last turn ended and the last 1,000 characters of what it said. `lead` reads it.
-- **The page:** `lead status`, `show`, `move`, `rename`, `compact` and `give-back` ask the office program itself, by a post to its loopback address with the token in `~/.claude-office/agent.json`. The program has the database, answers with the rooms and given names as the page shows them, and does the moves (`agent/leader/page-actions.ts`, which runs the code of the page's own routes, `src/lib/owner-moves.ts`). The leader's commands never open the database. When the program does not run, `move` and `rename` say so and `status` falls back to the file.
+- **The page:** The commands about the page (`status`, `show`, `move`, `rename`, `compact`, `give-back`, `hire`, `wake`, `dismiss`, `restart-office`) ask the office program itself, by a post to its loopback address with the token in `~/.claude-office/agent.json`. The program has the database, answers with the rooms and given names as the page shows them, and does the rest (`agent/leader/page-actions.ts`, which runs the code of the page's own routes: `src/lib/owner-moves.ts` for the moves, `src/lib/owner-orders.ts` for the orders). A hire, wake or dismiss becomes a row in `commands` like the page's, with `byLeader` on a hire and a wake; the program runs it at once and answers when it ended. The leader's commands never open the database. When the program does not run, the commands that change something say so and `status` falls back to the file.
 - **Marks:** every second the office program reads the list and publishes two fields on the session rows: `leaderRole` (leader, started, handled) and `leaderThinking`. A Mac without a list publishes neither, and nothing of a question's text leaves the Mac.
 - **The add-on:** `office-addon/` is a Claude Code plugin that `npm run setup` links into `~/.claude/skills`, so every session loads it. Every 2 seconds it looks for `~/.claude-office/addon/<session>.compact`; it leaves `<session>.loaded` as its mark and `<session>.result` when a compaction ended. The office program removes what ended sessions leave there.
 - **Size:** the input tokens of the last answer in the main conversation, read from the end of its transcript; "just compacted" after a compaction until the next answer.
@@ -59,6 +65,7 @@ The leader runs the others in its chat, as `node <repo>/leader-cli/lead.mjs <com
 - `answer <number> yes | no "<text>" | choose "<pick>" ...`, with the notes above
 - `leave <number>`, with `--guess`, `--level`, `--mine`: tell the owner the question is theirs
 - `move <employee> idle | review | top | bottom | before <other> | after <other>`, `rename <employee> "<name>"`
+- `hire <folder> "<first message>"`, `wake <employee>`, `dismiss <employee>`, `restart-office`
 - `compact <employee> ["<what the summary must keep>"]`
 - `rights`, `rights <questions|permissions|plans|forms|next> <on|off> --owner <words>`
 - `log`, with `--all`, `--today`, `--last <n>` or `--id <number>`
@@ -87,17 +94,16 @@ The leader runs the others in its chat, as `node <repo>/leader-cli/lead.mjs <com
 
 ## Not built yet
 
-- Hiring, waking and dismissing employees by the leader. The mark "Started by leader" waits for it.
 - A copy of questions and decisions in the cloud database with secrets removed.
 
 ## Key files
 
 - `hooks/claude-office-wait.mjs`: the waiting script, the end-of-turn check and the sender check.
-- `leader-cli/`: `lead.mjs` (commands), `questions.mjs` (holding, answering, listening), `members.mjs`, `status.mjs`, `show.mjs`, `finished.mjs`, `size.mjs`, `office.mjs` (reads the office status file), `page.mjs` (moves and names, through the office program), `compact.mjs`, `handover.mjs` (the sender check), `conversation.mjs`, `listening.mjs`, `news.mjs`, `rights.mjs`, `rules.mjs`, `log.mjs`, `db.mjs`, `sessions.mjs`.
+- `leader-cli/`: `lead.mjs` (commands), `questions.mjs` (holding, answering, listening), `members.mjs`, `status.mjs`, `show.mjs`, `finished.mjs`, `size.mjs`, `office.mjs` (reads the office status file), `page.mjs` (moves, names, hires, wakes, dismisses and the restart, through the office program), `compact.mjs`, `handover.mjs` (the sender check), `conversation.mjs`, `listening.mjs`, `news.mjs`, `rights.mjs`, `rules.mjs`, `log.mjs`, `db.mjs`, `sessions.mjs`.
 - `leader-cli/instructions.md`: the leader's instructions, written to `leader/CLAUDE.md` at every start.
 - `agent/office-status.ts`: writes the office status file; `agent/tracker.ts` feeds it.
 - `agent/leader/start.ts`, `agent/leader/prepare.ts`: the start command, the leader's folder and its first message; `agent/commands.ts` runs the page's orders through it.
-- `agent/leader/facts.ts`: reads the list for the marks and joins hires; `agent/leader/page-actions.ts`: the leader's moves; `agent/leader/addon-files.ts`: the cleaning up.
+- `agent/leader/facts.ts`: reads the list for the marks and joins hires and wakes; `agent/leader/page-actions.ts`: what the leader does on the page; `src/shared/leader-hire.ts`: the first line of its hires; `agent/leader/addon-files.ts`: the cleaning up.
 - `office-addon/`: the add-on; `agent/setup/install-addon.ts`: its link.
 - `src/app/office/StartLeaderDialog.tsx`, `src/app/office/LeaderMark.tsx`, `src/app/api/office/leader/route.ts`: the page's side.
 - `agent/setup/hook-entries.ts`, `agent/setup/install-hooks.ts`: the settings entries.

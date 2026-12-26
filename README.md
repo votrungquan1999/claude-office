@@ -63,7 +63,7 @@ Nothing else leaves the Mac: the agent calls no AI model. A desk is named from t
 ## FAQ
 
 - **Does it work on Linux or Windows?** The web app runs anywhere Node runs, and you can open it from any browser. The agent that watches sessions uses launchd, so it needs macOS.
-- **Can it control my sessions?** It can open a new one (hire) or reopen one that is not running (wake) but it cannot message or stop one that runs. A leader you start can answer the prompts of the employees you hand to it, see how each one stands, write to them with Claude Code's own message tool, move and name them on the page, and compact their conversations. The Remote Control button opens the session's own Remote Control page when Claude Code provides one.
+- **Can it control my sessions?** It can open a new one (hire) or reopen one that is not running (wake) but it cannot message or stop one that runs. A leader you start can answer the prompts of the employees you hand to it, see how each one stands, write to them with Claude Code's own message tool, move and name them on the page, compact their conversations, and hire, wake and dismiss employees of its company; it can also restart the agent on its Mac. The Remote Control button opens the session's own Remote Control page when Claude Code provides one.
 - **Does it cost tokens?** The office itself does not: it reads hook events and transcripts on your Mac and uses no model. A leader is a Claude session, so it uses tokens whenever it works, also each time it answers an employee's question.
 - **What leaves my Mac?** See [What never leaves the Mac](#what-never-leaves-the-mac).
 

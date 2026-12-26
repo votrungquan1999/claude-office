@@ -391,7 +391,7 @@ export async function startAgent(options: AgentOptions): Promise<RunningAgent> {
   const listener = await startListener(
     token,
     (body) => tracker.ingest(body),
-    createPageActions(db, machineId),
+    createPageActions(db, machineId, () => commandPoller.poll()),
   );
   writeAgentFile(home, {
     pid: process.pid,

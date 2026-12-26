@@ -1,15 +1,37 @@
 import type { Db } from "mongodb";
 import { z } from "zod";
 import {
+  DISMISS_WORDS,
+  HIRE_WORDS,
+  type OrderOutcomeWords,
+  orderOutcomeText,
+  WAKE_WORDS,
+} from "../../src/app/office/order-outcome";
+import {
   moveToIdle,
   moveToReview,
   nameEmployee,
   placeInList,
 } from "../../src/lib/owner-moves";
+import {
+  askRestart,
+  orderDismiss,
+  orderHire,
+  orderWake,
+} from "../../src/lib/owner-orders";
 import { type SessionRow, toDto } from "../../src/lib/session-row";
 import { ROOM_DISPLAY_NAMES, ROOM_OF_STATE } from "../../src/office/rooms";
-import { buildCompanyTree } from "../../src/shared/companies";
+import {
+  type CommandDocument,
+  CommandFailReason,
+  CommandStatus,
+  firstMessageSchema,
+  MAX_FIRST_MESSAGE_CHARS,
+  NOT_SENT_AFTER_MS,
+} from "../../src/shared/commands";
+import { buildCompanyTree, isWithin } from "../../src/shared/companies";
 import { employeeName } from "../../src/shared/employee-name";
+import { leaderHireMessage } from "../../src/shared/leader-hire";
 import {
   moveTo,
   ordinal,
@@ -25,6 +47,7 @@ import {
   sessionKey,
 } from "../../src/shared/session";
 import type { FolderDocument } from "../folders";
+import { sleep } from "../helpers";
 
 /** What the leader's commands may ask of the page: each action does what one of the owner's own buttons does. */
 const pageActionSchema = z.discriminatedUnion("action", [
@@ -46,6 +69,18 @@ const pageActionSchema = z.discriminatedUnion("action", [
     sessionId: z.string(),
     name: z.string(),
   }),
+  z.object({ action: z.literal("absent"), company: z.string() }),
+  z.object({
+    action: z.literal("hire"),
+    /** The leader's company folder. */
+    company: z.string(),
+    folder: z.string(),
+    leaderName: z.string(),
+    message: z.string(),
+  }),
+  z.object({ action: z.literal("wake"), sessionId: z.string() }),
+  z.object({ action: z.literal("dismiss"), sessionId: z.string() }),
+  z.object({ action: z.literal("restart") }),
 ]);
 
 type PageAction = z.infer<typeof pageActionSchema>;
@@ -63,6 +98,18 @@ export interface PageDesk {
   ownerName?: string;
 }
 
+/** An employee whose conversation is not open: asleep at its desk or gone home. */
+export interface AbsentDesk {
+  sessionId: string;
+  name: string;
+  /** The conversation's own name, when it has one. */
+  ownName?: string;
+  cwd: string;
+  bridgeSessionId?: string;
+  room: string;
+  since?: string;
+}
+
 /** The room the page shows a desk in, in the page's own words. */
 function roomOf(session: SessionDto): string {
   if (session.state === "wentHome") return "Went home";
@@ -75,9 +122,14 @@ function roomOf(session: SessionDto): string {
  * Runs the leader's page actions against the office's database, by the page's own rules.
  * @param db - The office's database.
  * @param machineId - This Mac; the leader's employees all run on it.
+ * @param runOrders - Runs this Mac's waiting orders and resolves when none is left.
  * @returns A function that takes one action as it was posted and answers it; undefined for an action it does not know.
  */
-export function createPageActions(db: Db, machineId: string) {
+export function createPageActions(
+  db: Db,
+  machineId: string,
+  runOrders: () => Promise<void>,
+) {
   const sessions = db.collection<SessionRow>("sessions");
 
   /** A desk as the page shows it now. */
@@ -232,11 +284,176 @@ export function createPageActions(db: Db, machineId: string) {
     };
   };
 
+  /** The sleeping and went-home employees of a company on this Mac, the latest first, as the page offers them to wake. */
+  const absent = async (company: string): Promise<{ desks: AbsentDesk[] }> => {
+    const rows = await sessions
+      .find({
+        machineId,
+        $or: [{ notRunning: true }, { state: "wentHome", hadPrompt: true }],
+      })
+      .toArray();
+    const left = (desk: SessionDto) => desk.endedAt ?? desk.stateSince;
+    return {
+      desks: rows
+        .map(toDto)
+        .filter((desk) => isWithin(company, desk.startCwd ?? desk.cwd))
+        .sort(
+          (a, b) =>
+            (left(b) ?? "").localeCompare(left(a) ?? "") ||
+            a.sessionId.localeCompare(b.sessionId),
+        )
+        .map((desk) => ({
+          sessionId: desk.sessionId,
+          name: employeeName(desk),
+          ownName: desk.deskName,
+          cwd: desk.cwd,
+          bridgeSessionId: desk.bridgeSessionId,
+          room: roomOf(desk),
+          since: left(desk),
+        })),
+    };
+  };
+
+  /** The page's warning for a folder Claude Code asks about at the Mac first. */
+  const trustNote = async (path: string): Promise<string> => {
+    const folder = await db
+      .collection<FolderDocument>("folders")
+      .findOne({ machineId, path });
+    return folder?.cliTrusted === false
+      ? " Claude Code has not trusted this folder yet: the employee waits at the Mac until the owner trusts it there."
+      : "";
+  };
+
+  /** Runs an order that was just written and says how it ended, in the page's words. */
+  const finish = async (
+    orderId: string,
+    words: OrderOutcomeWords,
+  ): Promise<ActionReply> => {
+    const givenAt = Date.now();
+    for (;;) {
+      await runOrders();
+      const order = await db
+        .collection<CommandDocument>("commands")
+        .findOne({ _id: orderId });
+      const note = order?.note;
+      if (order?.status === CommandStatus.Done) {
+        return { done: true, text: note ?? "" };
+      }
+      if (order?.status === CommandStatus.Failed) {
+        const reason = order.reason ?? CommandFailReason.LaunchFailed;
+        const text = orderOutcomeText({ phase: "failed", reason, note }, words);
+        return { done: false, text: text ?? "" };
+      }
+      // Orders wait while the office program is about to restart, and one this old is never run.
+      if (Date.now() - givenAt > NOT_SENT_AFTER_MS) {
+        const text = orderOutcomeText({ phase: "notSent" }, words);
+        return { done: false, text: text ?? "" };
+      }
+      await sleep(200);
+    }
+  };
+
+  /** Hires an employee for the leader, as the page's Hire does. */
+  const hire = async ({
+    company,
+    folder,
+    leaderName,
+    message,
+  }: Extract<PageAction, { action: "hire" }>): Promise<ActionReply> => {
+    const firstMessage = leaderHireMessage(leaderName, message);
+    if (!firstMessageSchema.safeParse(firstMessage).success) {
+      return {
+        done: false,
+        text: `Not hired: a first message may be at most ${MAX_FIRST_MESSAGE_CHARS.toLocaleString("en-US")} characters.`,
+      };
+    }
+    const order = isWithin(company, folder)
+      ? await orderHire(db, { machineId, folder, firstMessage, byLeader: true })
+      : { error: "outside the company" };
+    if ("error" in order) {
+      const known = await db
+        .collection<FolderDocument>("folders")
+        .find({ machineId, existsOnMac: { $ne: false } })
+        .sort({ path: 1 })
+        .toArray();
+      const inside = known
+        .map(({ path }) => path)
+        .filter((path) => isWithin(company, path));
+      return {
+        done: false,
+        text: `Not hired: ${folder} is not a folder of this company that the office knows on this Mac. It knows: ${inside.join(", ") || "none"}.`,
+      };
+    }
+    const ended = await finish(order.orderId, HIRE_WORDS);
+    return ended.done
+      ? {
+          done: true,
+          text: `Hired: a new employee in ${folder}, id ${order.sessionId.slice(0, 8)}. Its window opened with your message, and it is yours.${await trustNote(folder)}`,
+        }
+      : { done: false, text: `Not hired. ${ended.text}` };
+  };
+
+  /** Wakes a sleeping or went-home employee, as the page's Wake does; it is the leader's afterwards. */
+  const wake = async (desk: SessionDto): Promise<ActionReply> => {
+    const name = employeeName(desk);
+    const { sessionId } = desk;
+    const order = await orderWake(db, { machineId, sessionId, byLeader: true });
+    if ("error" in order) {
+      return {
+        done: false,
+        text: `Not woken: ${order.error}. ${name} is in ${roomOf(desk)}.`,
+      };
+    }
+    const ended = await finish(order.orderId, WAKE_WORDS);
+    return ended.done
+      ? {
+          done: true,
+          text: `Woke ${name}: a window opened with its conversation, and it is yours.${await trustNote(desk.startCwd ?? desk.cwd)}`,
+        }
+      : ended;
+  };
+
+  /** Dismisses an employee, as the page's Dismiss does once its warning is confirmed. */
+  const dismiss = async (desk: SessionDto): Promise<ActionReply> => {
+    const name = employeeName(desk);
+    const { sessionId } = desk;
+    const order = await orderDismiss(db, {
+      machineId,
+      sessionId,
+      endRunning: true,
+    });
+    if ("error" in order) {
+      return {
+        done: false,
+        text:
+          desk.state === "wentHome"
+            ? `${name} went home already.`
+            : `Not dismissed: ${order.error}. The office did not open its window; it is in ${roomOf(desk)}.`,
+      };
+    }
+    const ended = await finish(order.orderId, DISMISS_WORDS);
+    return ended.done
+      ? {
+          done: true,
+          text: `Dismissed ${name}.${ended.text ? ` The page tells the owner: "${ended.text}"` : ""}`,
+        }
+      : ended;
+  };
+
   return async (body: unknown) => {
     const parsed = pageActionSchema.safeParse(body);
     if (!parsed.success) return undefined;
     const action = parsed.data;
     if (action.action === "rooms") return rooms();
+    if (action.action === "absent") return absent(action.company);
+    if (action.action === "hire") return hire(action);
+    if (action.action === "restart") {
+      const refusal = await askRestart(db, machineId);
+      return {
+        done: !refusal,
+        text: refusal ? `Not restarted: ${refusal}` : "",
+      };
+    }
     const desk = await readDesk(action.sessionId);
     if (!desk) {
       return {
@@ -251,6 +468,10 @@ export function createPageActions(db: Db, machineId: string) {
         return movePlace(desk, action);
       case "name":
         return rename(desk, action.name);
+      case "wake":
+        return wake(desk);
+      case "dismiss":
+        return dismiss(desk);
     }
   };
 }

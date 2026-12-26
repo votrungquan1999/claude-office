@@ -1,3 +1,5 @@
+import { withoutLeaderLine } from "./leader-hire";
+
 const MAX_NAME_LENGTH = 60;
 
 /** The name of a desk whose first message was only a paste. */
@@ -78,11 +80,11 @@ function typedText(prompt: string): string | undefined {
 /**
  * A prompt turned into a desk name.
  * @param prompt - What the owner typed.
- * @returns The prompt, minus paste blocks and leading injected blocks, cut short on one line; "Pasted text" when it was only a paste; undefined when it is a command or nothing is left.
+ * @returns The prompt, minus paste blocks, leading injected blocks and the line that says it is the leader's, cut short on one line; "Pasted text" when it was only a paste; undefined when it is a command or nothing is left.
  */
 export function firstRealMessage(prompt: string): string | undefined {
   if (isPasteOnly(prompt)) return PASTED_TEXT_NAME;
-  const text = typedText(prompt);
+  const text = typedText(withoutLeaderLine(prompt));
   return text === undefined ? undefined : cutName(text.replace(/\s+/g, " "));
 }
 
