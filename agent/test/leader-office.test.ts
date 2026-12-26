@@ -184,13 +184,12 @@ describe("a finished turn is reported late", () => {
     // Then it is not reported yet
     expect(await settlesWithin(waiting, 500)).toBe(false);
 
-    // And when 10 seconds are over but the owner typed there a minute ago, it is still not reported
+    // And when 10 seconds are over but the owner typed there less than 5 minutes ago, it is still not reported
+    typedAgo(5 * 60_000 - 4000);
     status(20_000);
-    typedAgo(60_000);
-    expect(await settlesWithin(waiting, 500)).toBe(false);
+    expect(await settlesWithin(waiting, 1000)).toBe(false);
 
-    // And when the owner typed 6 minutes ago, it is reported once with both messages
-    typedAgo(6 * 60_000);
+    // And when the 5 minutes are over, it is reported once with both messages
     const heard = await waiting;
     expect(heard.stdout).toContain("Anna finished a turn");
     expect(heard.stdout).toContain("Pushed the branch. Nothing is running.");
