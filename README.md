@@ -44,7 +44,7 @@
 Claude Code hooks -> local agent (on each Mac) -> MongoDB <- web app <- your browser
 ```
 
-- **Hooks:** a small script reduces each Claude Code event and hands it to the agent on the same Mac. It never blocks Claude and always exits quietly. The one exception is the optional leader (see [SETUP.md](SETUP.md#the-leaders-waiting-hook)): on a Mac that started a leader, a second script may hold a permission prompt or a multiple-choice question of the leader's employees while the leader decides.
+- **Hooks:** a small script reduces each Claude Code event and hands it to the agent on the same Mac. It never blocks Claude and always exits quietly. The one exception is the optional leader (see [SETUP.md](SETUP.md#the-leaders-waiting-hook)): on a Mac that started a leader, a second script may hold a permission prompt, a plan, a multiple-choice question or a form of the leader's employees while the leader decides.
 - **Agent:** a background job (launchd) on each Mac that tracks sessions and writes changes to MongoDB.
 - **MongoDB:** the one shared database.
 - **Web app:** a Next.js app that reads MongoDB and polls for changes while the tab is visible.
@@ -63,7 +63,7 @@ Nothing else leaves the Mac: the agent calls no AI model. A desk is named from t
 ## FAQ
 
 - **Does it work on Linux or Windows?** The web app runs anywhere Node runs, and you can open it from any browser. The agent that watches sessions uses launchd, so it needs macOS.
-- **Can it control my sessions?** It can open a new one (hire) or reopen one that is not running (wake) but it cannot message or stop one that runs. A leader you start can answer the prompts of the employees you hand to it. The Remote Control button opens the session's own Remote Control page when Claude Code provides one.
+- **Can it control my sessions?** It can open a new one (hire) or reopen one that is not running (wake) but it cannot message or stop one that runs. A leader you start can answer the prompts of the employees you hand to it, see how each one stands, and write to them with Claude Code's own message tool. The Remote Control button opens the session's own Remote Control page when Claude Code provides one.
 - **Does it cost tokens?** The office itself does not: it reads hook events and transcripts on your Mac and uses no model. A leader is a Claude session, so it uses tokens whenever it works, also each time it answers an employee's question.
 - **What leaves my Mac?** See [What never leaves the Mac](#what-never-leaves-the-mac).
 
