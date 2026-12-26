@@ -42,6 +42,9 @@ export const MAX_HELD = 30;
 /** How often a waiting script or a listening command looks at the list. */
 export const POLL_MS = 500;
 
+/** How often a listening command looks for employees whose conversation was replaced. */
+const FOLLOW_MS = 10_000;
+
 /** The company right that lets a leader decide each kind of question. */
 export const RIGHT_OF = {
   permission: "right_permissions",
@@ -862,6 +865,7 @@ export async function waitForQuestions(ctx, env) {
     session: leader.session_id,
   };
   let first = true;
+  let followedAt = Date.now();
   for (;;) {
     if (leaderLeft()) {
       return {
@@ -914,7 +918,11 @@ export async function waitForQuestions(ctx, env) {
       };
     }
     // An employee whose conversation was replaced (/clear) is found under its new id at the next look.
-    followSessions(db, ctx.home, readProcessTable());
+    // Listing all processes costs too much to do at every look of a command that runs all day.
+    if (Date.now() - followedAt >= FOLLOW_MS) {
+      followSessions(db, ctx.home, readProcessTable());
+      followedAt = Date.now();
+    }
     await new Promise((resolve) => setTimeout(resolve, poll));
   }
 }

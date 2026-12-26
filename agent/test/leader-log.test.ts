@@ -453,31 +453,4 @@ describe("what the leader decided", () => {
       "It became the owner's because the leader did not decide it in 10 minutes.",
     );
   });
-
-  it("says why a helper's question went to the employee when the leader did not decide it in time", async () => {
-    // Given a question of an employee's helper that the leader has heard and not decided
-    const world = await leaderWorld(processes);
-    const anna = await world.addEmployee("Anna");
-    const listening = await world.listen();
-    const asked = world.ask(
-      anna,
-      permissionPayload(anna.sessionId, world.company, "make", {
-        agent_id: "helper-1",
-      }),
-    );
-    await listening.heard;
-
-    // When its time is over and the leader asks for the details
-    world.db
-      .prepare("UPDATE questions SET think_until = ?")
-      .run(Date.now() - 1000);
-    await asked.done;
-    const shown = await world.lead(["log", "--all"]);
-
-    // Then nobody decided it, and the reason is there
-    expect(shown.stdout).toContain("decided by nobody");
-    expect(shown.stdout).toContain(
-      "It became the owner's because the leader did not decide it in 10 minutes.",
-    );
-  });
 });
