@@ -408,6 +408,8 @@ describe("an employee that stops on a multiple-choice question", () => {
       hook_pid: number;
     };
     process.kill(script.hook_pid, "SIGSTOP");
+    // Read while the script is frozen: once it runs again, it may write the line at any moment.
+    const before = readFileSync(review, "utf8");
     const answer = await world
       .lead(
         [
@@ -423,13 +425,13 @@ describe("an employee that stops on a multiple-choice question", () => {
         { OFFICE_ANSWER_WAIT_MS: "200" },
       )
       .finally(() => process.kill(script.hook_pid, "SIGCONT"));
-    return { world, review, asked, answer };
+    return { world, review, before, asked, answer };
   }
 
   it("puts a small choice on the review list when the answer reaches the employee after the command gave up waiting", async () => {
     // Given a script that does not look at the list while the command waits, so the command stops waiting first
-    const { world, review, asked, answer } = await lateSmallChoice("50");
-    const before = readFileSync(review, "utf8");
+    const { world, review, before, asked, answer } =
+      await lateSmallChoice("50");
 
     // When the command has already said the answer has not arrived, and then it arrives
     expect(answer.code).toBe(1);
@@ -451,8 +453,8 @@ describe("an employee that stops on a multiple-choice question", () => {
 
   it("keeps a small choice off the review list when its answer never reached the employee", async () => {
     // Given an answer that is stored while the script never looks again
-    const { world, review, asked, answer } = await lateSmallChoice("60000");
-    const before = readFileSync(review, "utf8");
+    const { world, review, before, asked, answer } =
+      await lateSmallChoice("60000");
     expect(answer.stdout).toContain("has not reached the employee yet");
 
     // When the script ends without handing it in
