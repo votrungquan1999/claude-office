@@ -8,6 +8,24 @@ const SETTLE_MS = 10_000;
 /** A turn is told only when the owner has not typed at the employee for this long. */
 const OWNER_AWAY_MS = 5 * 60 * 1000;
 
+/** Per conversation, when it is worth reading again: its file is large, and the owner is not away before then. */
+const readAgainAt = new Map();
+
+/**
+ * Whether the owner has not typed at an employee for a while.
+ * @param {string} home - The user's home folder.
+ * @param {string} sessionId - The employee's conversation.
+ * @param {number} now - Epoch milliseconds.
+ * @returns {boolean} True when the owner is away from it.
+ */
+function ownerIsAway(home, sessionId, now) {
+  if (now < (readAgainAt.get(sessionId) ?? 0)) return false;
+  const typed = lastTypedAt(home, sessionId);
+  if (typed === undefined || typed <= now - OWNER_AWAY_MS) return true;
+  readAgainAt.set(sessionId, typed + OWNER_AWAY_MS);
+  return false;
+}
+
 /** The states in which the office shows a turn as over; with a helper or a background job still running it shows Working. */
 const OVER = ["idle", "review", "waitingForYou"];
 
@@ -43,10 +61,7 @@ export function finishedTurns(db, home, companyFolder, now = Date.now()) {
   if (!members.some(over)) return [];
   return employeesOf(db, home, companyFolder)
     .filter(over)
-    .filter((row) => {
-      const typed = lastTypedAt(home, row.session_id);
-      return typed === undefined || typed <= now - OWNER_AWAY_MS;
-    })
+    .filter((row) => ownerIsAway(home, row.session_id, now))
     .map((row) => {
       const entry = office.sessions[row.session_id];
       return {
