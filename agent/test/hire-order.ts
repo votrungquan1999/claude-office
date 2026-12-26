@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { POST as dismiss } from "@/app/api/office/dismiss/route";
 import { POST as hire } from "@/app/api/office/hire/route";
+import { POST as startLeader } from "@/app/api/office/leader/route";
 import { POST as wake } from "@/app/api/office/wake/route";
 import { getDb } from "@/db/mongo";
 import { orderResponseSchema } from "@/shared/commands";
@@ -83,6 +84,30 @@ export async function hireOnto(
   const { body } = await postHire(MACHINE_ID, folder, message);
   await mac.agent.pollCommands();
   return { folder, sessionId: body?.sessionId ?? "" };
+}
+
+/**
+ * The owner's request to start a company's leader, as the browser sends it.
+ * @param machineId - The company's Mac.
+ * @param folder - The company folder.
+ * @returns The route's response and, when accepted, its parsed answer.
+ */
+export async function postStartLeader(machineId: string, folder: string) {
+  const headers = new Headers((await sessionHeadersFor(OWNER)) ?? undefined);
+  headers.set("content-type", "application/json");
+  const response = await startLeader(
+    new NextRequest("http://localhost:4710/api/office/leader", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ machineId, folder }),
+    }),
+  );
+  return {
+    response,
+    body: response.ok
+      ? orderResponseSchema.parse(await response.json())
+      : undefined,
+  };
 }
 
 /**

@@ -1,40 +1,18 @@
-import { closeSync, fstatSync, openSync, readSync } from "node:fs";
-import { findOneEmployee } from "./members.mjs";
-import { ago, clock, readOfficeStatus, roomName } from "./office.mjs";
+import { readTail } from "./conversation-tail.mjs";
+import { findOneEmployee, nameLine } from "./members.mjs";
+import {
+  ago,
+  clock,
+  officeEntry,
+  readOfficeStatus,
+  roomName,
+} from "./office.mjs";
 import { quoteLines } from "./questions.mjs";
 import { conversationFile } from "./sessions.mjs";
+import { sizeText } from "./size.mjs";
 
 /** How much of the end of a conversation file is read; the newest messages are all that is looked for. */
 const TAIL_BYTES = 2 * 1024 * 1024;
-
-/**
- * The entries in the last part of a conversation file, oldest first.
- * @param {string} file - The conversation file.
- * @returns {object[]} The entries; an empty list when the file cannot be read.
- */
-function readTail(file) {
-  let fd;
-  try {
-    fd = openSync(file, "r");
-    const size = fstatSync(fd).size;
-    const start = Math.max(0, size - TAIL_BYTES);
-    const bytes = Buffer.alloc(size - start);
-    readSync(fd, bytes, 0, bytes.length, start);
-    const lines = bytes.toString("utf8").split("\n");
-    // Unless the read began at the file's start, its first line may be cut.
-    return (start === 0 ? lines : lines.slice(1)).flatMap((line) => {
-      try {
-        return [JSON.parse(line)];
-      } catch {
-        return [];
-      }
-    });
-  } catch {
-    return [];
-  } finally {
-    if (fd !== undefined) closeSync(fd);
-  }
-}
 
 /**
  * Whether an entry is words the owner typed at the employee, whether it was read at once or while the employee worked.
@@ -89,7 +67,7 @@ function isReceived(entry) {
 export function lastTypedAt(home, sessionId) {
   const file = conversationFile(home, sessionId);
   const at = Date.parse(
-    (file ? readTail(file) : []).findLast(isTyped)?.timestamp ?? "",
+    (file ? readTail(file, TAIL_BYTES) : []).findLast(isTyped)?.timestamp ?? "",
   );
   return Number.isNaN(at) ? undefined : at;
 }
@@ -110,7 +88,7 @@ function textOf(entry) {
 
 /**
  * Shows one employee in full: what the office says about it, its last message whole and when the owner last typed there.
- * @param {{db: import("node:sqlite").DatabaseSync, home: string, leader: {company_folder: string}, now: number}} ctx - The list, the home folder and the leader.
+ * @param {{db: import("node:sqlite").DatabaseSync, home: string, leader: {company_folder: string}, page?: Record<string, object>, now: number}} ctx - The list, the home folder, the leader and how the page shows the employees.
  * @param {string[]} args - The words after `show`.
  * @returns {{code: number, text: string}} The reply.
  */
@@ -121,9 +99,12 @@ export function showEmployee(ctx, args) {
   if (!("row" in found)) return found;
   const { row } = found;
   const now = ctx.now ?? Date.now();
-  const entry = readOfficeStatus(ctx.home)?.sessions[row.session_id];
+  const entry = officeEntry(
+    readOfficeStatus(ctx.home)?.sessions[row.session_id],
+    ctx.page?.[row.session_id],
+  );
   const file = conversationFile(ctx.home, row.session_id);
-  const entries = file ? readTail(file) : [];
+  const entries = file ? readTail(file, TAIL_BYTES) : [];
   const lastTyped = entries.findLast(isTyped);
   // Everything it wrote since it was last told something: one turn can end in several messages.
   const received = entries.findLastIndex(isReceived);
@@ -137,10 +118,11 @@ export function showEmployee(ctx, args) {
   return {
     code: 0,
     text: [
-      `${row.shown} (${row.cwd || "an unknown folder"}), id ${row.session_id.slice(0, 8)}`,
+      `${nameLine(row)} (${row.cwd || "an unknown folder"}), id ${row.session_id.slice(0, 8)}`,
       entry
         ? `Office: ${roomName(entry.state)} since ${clock(entry.stateSince)} (${ago(entry.stateSince, now)} ago)`
         : "Office: the office does not know this session",
+      `Size of its conversation: ${sizeText(ctx.home, row.session_id)}`,
       Number.isNaN(typedAt)
         ? "The owner's last typing there: not in the part of the conversation that was read."
         : `The owner last typed there at ${new Date(typedAt).toLocaleString()} (${ago(typedAt, now)} ago).`,

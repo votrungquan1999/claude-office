@@ -31,6 +31,7 @@ import {
 import { startKanbanWatch } from "./kanban-watch";
 import { cleanLaunchFiles, KeptDesks } from "./kept";
 import { readLeaderFacts } from "./leader/facts";
+import { createPageActions } from "./leader/page-actions";
 import { OfficeStatusFile } from "./office-status";
 import { readProcessStart } from "./process-start";
 import {
@@ -385,7 +386,11 @@ export async function startAgent(options: AgentOptions): Promise<RunningAgent> {
   });
 
   const token = randomBytes(24).toString("hex");
-  const listener = await startListener(token, (body) => tracker.ingest(body));
+  const listener = await startListener(
+    token,
+    (body) => tracker.ingest(body),
+    createPageActions(db, machineId),
+  );
   writeAgentFile(home, {
     pid: process.pid,
     port: listener.port,

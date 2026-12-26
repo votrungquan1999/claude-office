@@ -1,0 +1,304 @@
+import { randomUUID } from "node:crypto";
+import { readFileSync, realpathSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { getDb } from "@/db/mongo";
+import type { CommandDocument } from "@/shared/commands";
+import { sortByListOrder } from "@/shared/list-order";
+import { listFolder, openList } from "../../leader-cli/db.mjs";
+import { startLeader } from "../leader/start";
+import { postDismiss, postHire, postStartLeader, postWake } from "./hire-order";
+import { useLiveProcesses } from "./live-process";
+import { useMacHarness } from "./mac-harness";
+import { runHook } from "./run-hook";
+import { runLead } from "./run-leader";
+
+const MACHINE_ID = "machine-air";
+
+/** Opens the list a test's leader keeps, which must exist by then. */
+function readList(home: string) {
+  const db = openList(listFolder(home));
+  if (!db) throw new Error("the list does not exist");
+  return db;
+}
+
+describe("a leader on the office page", () => {
+  const mac = useMacHarness();
+  const processes = useLiveProcesses();
+
+  /** A Mac set up for leaders, with one company folder the office knows. */
+  async function macWithCompany() {
+    let claudePid = 0;
+    const claude = await processes.live();
+    claudePid = claude.pid;
+    const setUp = await mac.setUpMac(MACHINE_ID, "Air", {
+      beforeStart: (fake) => fake.linkOffice(),
+      windowRecordMs: 1000,
+    });
+    const company = realpathSync(setUp.fake.makeFolder("acme"));
+    setUp.fake.trust(company, true);
+    await (await getDb()).collection("folders").insertOne({
+      machineId: MACHINE_ID,
+      path: company,
+      companyMode: true,
+      firstSeenAt: new Date(),
+    });
+    /** Plays Claude Code in the window opened last: its process, then its registry entry. */
+    const comeUp = async (sessionId: string, name: string, cwd: string) => {
+      const process = claudePid === 0 ? await processes.live() : claude;
+      claudePid = 0;
+      setUp.terminal.attach([process.pid]);
+      setUp.terminal.startSession(sessionId, {
+        name,
+        cwd,
+        pid: process.pid,
+        procStart: process.procStart,
+      });
+      setUp.fake.addTranscript(sessionId, [
+        { type: "user", message: { content: "hello" }, sessionId },
+      ]);
+      // The first message the window was started with.
+      await runHook(setUp.fake.home, {
+        hook_event_name: "UserPromptSubmit",
+        session_id: sessionId,
+        cwd,
+        prompt: "hello",
+      });
+      await setUp.agent.flush();
+      await setUp.agent.reconcile();
+      await setUp.agent.flush();
+      return process;
+    };
+    /** One of the leader's commands, run as its chat runs it. */
+    const lead = (leader: { pid: number }, args: string[]) =>
+      runLead(setUp.fake.home, args, { CLAUDE_PID: String(leader.pid) });
+    return { ...setUp, company, comeUp, lead };
+  }
+
+  /** How the last order given ended. */
+  async function lastOrder() {
+    const [order] = await (await getDb())
+      .collection<CommandDocument>("commands")
+      .find({})
+      .sort({ createdAt: -1 })
+      .limit(1)
+      .toArray();
+    return order;
+  }
+
+  /** The row the page gets for a session. */
+  const row = async (sessionId: string) =>
+    (await mac.officeSessions(new Date(0))).find(
+      (session) => session.sessionId === sessionId,
+    );
+
+  /** Starts the company's leader from the page and lets its window come up. */
+  async function withLeader(world: Awaited<ReturnType<typeof macWithCompany>>) {
+    const { body } = await postStartLeader(MACHINE_ID, world.company);
+    await world.agent.pollCommands();
+    const sessionId = body?.sessionId ?? "";
+    const process = await world.comeUp(
+      sessionId,
+      "acme leader",
+      join(world.company, "leader"),
+    );
+    return { sessionId, ...process };
+  }
+
+  it("is started by an order, dismissed with its window, and woken as a leader, not as an ordinary session", async () => {
+    // Given a company without a leader
+    const world = await macWithCompany();
+
+    // When the owner starts one from the page
+    const leader = await withLeader(world);
+
+    // Then the desk is there as the leader, under its name, and can be dismissed
+    expect(await lastOrder()).toMatchObject({ status: "done" });
+    expect(await row(leader.sessionId)).toMatchObject({
+      leaderRole: "leader",
+      deskName: "acme leader",
+      kept: "hired",
+    });
+
+    // And a second start is refused in the start command's own words
+    await postStartLeader(MACHINE_ID, world.company);
+    await world.agent.pollCommands();
+    expect(await lastOrder()).toMatchObject({
+      status: "failed",
+      note: expect.stringContaining("acme leader of"),
+    });
+    expect((await lastOrder()).note).toContain("is running");
+
+    // When the owner dismisses it
+    await postDismiss(MACHINE_ID, leader.sessionId);
+    await world.agent.pollCommands();
+    await world.agent.flush();
+
+    // Then its window is closed and its desk went home
+    expect(world.terminal.closes).toHaveLength(1);
+    expect((await row(leader.sessionId))?.state).toBe("wentHome");
+
+    // When the owner wakes it
+    await postWake(MACHINE_ID, leader.sessionId);
+    await world.agent.pollCommands();
+
+    // Then its window resumes the conversation under its name, in auto mode, and tells it that it is still the leader
+    const script = world.terminal.opened.at(-1) ?? "";
+    expect(readFileSync(script, "utf8")).toContain(
+      `--resume ${leader.sessionId} --remote-control --name 'acme leader' --permission-mode auto`,
+    );
+    expect(
+      readFileSync(script.replace(/\.command$/, ".msg"), "utf8"),
+    ).toContain("You were woken");
+  });
+
+  it("can be dismissed when it was started in a terminal", async () => {
+    // Given a leader started with the start command, not from the page
+    const world = await macWithCompany();
+    await startLeader({
+      home: world.fake.home,
+      folder: world.company,
+      claudePath: process.execPath,
+      open: world.terminal.open,
+      waitMs: 0,
+    });
+    const db = readList(world.fake.home);
+    const { session_id: sessionId } = db
+      .prepare("SELECT session_id FROM leaders")
+      .get() as { session_id: string };
+    db.close();
+    await world.comeUp(sessionId, "acme leader", join(world.company, "leader"));
+    expect(await row(sessionId)).toMatchObject({
+      leaderRole: "leader",
+      kept: "hired",
+    });
+
+    // When the owner dismisses it
+    await postDismiss(MACHINE_ID, sessionId);
+    await world.agent.pollCommands();
+    await world.agent.flush();
+
+    // Then its window is closed and its desk went home
+    expect(world.terminal.closes).toHaveLength(1);
+    expect((await row(sessionId))?.state).toBe("wentHome");
+  });
+
+  it("gets a new hire of its company by itself, whose mark follows what the list says", async () => {
+    // Given a company with a running leader
+    const world = await macWithCompany();
+    const leader = await withLeader(world);
+
+    // When the owner hires there from the page
+    const { body } = await postHire(MACHINE_ID, world.company, "Fix the bug");
+    await world.agent.pollCommands();
+    const hired = body?.sessionId ?? "";
+    await world.comeUp(hired, "Anna", world.company);
+
+    // Then the employee is handled by the leader, and the leader's commands know it
+    expect((await row(hired))?.leaderRole).toBe("handled");
+    const status = await world.lead(leader, ["status"]);
+    expect(status.stdout).toContain("Anna");
+    expect(status.stdout).not.toContain("not running now");
+
+    // When the leader has a question of it
+    const db = readList(world.fake.home);
+    db.prepare(
+      "INSERT INTO questions (id, seq, company_folder, employee_session_id, kind, created_at) VALUES ('q', 1, ?, ?, 'permission', 1)",
+    ).run(world.company, hired);
+    await world.agent.reconcile();
+    await world.agent.flush();
+
+    // Then the page may say that the leader is thinking, until the question is answered
+    expect((await row(hired))?.leaderThinking).toBe(true);
+    db.prepare("UPDATE questions SET state = 'answered'").run();
+    db.close();
+    await world.agent.reconcile();
+    await world.agent.flush();
+    expect((await row(hired))?.leaderThinking).toBeUndefined();
+
+    // And the mark goes away once the leader gives the employee back
+    await world.lead(leader, ["give-back", "Anna"]);
+    await world.agent.reconcile();
+    await world.agent.flush();
+    expect((await row(hired))?.leaderRole).toBeUndefined();
+  });
+
+  it("moves its employees between rooms and places and names them, as the owner does on the page", async () => {
+    // Given a leader with two employees, one of which finished with a result to look at
+    const world = await macWithCompany();
+    const leader = await withLeader(world);
+    const employees = [];
+    for (const name of ["Anna", "Ben"]) {
+      const sessionId = randomUUID();
+      const process = await processes.live();
+      world.terminal.startSession(sessionId, {
+        name,
+        cwd: world.company,
+        pid: process.pid,
+        procStart: process.procStart,
+      });
+      world.fake.addTranscript(sessionId, [
+        { type: "user", message: { content: "go" }, sessionId },
+      ]);
+      employees.push(sessionId);
+    }
+    const [anna, ben] = employees;
+    await world.lead(leader, ["take-over", "--all"]);
+    await (await getDb()).collection("sessions").insertMany(
+      employees.map((sessionId, at) => ({
+        machineId: MACHINE_ID,
+        machineName: "Air",
+        sessionId,
+        cwd: world.company,
+        startCwd: world.company,
+        state: at === 0 ? "review" : "needsPermission",
+        stateSince: new Date(1000),
+        startedAt: new Date(2000 + at),
+        changedAt: new Date(),
+        deskName: at === 0 ? "Anna" : "Ben",
+        hadPrompt: true,
+      })),
+    );
+    const order = async () =>
+      sortByListOrder(await mac.officeSessions()).map((s) => s.sessionId);
+
+    // When the leader moves Anna to Idle, then back to Review
+    const idle = await world.lead(leader, ["move", "Anna", "idle"]);
+    expect(idle).toMatchObject({ code: 0 });
+    expect((await row(anna))?.state).toBe("idle");
+    expect((await world.lead(leader, ["status"])).stdout).toContain(
+      "Office: Idle since",
+    );
+    await world.lead(leader, ["move", "Anna", "review"]);
+    expect((await row(anna))?.state).toBe("review");
+
+    // Then a move the page has no button for is told as a fact
+    const refused = await world.lead(leader, ["move", "Ben", "idle"]);
+    expect(refused.code).toBe(1);
+    expect(refused.stdout).toContain("Ben is in Needs permission");
+
+    // And places follow, always below the leader
+    expect(await order()).toEqual([leader.sessionId, ben, anna]);
+    await world.lead(leader, ["move", "Anna", "before", "Ben"]);
+    expect(await order()).toEqual([leader.sessionId, anna, ben]);
+    await world.lead(leader, ["move", "Anna", "bottom"]);
+    expect(await order()).toEqual([leader.sessionId, ben, anna]);
+
+    // And a name is shown, used by the next command, and taken away again
+    await world.lead(leader, ["rename", "Anna", "Parser work"]);
+    expect((await row(anna))?.ownerName).toBe("Parser work");
+    expect((await world.lead(leader, ["status"])).stdout).toContain(
+      "Parser work (its conversation is called Anna)",
+    );
+    await world.lead(leader, ["rename", "Parser work", ""]);
+    expect((await row(anna))?.ownerName).toBeUndefined();
+
+    // And without the office program the command says so
+    await world.agent.stop();
+    const alone = await world.lead(leader, ["move", "Anna", "idle"]);
+    expect(alone.code).toBe(1);
+    expect(alone.stdout).toContain(
+      "the office program does not run on this Mac",
+    );
+  });
+});

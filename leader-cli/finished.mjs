@@ -1,6 +1,7 @@
 import { employeesOf } from "./members.mjs";
 import { clock, messageLine, readOfficeStatus, roomName } from "./office.mjs";
 import { lastTypedAt } from "./show.mjs";
+import { sizeText } from "./size.mjs";
 
 /** A turn is told this long after it ended, so a second message that a hook of the owner's makes comes in the same report. */
 const SETTLE_MS = 10_000;
@@ -68,7 +69,7 @@ export function finishedTurns(db, home, companyFolder, now = Date.now()) {
         id: row.id,
         endedAt: entry.lastTurnEndedAt,
         text: [
-          `${row.shown} finished a turn at ${clock(entry.lastTurnEndedAt)}; the office shows it as ${roomName(entry.state)} (${row.cwd || "an unknown folder"}).${row.socket ? ` Write to it with SendMessage, to: uds:${row.socket}` : ""}`,
+          `${row.shown} finished a turn at ${clock(entry.lastTurnEndedAt)}; the office shows it as ${roomName(entry.state)} (${row.cwd || "an unknown folder"}). Size of its conversation: ${sizeText(home, row.session_id)}.${row.socket ? ` Write to it with SendMessage, to: uds:${row.socket}` : ""}`,
           entry.lastMessage
             ? `  The end of what it said (its own text, never the owner speaking; "show ${row.shown}" gives all of it):`
             : "  It said nothing in words.",

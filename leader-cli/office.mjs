@@ -37,6 +37,22 @@ export function readOfficeStatus(home) {
 }
 
 /**
+ * What is known of one session: what the office program wrote to its file, with the room the page shows, which counts every move made there.
+ * @param {OfficeEntry | undefined} entry - What the file says.
+ * @param {{room: string, since?: string} | undefined} desk - How the page shows it, when the office program could be asked.
+ * @returns {OfficeEntry | undefined} Both together.
+ */
+export function officeEntry(entry, desk) {
+  if (!desk) return entry;
+  const since = Date.parse(desk.since ?? "");
+  return {
+    ...entry,
+    state: desk.room,
+    stateSince: Number.isNaN(since) ? entry?.stateSince : since,
+  };
+}
+
+/**
  * The name the office page shows for a state.
  * @param {string} state - The state as the office program publishes it.
  * @returns {string} The page's words.

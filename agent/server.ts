@@ -8,19 +8,21 @@ export interface Listener {
 }
 
 /**
- * Listens on loopback only for events from the hook script.
- * @param token - The bearer token the hook must present.
- * @param onEvent - Called with each parsed JSON body.
+ * Listens on loopback only, for events from the hook script and actions from the leader's commands.
+ * @param token - The bearer token the caller must present.
+ * @param onEvent - Called with each event's parsed JSON body.
+ * @param onAction - Answers one leader action; undefined for one it does not know.
  * @returns The bound port and a way to close.
  */
 export function startListener(
   token: string,
   onEvent: (body: unknown) => void,
+  onAction: (body: unknown) => Promise<unknown> = async () => undefined,
 ): Promise<Listener> {
   const server = createServer((request, response) => {
     if (
       request.method !== "POST" ||
-      request.url !== "/events" ||
+      (request.url !== "/events" && request.url !== "/leader") ||
       request.headers.authorization !== `Bearer ${token}`
     ) {
       response.writeHead(404).end();
@@ -44,6 +46,19 @@ export function startListener(
         body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
       } catch {
         response.writeHead(400).end();
+        return;
+      }
+      if (request.url === "/leader") {
+        void onAction(body).then(
+          (answer) =>
+            answer === undefined
+              ? response.writeHead(400).end()
+              : response
+                  .writeHead(200, { "content-type": "application/json" })
+                  .end(JSON.stringify(answer)),
+          // Most likely the database: the caller says that the office could not do it.
+          () => response.writeHead(500).end(),
+        );
         return;
       }
       onEvent(body);

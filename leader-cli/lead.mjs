@@ -12,6 +12,7 @@ import {
   takeOverAll,
 } from "./members.mjs";
 import { takeQuietNews } from "./news.mjs";
+import { moveEmployee, readPage, renameEmployee } from "./page.mjs";
 import {
   answerQuestion,
   confirmHandedIn,
@@ -30,10 +31,13 @@ const COMMANDS = {
     "take-over <name | link | id> | take-over --all: make a running employee of this company yours",
   "give-back":
     "give-back <name | link | id>: give an employee back to the owner",
-  wait: "wait: print what is new (questions, plans, prompts at an employee's screen, finished turns) and end; run it in the background and run it again after every answer",
+  wait: "wait: print what is new (questions, plans, prompts at an employee's screen, finished turns, compactions) and end; run it in the background and run it again after every answer",
   status:
     "status: print your employees as the office shows them, what the owner lets you do, the open questions and the owner's rules; run it after a start, a wake or /clear, or when unsure",
-  show: "show <employee>: the employee's last message whole, what the office shows for it and when the owner last typed there",
+  show: "show <employee>: the employee's last message whole, what the office shows for it, how large its conversation is and when the owner last typed there",
+  move: "move <employee> idle | review: put it in that room of the owner's page; move <employee> top | bottom | before <other employee> | after <other employee>: give it that place in the owner's list",
+  rename:
+    'rename <employee> "<name>": the name the owner\'s page shows for it; "" gives its automatic name back',
   answer:
     'answer <number> yes | no "<text for the employee>" | choose "<pick>" ... [--why "<reason>" --level <not_severe|medium|severe> --sure <0-100> --owner "<the owner\'s words>" --where chat|employee --rule "<a line of rules.md>" --small]: answer a permission, a plan or a multiple-choice question; the options are notes for the record',
   leave:
@@ -42,6 +46,9 @@ const COMMANDS = {
   rights:
     "rights | rights <questions|permissions|plans|forms|next> <on|off> --owner \"<the owner's words>\": show the owner's five switches, or change one when the owner asks you to",
 };
+
+/** The commands that ask the office program how the page shows the employees. */
+const NEEDS_PAGE = ["status", "show", "move", "rename", "compact", "give-back"];
 
 /**
  * Takes the `--list <folder>` option out of the arguments; a trial names its own list folder this way, because a window does not inherit environment variables.
@@ -70,11 +77,16 @@ async function runCommand(ctx, command, argv, env) {
   if (command === "leave") return leaveQuestion(ctx, argv.slice(1));
   if (command === "answer")
     return await answerQuestion(ctx, argv.slice(1), env);
+  if (command === "move")
+    return await moveEmployee(ctx, argv.slice(1), COMMANDS.move);
+  if (command === "rename")
+    return await renameEmployee(ctx, argv.slice(1), COMMANDS.rename);
   if (command === "take-over" && argv[1] === "--all") return takeOverAll(ctx);
   // A name of several words may come without quotes; its first word alone could fit somebody else.
   const name = argv.slice(1).join(" ").trim();
   // An empty name is part of every name, so it would fit whoever is the only one.
-  if (!name) return { code: 1, text: COMMANDS[command] };
+  if (!name || command === "compact")
+    return { code: 1, text: COMMANDS[command] };
   return command === "give-back" ? giveBack(ctx, name) : takeOver(ctx, name);
 }
 
@@ -125,7 +137,11 @@ export async function run(allArgs, env) {
     }
     const ctx = { db, home: homedir(), leader, table, now: Date.now() };
     if (command === "wait") return await waitForQuestions(ctx, env);
-    const reply = await runCommand(ctx, command, argv, env);
+    // These name an employee, who may have another name on the page, or say how the page shows it.
+    const page = NEEDS_PAGE.includes(command)
+      ? await readPage(ctx.home)
+      : undefined;
+    const reply = await runCommand({ ...ctx, page }, command, argv, env);
     // The leader tells the owner something with nearly every reply, so it reads first which questions are over.
     const over = takeQuietNews(db, leader.company_folder);
     return { ...reply, text: [...over, reply.text].join("\n\n") };
