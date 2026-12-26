@@ -6,11 +6,13 @@ import { lookOf } from "@/office/sceneSync";
 import { employeeName } from "@/shared/employee-name";
 import type { EmployeeMatch } from "@/shared/employee-search";
 import {
-  canMoveWorkingToIdle,
+  canMoveToIdle,
+  isLeader,
   isSleeping,
   type SessionDto,
   sessionKey,
 } from "@/shared/session";
+import { LEADER_ROLE_TEXT, LeaderMark } from "../LeaderMark";
 import { QuickWakeButton } from "../QuickWake";
 import { type BandKey, bandOf, contextLineOf } from "../rowText";
 import { rowTimeOf } from "../rowTime";
@@ -76,6 +78,11 @@ const ROW_STYLES = {
   notRunning: { bar: "bg-pill-offline", text: "text-text-muted" },
   waitingAtMac: { bar: "bg-room-permission", text: "text-room-permission" },
   starting: { bar: "bg-room-idle", text: "text-room-idle" },
+  leaderThinking: {
+    bar: "bg-accent-bright",
+    text: "text-accent-bright",
+    badge: "…",
+  },
 } satisfies Record<BandKey, RowStyle>;
 
 /** Tag chips shown on a row before the rest fold into "+N". */
@@ -108,7 +115,8 @@ export function ListRow({
   const rowRef = useRef<HTMLLIElement>(null);
   const sortable = useSortable({
     id: sessionKey(session),
-    disabled: !draggable,
+    // The leader's place is fixed: it is not dragged, and nothing drops on it
+    disabled: !draggable || isLeader(session),
   });
   // Keeps the row in sight after a pick in the office; a pick in the list must not move it under the pointer.
   useEffect(() => {
@@ -128,6 +136,7 @@ export function ListRow({
   // The phone's square button has room only for the arrow.
   const labelled = approving && !phone;
   const tags = session.tags ?? [];
+  const leader = isLeader(session);
   const grip = touchGrip ? "Hold and drag to reorder" : "Drag to reorder";
   // With a mouse the buttons stay out of sight until the row is pointed at or holds keyboard focus; a finger cannot hover, so touch screens and the phone always show them
   const quiet = phone
@@ -142,10 +151,7 @@ export function ListRow({
     : selected
       ? "bg-btn-hover [--row-bg:var(--color-btn-hover)] shadow-[inset_4px_0_0_var(--color-accent-bright)]"
       : "";
-  // A sleeping desk waits to be woken or dismissed, not read
-  const idleButton = (session.state === "review" ||
-    (session.state === "waitingForYou" && !isSleeping(session)) ||
-    canMoveWorkingToIdle(session)) && (
+  const idleButton = canMoveToIdle(session) && (
     <button
       type="button"
       aria-label="Move to Idle"
@@ -202,7 +208,14 @@ export function ListRow({
       aria-current={selected ? "true" : undefined}
       className={`group flex items-stretch gap-8 border-b border-bg-thumb px-8 py-8 ${phone ? "min-h-56" : ""} ${offline ? "opacity-60" : ""} ${rowLook}`}
     >
-      {draggable && !why && (
+      {draggable && !why && leader && (
+        // Keeps the leader's picture in line with the rows that have a grip
+        <span
+          aria-hidden="true"
+          className={`shrink-0 ${touchGrip ? "w-30" : "w-18"}`}
+        />
+      )}
+      {draggable && !why && !leader && (
         <span
           ref={sortable.setActivatorNodeRef}
           {...(touchGrip ? sortable.listeners : {})}
@@ -234,18 +247,18 @@ export function ListRow({
         </span>
       )}
       <span aria-hidden="true" className={`w-4 shrink-0 ${style.bar}`} />
-      <span
-        aria-hidden="true"
-        className="relative flex shrink-0 items-center self-center"
-      >
-        <CharacterMugShot {...lookOf(key)} />
-        {style.badge && (
-          <span
-            className={`absolute -top-6 -right-6 flex size-16 items-center justify-center border border-bg-dark text-xs font-bold text-bg-dark ${style.bar}`}
-          >
-            {style.badge}
-          </span>
-        )}
+      <span className="relative flex shrink-0 items-center self-center">
+        <span aria-hidden="true" className="contents">
+          <CharacterMugShot {...lookOf(key)} />
+          {style.badge && (
+            <span
+              className={`absolute -top-6 -right-6 flex size-16 items-center justify-center border border-bg-dark text-xs font-bold text-bg-dark ${style.bar}`}
+            >
+              {style.badge}
+            </span>
+          )}
+        </span>
+        <LeaderMark role={session.leaderRole} />
       </span>
       <button
         type="button"
@@ -268,8 +281,16 @@ export function ListRow({
             {name}
           </span>
         </span>
-        {tags.length > 0 && (
+        {(leader || tags.length > 0) && (
           <span className="flex w-full min-w-0 gap-4 text-xs">
+            {leader && (
+              <span
+                data-testid="list-row-leader"
+                className="shrink-0 bg-bg-thumb px-4"
+              >
+                {LEADER_ROLE_TEXT.leader}
+              </span>
+            )}
             {tags.slice(0, SHOWN_TAGS).map((tag) => (
               <span
                 key={tag.key}

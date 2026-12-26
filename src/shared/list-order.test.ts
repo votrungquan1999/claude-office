@@ -232,6 +232,42 @@ describe("moving a row", () => {
   });
 });
 
+describe("a leader in the owner's list", () => {
+  it("stands on top whatever its place says, and a row moved to the top lands right below it", () => {
+    // Given a leader started first and given the last place, and two ranked employees
+    const t = "2026-11-01T00:00:00.000Z";
+    const rows = sortByListOrder([
+      row("anna", t, "f"),
+      row("ben", t, "m"),
+      { ...row("lead", t, "z"), leaderRole: "leader" as const },
+    ]);
+    const orderAfter = (places: RankAssignment[]) =>
+      sortByListOrder(
+        rows.map((r) => ({
+          ...r,
+          rank: places.find((p) => p.sessionId === r.sessionId)?.rank ?? r.rank,
+        })),
+      ).map((r) => r.sessionId);
+    expect(orderAfter([])).toEqual(["lead", "anna", "ben"]);
+
+    // When ben is moved to the very top, or to the place below the leader
+    // Then he is right below the leader both times
+    expect(orderAfter(moveTo(rows, "m/ben", 0))).toEqual([
+      "lead",
+      "ben",
+      "anna",
+    ]);
+    expect(orderAfter(moveTo(rows, "m/ben", 1))).toEqual([
+      "lead",
+      "ben",
+      "anna",
+    ]);
+
+    // And the leader itself cannot be moved
+    expect(moveTo(rows, "m/lead", 2)).toEqual([]);
+  });
+});
+
 describe("the place of a row", () => {
   it("is its position and the company's total, and none for a row that is not listed", () => {
     // Given three rows in the owner's order

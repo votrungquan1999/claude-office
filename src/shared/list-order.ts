@@ -1,15 +1,33 @@
-import { RANK_MAX_LENGTH, type SessionDto, sessionKey } from "./session";
+import {
+  isLeader,
+  RANK_MAX_LENGTH,
+  type SessionDto,
+  sessionKey,
+} from "./session";
 
 /** What the list order needs to know about one conversation. */
 export type ListOrderRow = Pick<
   SessionDto,
-  "machineId" | "sessionId" | "startedAt" | "rank"
+  "machineId" | "sessionId" | "startedAt" | "rank" | "leaderRole"
 >;
+
+/**
+ * Compares two rows by the one fixed place: a leader stands on top of every list.
+ * @param a - One row.
+ * @param b - Another row.
+ * @returns Below zero when only `a` is a leader, above when only `b` is, else zero.
+ */
+export function leaderFirst(
+  a: Pick<SessionDto, "leaderRole">,
+  b: Pick<SessionDto, "leaderRole">,
+): number {
+  return Number(isLeader(b)) - Number(isLeader(a));
+}
 
 /**
  * Puts conversations in the owner's order.
  * @param rows - The conversations to order.
- * @returns A new array: unranked rows on top, newest first, then ranked rows by rank.
+ * @returns A new array: the leader, then unranked rows, newest first, then ranked rows by rank.
  */
 export function sortByListOrder<T extends ListOrderRow>(rows: T[]): T[] {
   return [...rows].sort(compareRows);
@@ -22,6 +40,8 @@ export function sortByListOrder<T extends ListOrderRow>(rows: T[]): T[] {
  * @returns Below zero when `a` comes first.
  */
 function compareRows(a: ListOrderRow, b: ListOrderRow): number {
+  const leader = leaderFirst(a, b);
+  if (leader !== 0) return leader;
   if (a.rank === undefined && b.rank === undefined) {
     // ISO dates of one format sort as text
     return compareText(b.startedAt, a.startedAt) || compareKeys(a, b);
@@ -115,7 +135,17 @@ export function moveTo<T extends ListOrderRow>(
   isVisible: (row: T) => boolean = () => true,
 ): RankAssignment[] {
   const moved = ordered.find((row) => sessionKey(row) === key);
-  if (!moved) return [];
+  // The leader's place is fixed: it cannot be moved, and nothing is placed above it.
+  if (!moved || isLeader(moved)) return [];
+  const leaders = ordered.filter(isLeader);
+  if (leaders.length > 0) {
+    return moveTo(
+      ordered.filter((row) => !isLeader(row)),
+      key,
+      Math.max(0, targetIndex - leaders.filter(isVisible).length),
+      isVisible,
+    );
+  }
   const others = ordered.filter((row) => row !== moved);
   // The moved row goes right after its visible neighbour above, or to the very top.
   const visibleOthers = others.filter(isVisible);
@@ -201,6 +231,8 @@ export interface Place {
   /** Zero-based position. */
   index: number;
   total: number;
+  /** The highest position the owner can give the row, when a leader stands above it. */
+  top?: number;
 }
 
 /**
@@ -211,7 +243,9 @@ export interface Place {
  */
 export function placeOf(ordered: ListOrderRow[], key: string): Place | null {
   const index = ordered.findIndex((row) => sessionKey(row) === key);
-  return index < 0 ? null : { index, total: ordered.length };
+  if (index < 0) return null;
+  const top = ordered.filter(isLeader).length;
+  return { index, total: ordered.length, ...(top > 0 ? { top } : {}) };
 }
 
 /**

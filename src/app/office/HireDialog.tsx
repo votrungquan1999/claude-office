@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { MacBlock } from "@/office/offline";
 import { CommandFailReason } from "@/shared/commands";
+import { isWithin } from "@/shared/companies";
 import type { FolderDto } from "@/shared/folders";
 import { postHire } from "./hire";
 import { type OrderOutcomeWords, orderOutcomeText } from "./order-outcome";
@@ -22,6 +23,8 @@ export interface HireDialogProps {
   initialMachineId: string | null;
   /** The viewed company's folder, picked first when the Mac knows it. */
   initialFolder: string | null;
+  /** The company folders whose leader runs; a hire there gets that leader. */
+  leaders?: Array<{ machineId: string; folder: string }>;
   onClose: () => void;
 }
 
@@ -63,6 +66,7 @@ export function HireDialog({
   folders,
   initialMachineId,
   initialFolder,
+  leaders = [],
   onClose,
 }: HireDialogProps) {
   const pickable = macs.filter((mac) => !mac.block);
@@ -97,6 +101,10 @@ export function HireDialog({
       record.machineId === pickedMac &&
       record.path === folder &&
       record.cliTrusted === false,
+  );
+  const joinsLeader = leaders.some(
+    (leader) =>
+      leader.machineId === pickedMac && isWithin(leader.folder, folder),
   );
   const sending = posting || phase.phase === "pending";
   const takesBlank =
@@ -225,6 +233,12 @@ export function HireDialog({
           <p data-testid="hire-trust-warning" className="text-xs">
             Claude Code has not trusted this folder yet: the new employee will
             wait at the Mac for you to trust this folder.
+          </p>
+        )}
+        {joinsLeader && (
+          <p data-testid="hire-leader-note" className="text-xs">
+            The new employee belongs to this company's leader: the leader
+            answers its questions, and you still can too.
           </p>
         )}
         {outcome && (

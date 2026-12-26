@@ -1,6 +1,6 @@
 import type { SessionCompany } from "@/shared/companies";
 import { employeeName } from "@/shared/employee-name";
-import { type SessionDto, sessionKey } from "@/shared/session";
+import { isLeader, type SessionDto, sessionKey } from "@/shared/session";
 import { lookOf } from "./sceneSync";
 
 /**
@@ -115,7 +115,8 @@ export function wentHomeRowsOf(
       where: [
         session.machineName,
         placed &&
-          `${placed.companyName}${placed.project ? `/${placed.project}` : ""}`,
+          // The leader's folder says no more than its own name does.
+          `${placed.companyName}${placed.project && !isLeader(session) ? `/${placed.project}` : ""}`,
       ]
         .filter(Boolean)
         .join(" / "),

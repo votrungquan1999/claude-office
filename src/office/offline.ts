@@ -21,6 +21,9 @@ export const BLANK_HIRE_MIN_AGENT_VERSION = "0.5.0";
 /** The first agent version that restarts itself when the owner asks from Settings. */
 export const RESTART_MIN_AGENT_VERSION = "0.5.0";
 
+/** The first agent version that starts a company's leader; an older one never picks such an order up. */
+export const LEADER_MIN_AGENT_VERSION = "0.6.0";
+
 /** Why the owner cannot restart a Mac's agent from the page. */
 export enum AgentRestartBlock {
   Offline = "offline",
@@ -107,6 +110,15 @@ export function dismissClosesWindow(agentVersion: string | undefined): boolean {
  */
 export function takesBlankHire(agentVersion: string | undefined): boolean {
   return !isOlderThan(agentVersion, BLANK_HIRE_MIN_AGENT_VERSION);
+}
+
+/**
+ * Whether a Mac's agent starts a leader from the page.
+ * @param agentVersion - The agent's reported version, if any.
+ * @returns True for an agent at or past the version that knows leaders.
+ */
+export function startsLeader(agentVersion: string | undefined): boolean {
+  return !isOlderThan(agentVersion, LEADER_MIN_AGENT_VERSION);
 }
 
 /**

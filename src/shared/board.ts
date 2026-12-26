@@ -1,3 +1,4 @@
+import { leaderFirst } from "./list-order";
 import {
   NEEDS_YOU_STATES,
   type NeedsYouGroup,
@@ -107,9 +108,10 @@ export function boardGroups(input: BoardInput): BoardGroups {
   return {
     needsYou: needs.own.filter((row) => needing.has(sessionKey(row))),
     others: needs.others,
-    // A desk with no recorded time sorts last; ties keep the owner's order
+    // The leader first; a desk with no recorded time sorts last; ties keep the owner's order
     working: working.sort(
       (a, b) =>
+        leaderFirst(a, b) ||
         newestFirst(a.activityAt, b.activityAt) ||
         (ownerIndex.get(sessionKey(a)) ?? 0) -
           (ownerIndex.get(sessionKey(b)) ?? 0) ||

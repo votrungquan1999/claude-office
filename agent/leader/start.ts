@@ -28,7 +28,7 @@ import {
   nestedRunningLeader,
 } from "../../leader-cli/members.mjs";
 import { readProcessTable } from "../../leader-cli/sessions.mjs";
-import { findClaude } from "../commands";
+import { findClaude } from "../find-claude";
 import { buildLeaderHookEntries } from "../setup/hook-entries";
 import { installLeaderHooks, leaderScriptPath } from "../setup/install-hooks";
 import {
@@ -64,6 +64,8 @@ export interface StartOptions {
   listDir?: string;
   /** A folder for a trial with real sessions: the list and the settings entries go there, and the Mac's own settings stay as they are. */
   trial?: string;
+  /** The id a new leader's conversation gets; a random one when absent. */
+  sessionId?: string;
   now?: () => number;
   /** How long to wait for the window to record claude's process, and how often to look. */
   waitMs?: number;
@@ -438,7 +440,7 @@ export async function startLeader(options: StartOptions): Promise<StartResult> {
       ).run(now(), active.id);
     }
     id = randomUUID();
-    sessionId = randomUUID();
+    sessionId = options.sessionId ?? randomUUID();
     // The unique index lets one of two starts at once in; the other one adds nothing.
     const added = db
       .prepare(

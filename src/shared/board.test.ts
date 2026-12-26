@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { boardGroups } from "./board";
+import { sortByListOrder } from "./list-order";
 import { type SessionDto, sessionKey } from "./session";
 
 function session(
@@ -69,6 +70,40 @@ describe("the status board's groups", () => {
 
     // Then equal times keep the owner's order and the desk without a time is last
     expect(ids(groupsOf(rows).working)).toEqual(["c", "b", "a", "none"]);
+  });
+
+  it("puts the leader first in every group, asleep or awake, however new its row is", () => {
+    // Given in each room an employee that the group's own order puts first, and a leader
+    const early = "2026-11-01T01:00:00.000Z";
+    const late = "2026-11-01T02:00:00.000Z";
+    const lead = { leaderRole: "leader" as const };
+    const both = (state: SessionDto["state"], extra: Partial<SessionDto>) =>
+      groupsOf(
+        sortByListOrder([
+          session("anna", state, {
+            stateSince: early,
+            activityAt: late,
+            rank: "b",
+            ...extra,
+          }),
+          session("lead", state, {
+            stateSince: late,
+            activityAt: early,
+            rank: "z",
+            ...extra,
+            ...lead,
+          }),
+        ]),
+      );
+
+    // Then the leader is first in each
+    const expected = ["lead", "anna"];
+    expect(ids(both("waitingForYou", {}).needsYou)).toEqual(expected);
+    expect(ids(both("working", {}).working)).toEqual(expected);
+    expect(ids(both("idle", {}).idle.online)).toEqual(expected);
+    expect(ids(both("waitingForYou", { notRunning: true }).asleep)).toEqual(
+      expected,
+    );
   });
 
   it("shows every desk in exactly one group", () => {

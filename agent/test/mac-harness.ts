@@ -179,6 +179,7 @@ export function useMacHarness(): MacHarness {
         reconcileMs: IDLE_MS,
         heartbeatMs: IDLE_MS,
         commandPollMs: IDLE_MS,
+        leaderPollMs: IDLE_MS,
         agentVersion: options?.agentVersion,
         terminalOpener: options?.terminalOpener ?? terminal.open,
         openerTimeoutMs: options?.openerTimeoutMs,
@@ -189,6 +190,7 @@ export function useMacHarness(): MacHarness {
         windowRecordMs: options?.windowRecordMs ?? 200,
         dismissWaits: {
           termGraceMs: 300,
+          leaderTermGraceMs: 300,
           childGraceMs: 300,
           busyLimitMs: 600,
           controlLimitMs: 200,

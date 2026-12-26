@@ -161,7 +161,9 @@ export function ToolOverlay({
         const isActive = ch.isActive;
 
         let dotColor: string | null = null;
-        if (hasPermission || hasWaiting) {
+        if (ch.bubbleType === "thinking") {
+          dotColor = "var(--color-accent-bright)";
+        } else if (hasPermission || hasWaiting) {
           dotColor = "var(--color-status-permission)";
         } else if (isActive) {
           dotColor = "var(--color-status-active)";

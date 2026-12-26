@@ -1059,8 +1059,11 @@ export class OfficeState {
     }
   }
 
-  /** Puts a bubble over the employee that stays until its state changes: "…" for Waiting for you, "Z" for a desk asleep there, a checkmark for Review. */
-  showStateBubble(id: number, type: "asks" | "asleep" | "review"): void {
+  /** Puts a bubble over the employee that stays until its state changes: "…" for Waiting for you, "Z" for a desk asleep there, a checkmark for Review, "…" in the leader's colour while the leader thinks about its prompt. */
+  showStateBubble(
+    id: number,
+    type: "asks" | "asleep" | "review" | "thinking",
+  ): void {
     const ch = this.characters.get(id);
     if (ch) {
       ch.bubbleType = type;
@@ -1068,7 +1071,10 @@ export class OfficeState {
     }
   }
 
-  clearStateBubble(id: number, type: "asks" | "asleep" | "review"): void {
+  clearStateBubble(
+    id: number,
+    type: "asks" | "asleep" | "review" | "thinking",
+  ): void {
     const ch = this.characters.get(id);
     if (ch && ch.bubbleType === type) {
       ch.bubbleType = null;

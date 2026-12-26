@@ -13,6 +13,7 @@ import {
   dismissClosesWindow,
   macBlock,
   offlineMachineIds,
+  startsLeader,
   takesBlankHire,
 } from "@/office/offline";
 import { createSceneSync } from "@/office/sceneSync";
@@ -28,6 +29,8 @@ import type { FolderDto } from "@/shared/folders";
 import { resolveSelection } from "@/shared/overview";
 import {
   type ChangesResponse,
+  isLeader,
+  leaderIsThinking,
   type MachineDto,
   type SessionDto,
   sessionKey,
@@ -78,6 +81,11 @@ import { PhoneOffice } from "./PhoneOffice";
 import { QuickWakeProvider } from "./QuickWake";
 import { RoomSigns } from "./RoomSigns";
 import { settleReviewMoves } from "./reviewSeen";
+import { StartLeaderButton } from "./StartLeaderButton";
+import {
+  type StartLeaderCompany,
+  StartLeaderDialog,
+} from "./StartLeaderDialog";
 import {
   storeDeviceSettings,
   useDeviceSettings,
@@ -138,6 +146,7 @@ const STATUS_LINES = {
  * @returns Its office state in plain words; a working session adds the step it is on.
  */
 function statusLine(session: SessionDto): string {
+  if (leaderIsThinking(session)) return "Leader is thinking";
   const line = STATUS_LINES[session.state];
   const step = session.runningSteps?.at(-1)?.text;
   return session.state === "working" && step ? `${line}: ${step}` : line;
@@ -179,6 +188,10 @@ export function OfficeView() {
   const [openStrip, setOpenStrip] = useState<StripId | null>(null);
   const drawerOpen = rightPanel === "companies";
   const [hireOpen, setHireOpen] = useState(false);
+  // The company the Start leader box is open for; held apart from the view, so the box follows its order to the end
+  const [leaderStart, setLeaderStart] = useState<StartLeaderCompany | null>(
+    null,
+  );
   // Wake orders by session, so selecting another employee and back shows the same pending order and outcome.
   const [wakes, setWakes] = useState<Map<string, OrderClickState>>(new Map());
   // One poll per wake order for every row, tile and Wake all, instead of one per button
@@ -685,16 +698,34 @@ export function OfficeView() {
     block: macBlock(machine, serverNowIso),
     takesBlank: takesBlankHire(machine.agentVersion),
   }));
-  const hireButton = (inBoardRow: boolean) => (
-    <button
-      type="button"
-      data-testid="hire-button"
-      onClick={() => setHireOpen(true)}
-      className={`flex min-h-[44px] min-w-[44px] shrink-0 items-center gap-6 border-2 border-border bg-btn-bg px-12 text-sm font-bold whitespace-nowrap hover:bg-btn-hover ${inBoardRow ? "" : "absolute right-2 bottom-2 z-30"}`}
-    >
-      <span aria-hidden="true">+</span>
-      Hire
-    </button>
+  // A company whose leader has a desk, asleep or not, offers its Wake instead of a new one.
+  const leaders = [...sessions.values()].filter(
+    (session) => isLeader(session) && session.state !== "wentHome",
+  );
+  const hasLeader = leaders.some(
+    (leader) => overview.tree.companyOf(leader)?.companyKey === companyKey,
+  );
+  const leaderPath = hasLeader ? null : viewedCompany?.path;
+  const onStartLeader =
+    viewedCompany && leaderPath
+      ? () => setLeaderStart({ ...viewedCompany, path: leaderPath })
+      : undefined;
+  const leaderMachine = machines.find(
+    (machine) => machine.machineId === leaderStart?.machineId,
+  );
+  const hireButtons = (
+    <>
+      {onStartLeader && <StartLeaderButton onClick={onStartLeader} />}
+      <button
+        type="button"
+        data-testid="hire-button"
+        onClick={() => setHireOpen(true)}
+        className="flex min-h-[44px] min-w-[44px] shrink-0 items-center gap-6 border-2 border-border bg-btn-bg px-12 text-sm font-bold whitespace-nowrap hover:bg-btn-hover"
+      >
+        <span aria-hidden="true">+</span>
+        Hire
+      </button>
+    </>
   );
   // An earlier departure the palette found is not in the poll's sessions, so its card reads the palette's copy
   const selectedSession = selectedKey
@@ -1001,6 +1032,7 @@ export function OfficeView() {
                 bar={{
                   shown: !drawerOpen && !settings.open && !selectedSession,
                   onHire: () => setHireOpen(true),
+                  onStartLeader,
                 }}
               />
             ) : boardMode ? (
@@ -1052,7 +1084,7 @@ export function OfficeView() {
                         now={now.getTime()}
                         inFlow
                       />
-                      {hireButton(true)}
+                      {hireButtons}
                     </div>
                   </div>
                 }
@@ -1157,15 +1189,38 @@ export function OfficeView() {
             {!isPhone &&
               !boardMode &&
               !drawerOpen &&
-              !(isMobile && selectedSession) &&
-              hireButton(false)}
+              !(isMobile && selectedSession) && (
+                <div className="absolute right-2 bottom-2 z-30 flex gap-8">
+                  {hireButtons}
+                </div>
+              )}
             {hireOpen && (
               <HireDialog
                 macs={hireMacs}
                 folders={folders}
                 initialMachineId={viewedCompany?.machineId ?? null}
                 initialFolder={viewedCompany?.path ?? null}
+                leaders={leaders
+                  .filter((leader) => !leader.notRunning)
+                  .map(({ machineId, startCwd, cwd }) => ({
+                    machineId,
+                    // The leader works in its own folder inside the company's
+                    folder: (startCwd ?? cwd).replace(/\/[^/]+$/, ""),
+                  }))}
                 onClose={() => setHireOpen(false)}
+              />
+            )}
+            {leaderStart && (
+              <StartLeaderDialog
+                company={leaderStart}
+                machineName={
+                  overview.macs.find(
+                    (mac) => mac.machineId === leaderStart.machineId,
+                  )?.machineName ?? ""
+                }
+                block={macBlock(leaderMachine, serverNowIso)}
+                knowsLeaders={startsLeader(leaderMachine?.agentVersion)}
+                onClose={() => setLeaderStart(null)}
               />
             )}
             <DetailsPanel

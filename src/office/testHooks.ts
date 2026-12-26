@@ -1,7 +1,7 @@
 import { OFFICE_CANVAS_TEST_ID } from "./constants";
 import type { OfficeState } from "./engine/officeState";
 import { overlayProjection } from "./projection";
-import { TILE_SIZE } from "./types";
+import { type Character, TILE_SIZE } from "./types";
 
 interface OfficeTestHooks {
   getAreas: () => Array<{ label: string; color: string }>;
@@ -31,7 +31,7 @@ interface OfficeTestHooks {
     /** The spawn or despawn effect playing on the character, or null once it is gone. */
     matrixEffect: "spawn" | "despawn" | null;
     macOffline: boolean;
-    bubbleType: "permission" | "waiting" | "asks" | "asleep" | "review" | null;
+    bubbleType: Character["bubbleType"];
     pose: string;
     standing: boolean;
     /** 0 down, 1 left, 2 right, 3 up */

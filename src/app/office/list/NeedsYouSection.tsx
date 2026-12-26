@@ -4,8 +4,15 @@ import { remoteControlOf } from "@/office/remoteControl";
 import { lookOf } from "@/office/sceneSync";
 import { employeeName } from "@/shared/employee-name";
 import type { NeedsYou } from "@/shared/needs-you";
-import { isSleeping, type SessionDto, sessionKey } from "@/shared/session";
+import {
+  isLeader,
+  isSleeping,
+  leaderIsThinking,
+  type SessionDto,
+  sessionKey,
+} from "@/shared/session";
 import { formatElapsed } from "../elapsed";
+import { LEADER_ROLE_TEXT, LeaderMark } from "../LeaderMark";
 import { QuickWakeButton, WakeAllButton } from "../QuickWake";
 import { useNow } from "../useNow";
 
@@ -37,6 +44,9 @@ const BADGES = {
   waitingForYou: { bar: "bg-room-waiting-for-you", badge: "…" },
   review: { bar: "bg-room-review", badge: "✓" },
 } as const;
+
+/** The badge of a copy whose prompt the leader still thinks about. */
+const THINKING_BADGE = { bar: "bg-accent-bright", badge: "…" } as const;
 
 /**
  * Copies of every employee that needs the owner, above Everyone.
@@ -189,8 +199,10 @@ function NeedsYouRow({
 }: NeedsYouRowProps) {
   const nowMs = useNow() + serverOffsetMs;
   const key = sessionKey(session);
-  const look =
-    BADGES[session.state as keyof typeof BADGES] ?? BADGES.waitingForYou;
+  const thinking = leaderIsThinking(session);
+  const look = thinking
+    ? THINKING_BADGE
+    : (BADGES[session.state as keyof typeof BADGES] ?? BADGES.waitingForYou);
   const link = remoteControlOf(session);
   const approving = session.state === "needsPermission";
   return (
@@ -204,14 +216,17 @@ function NeedsYouRow({
           : ""
       }`}
     >
-      <span aria-hidden="true" className="relative flex shrink-0">
-        <CharacterMugShot {...lookOf(key)} />
-        <span
-          data-testid="needs-row-badge"
-          className={`absolute -top-6 -right-6 flex size-16 items-center justify-center border border-bg-dark text-xs font-bold text-bg-dark ${look.bar}`}
-        >
-          {isSleeping(session) ? "Z" : look.badge}
+      <span className="relative flex shrink-0">
+        <span aria-hidden="true" className="contents">
+          <CharacterMugShot {...lookOf(key)} />
+          <span
+            data-testid="needs-row-badge"
+            className={`absolute -top-6 -right-6 flex size-16 items-center justify-center border border-bg-dark text-xs font-bold text-bg-dark ${look.bar}`}
+          >
+            {isSleeping(session) ? "Z" : look.badge}
+          </span>
         </span>
+        <LeaderMark role={session.leaderRole} />
       </span>
       <button
         type="button"
@@ -224,9 +239,21 @@ function NeedsYouRow({
         >
           {employeeName(session)}
         </span>
-        <span className="flex gap-6 text-xs text-text-muted">
+        <span className="flex w-full gap-6 text-xs text-text-muted">
           {session.stateSince && (
-            <span>{formatElapsed(nowMs - Date.parse(session.stateSince))}</span>
+            <span className="shrink-0">
+              {formatElapsed(nowMs - Date.parse(session.stateSince))}
+            </span>
+          )}
+          {thinking && (
+            <span className="truncate text-accent-bright">
+              Leader is thinking
+            </span>
+          )}
+          {isLeader(session) && (
+            <span className="shrink-0 bg-bg-thumb px-4">
+              {LEADER_ROLE_TEXT.leader}
+            </span>
           )}
           {companyName && (
             <span data-testid="needs-row-company" className="truncate">

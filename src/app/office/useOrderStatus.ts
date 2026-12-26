@@ -11,7 +11,7 @@ export type OrderPhase =
   | { phase: "none" }
   | { phase: "pending" }
   | { phase: "done"; note?: string }
-  | { phase: "failed"; reason: CommandFailReason }
+  | { phase: "failed"; reason: CommandFailReason; note?: string }
   | { phase: "notSent" }
   | { phase: "lostContact" }
   | { phase: "checkMac" };
@@ -53,6 +53,7 @@ async function checkOrder(orderId: string): Promise<OrderCheck> {
         next: {
           phase: "failed",
           reason: order.reason ?? CommandFailReason.LaunchFailed,
+          ...(order.note ? { note: order.note } : {}),
         },
         answered: true,
       };

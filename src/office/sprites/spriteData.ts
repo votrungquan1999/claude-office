@@ -7,6 +7,7 @@ import bubbleDotsData from "./bubble-dots.json";
 import bubblePermissionData from "./bubble-permission.json";
 import bubblePetData from "./bubble-pet.json";
 import bubbleSleepData from "./bubble-sleep.json";
+import bubbleThinkingData from "./bubble-thinking.json";
 import bubbleWaitingData from "./bubble-waiting.json";
 
 // ── Speech Bubble Sprites ───────────────────────────────────────
@@ -32,16 +33,21 @@ export const BUBBLE_PERMISSION_SPRITE: SpriteData =
 export const BUBBLE_SLEEP_SPRITE: SpriteData =
   resolveBubbleSprite(bubbleSleepData);
 
+/** Thinking bubble: a square in the leader's colour with "..." in white, and a tail pointer (11x13) */
+export const BUBBLE_THINKING_SPRITE: SpriteData =
+  resolveBubbleSprite(bubbleThinkingData);
+
 /** Waiting bubble: white square with green checkmark, and a tail pointer (11x13) */
 export const BUBBLE_WAITING_SPRITE: SpriteData =
   resolveBubbleSprite(bubbleWaitingData);
 
 /** The picture shown over an employee's head for each bubble kind. */
 export function bubbleSpriteFor(
-  type: "permission" | "waiting" | "asks" | "asleep" | "review",
+  type: "permission" | "waiting" | "asks" | "asleep" | "review" | "thinking",
 ): SpriteData {
   if (type === "permission") return BUBBLE_PERMISSION_SPRITE;
   if (type === "asleep") return BUBBLE_SLEEP_SPRITE;
+  if (type === "thinking") return BUBBLE_THINKING_SPRITE;
   return type === "asks" ? BUBBLE_DOTS_SPRITE : BUBBLE_WAITING_SPRITE;
 }
 

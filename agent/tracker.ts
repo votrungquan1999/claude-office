@@ -13,6 +13,7 @@ import type { FolderRecorder } from "./folders";
 import type { KanbanCards } from "./kanban-cards";
 import type { KanbanCard } from "./kanban-watch";
 import type { RestRoom, StoredKept, StoredSession } from "./kept";
+import type { LeaderFact } from "./leader/facts";
 import type { OfficeStatusFile } from "./office-status";
 import {
   findRegistryEntry,
@@ -313,6 +314,8 @@ export class SessionTracker {
   private stopped = false;
   /** The liveness check of the latest reconcile pass, so lookups outside it also prefer a live entry. */
   private isRunning?: IsRunning;
+  /** What this Mac's leader list says of each conversation in it. */
+  private leaderFacts: ReadonlyMap<string, LeaderFact> = new Map();
 
   constructor(private readonly options: TrackerOptions) {}
 
@@ -345,6 +348,21 @@ export class SessionTracker {
     else this.cards.delete(sessionId);
     const tracked = this.sessions.get(sessionId);
     if (tracked) this.publish(sessionId, tracked);
+  }
+
+  /**
+   * Takes over what the leader list says now and republishes the sessions it says something else about.
+   * @param facts - What each conversation in the list is to its company's leader.
+   */
+  setLeaderFacts(facts: ReadonlyMap<string, LeaderFact>): void {
+    const before = this.leaderFacts;
+    this.leaderFacts = facts;
+    for (const [sessionId, tracked] of this.sessions) {
+      const was = before.get(sessionId);
+      const is = facts.get(sessionId);
+      if (was?.role !== is?.role || was?.thinking !== is?.thinking)
+        this.publish(sessionId, tracked);
+    }
   }
 
   /**
@@ -493,7 +511,7 @@ export class SessionTracker {
 
   /**
    * Tracks a session the office just opened in a Terminal window and publishes its desk as waiting at the Mac or starting.
-   * @param hire - The session, its start folder, when its window opened, its first message and whether the folder is trusted.
+   * @param hire - The session, its start folder, when its window opened, its first message, its name and whether the folder is trusted.
    */
   trackHired(hire: {
     sessionId: string;
@@ -501,10 +519,13 @@ export class SessionTracker {
     launchedAt: number;
     /** The first message, used only to name the desk; absent for a blank hire. */
     message?: string;
+    /** The name the window was started with; absent for a hire, which Claude Code names. */
+    name?: string;
     /** Whether Claude Code trusts the folder; undefined when the Mac cannot tell. */
     trusted: boolean | undefined;
   }): void {
     const tracked = this.track(hire.sessionId);
+    tracked.storedDeskName = hire.name;
     tracked.cwd = hire.folder;
     tracked.startCwd = hire.folder;
     tracked.startedAt = hire.launchedAt;
@@ -1356,6 +1377,16 @@ export class SessionTracker {
     }
     if (!tracked.cwd || tracked.startedAt === undefined) return;
     const { machineId, machineName, writer } = this.options;
+    const leaderFact = this.leaderFacts.get(sessionId);
+    // The start command opened the leader's window in the office's name, so its desk is kept like a hire's and can be dismissed.
+    if (
+      leaderFact?.role === "leader" &&
+      !tracked.kept &&
+      !tracked.dismissed &&
+      tracked.endedAt === undefined
+    ) {
+      tracked.kept = "hired";
+    }
     const card = this.cards.get(sessionId);
     this.refreshCardText(sessionId, tracked, card);
     const deskName = resolveDeskName({
@@ -1431,6 +1462,8 @@ export class SessionTracker {
         ...(notRunning ? { notRunning: true as const } : {}),
         ...(launching === "waiting" ? { waitingAtMac: true as const } : {}),
         ...(launching === "starting" ? { starting: true as const } : {}),
+        ...(leaderFact ? { leaderRole: leaderFact.role } : {}),
+        ...(leaderFact?.thinking ? { leaderThinking: true as const } : {}),
       },
       steps,
     );

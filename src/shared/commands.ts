@@ -5,6 +5,7 @@ export enum CommandKind {
   Hire = "hire",
   Wake = "wake",
   Dismiss = "dismiss",
+  StartLeader = "startLeader",
 }
 
 /** Where an order is in its life. */
@@ -34,7 +35,7 @@ export interface CommandDocument {
   kind: CommandKind;
   status: CommandStatus;
   reason?: CommandFailReason;
-  /** What the owner should know about an order that is done, such as a window left open; plain words. */
+  /** What the owner should know about an order: on a done one such as a window left open, on a failed one the Mac's own sentence; plain words. */
   note?: string;
   /** Session the order starts. */
   sessionId: string;
@@ -79,6 +80,15 @@ export const hireRequestSchema = z.union([
 
 export type HireRequest = z.infer<typeof hireRequestSchema>;
 
+/** The owner's request to start a company's leader. */
+export const startLeaderRequestSchema = z.object({
+  machineId: z.string().min(1),
+  /** The company folder. */
+  folder: z.string().min(1),
+});
+
+export type StartLeaderRequest = z.infer<typeof startLeaderRequestSchema>;
+
 /** The owner's request to wake a went-home or not-running employee. */
 export const wakeRequestSchema = z.object({
   machineId: z.string().min(1),
@@ -116,7 +126,7 @@ export const dismissRequestSchema = z.object({
 
 export type DismissRequest = z.infer<typeof dismissRequestSchema>;
 
-/** What the hire, wake and dismiss routes answer: the order to follow and the session it concerns. */
+/** What the hire, start leader, wake and dismiss routes answer: the order to follow and the session it concerns. */
 export const orderResponseSchema = z.object({
   orderId: z.string(),
   sessionId: z.string(),
@@ -142,7 +152,7 @@ export type WakeAllResponse = z.infer<typeof wakeAllResponseSchema>;
 export const orderStatusSchema = z.object({
   status: z.enum(CommandStatus),
   reason: z.enum(CommandFailReason).optional(),
-  /** A note on a done order. */
+  /** What the Mac says about a done or failed order. */
   note: z.string().optional(),
   /** Age by the database clock, so "not sent" never depends on the browser's. */
   ageMs: z.number(),

@@ -1,5 +1,5 @@
 import { ROOM_DISPLAY_NAMES, ROOM_OF_STATE } from "@/office/rooms";
-import type { SessionDto } from "@/shared/session";
+import { leaderIsThinking, type SessionDto } from "@/shared/session";
 
 /** The state keys an employee's band or row can take: the session states plus the overlays that outrank them. */
 export type BandKey =
@@ -7,7 +7,8 @@ export type BandKey =
   | "offline"
   | "notRunning"
   | "waitingAtMac"
-  | "starting";
+  | "starting"
+  | "leaderThinking";
 
 /** What a state word says and which colour key it takes. */
 export interface StateWord {
@@ -36,6 +37,8 @@ export function bandOf(
     return { text: "Waiting at the Mac", key: "waitingAtMac" };
   if (session.starting) return { text: "Starting", key: "starting" };
   if (offline) return { text: "Mac offline", key: "offline" };
+  if (leaderIsThinking(session))
+    return { text: "Leader is thinking", key: "leaderThinking" };
   if (session.state === "needsPermission" && short)
     return { text: "Needs you", key: "needsPermission" };
   if (session.state === "review") return { text: "Review", key: "review" };
@@ -78,7 +81,9 @@ export function contextLineOf(
         ? `wants to run: ${running[0].text}`
         : "wants to run";
     case "waitingForYou":
-      return "waiting for your reply";
+      return leaderIsThinking(session)
+        ? "you can still reply"
+        : "waiting for your reply";
     case "idle": {
       const last = lastStepOf(session)?.text;
       return last ? `last: ${last}` : null;

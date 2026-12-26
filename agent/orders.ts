@@ -36,11 +36,23 @@ export const dismissOrderSchema = z.object({
 
 export type DismissOrder = z.infer<typeof dismissOrderSchema>;
 
+/** What an order to start a company's leader must hold. */
+export const startLeaderOrderSchema = z.object({
+  kind: z.literal(CommandKind.StartLeader),
+  /** The id the leader's conversation gets. */
+  sessionId: sessionIdSchema,
+  /** The company folder. */
+  folder: folderSchema,
+});
+
+export type StartLeaderOrder = z.infer<typeof startLeaderOrderSchema>;
+
 /** Order kinds this agent knows; the claim never takes any other. */
 export const KNOWN_ORDER_KINDS: CommandKind[] = [
   CommandKind.Hire,
   CommandKind.Wake,
   CommandKind.Dismiss,
+  CommandKind.StartLeader,
 ];
 
 /** Any order the agent can run. */
@@ -48,6 +60,7 @@ export const orderSchema = z.discriminatedUnion("kind", [
   hireOrderSchema,
   wakeOrderSchema,
   dismissOrderSchema,
+  startLeaderOrderSchema,
 ]);
 
 export type Order = z.infer<typeof orderSchema>;

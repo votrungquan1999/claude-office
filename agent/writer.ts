@@ -6,7 +6,7 @@ import type {
   OneOrMore,
 } from "mongodb";
 import type { StepDto } from "../src/shared/session";
-import { sessionKey } from "../src/shared/session";
+import { type LeaderRole, sessionKey } from "../src/shared/session";
 import type { SessionState } from "../src/shared/session-state";
 import { errorText } from "./helpers";
 
@@ -57,6 +57,10 @@ export interface SessionDoc {
   waitingAtMac?: true;
   /** Set while the window opens in a trusted folder. */
   starting?: true;
+  /** What the conversation is to its company's leader. */
+  leaderRole?: LeaderRole;
+  /** Set while the leader holds a question of it that it has neither answered nor left. */
+  leaderThinking?: true;
 }
 
 export interface WriterOptions {
@@ -483,6 +487,8 @@ function toUpdate(doc: SessionDoc, steps: StepDoc[]): AnyBulkWriteOperation {
     ...(doc.notRunning ? [] : ["notRunning"]),
     ...(doc.waitingAtMac ? [] : ["waitingAtMac"]),
     ...(doc.starting ? [] : ["starting"]),
+    ...(doc.leaderRole ? [] : ["leaderRole"]),
+    ...(doc.leaderThinking ? [] : ["leaderThinking"]),
   ];
   // The room a closing conversation was shown in is read from the stored row, where the owner's moves live.
   const closing = doc.notRunning === true || doc.state === "wentHome";

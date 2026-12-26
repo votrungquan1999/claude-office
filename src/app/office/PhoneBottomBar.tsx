@@ -1,15 +1,23 @@
+import { StartLeaderButton } from "./StartLeaderButton";
+
 export interface PhoneBottomBarProps {
   /** Focuses the board's search field. */
   onSearch: () => void;
   onHire: () => void;
+  /** Asks to start the company's leader; absent where there is nothing to start. */
+  onStartLeader?: () => void;
 }
 
 /**
- * The phone's bottom bar: Search on the left, Hire on the right.
- * @param props - The Search and Hire handlers.
+ * The phone's bottom bar: Search on the left, Start leader where there is none and Hire on the right.
+ * @param props - The Search, Start leader and Hire handlers.
  * @returns A bar that takes its own row below the board.
  */
-export function PhoneBottomBar({ onSearch, onHire }: PhoneBottomBarProps) {
+export function PhoneBottomBar({
+  onSearch,
+  onHire,
+  onStartLeader,
+}: PhoneBottomBarProps) {
   return (
     <div
       data-testid="phone-bottom-bar"
@@ -24,14 +32,17 @@ export function PhoneBottomBar({ onSearch, onHire }: PhoneBottomBarProps) {
       >
         Search
       </button>
-      <button
-        type="button"
-        data-testid="hire-button"
-        onClick={onHire}
-        className="flex min-h-[44px] min-w-[44px] items-center gap-6 border-2 border-border bg-btn-bg px-12 text-sm font-bold hover:bg-btn-hover"
-      >
-        + Hire
-      </button>
+      <div className="flex gap-8">
+        {onStartLeader && <StartLeaderButton onClick={onStartLeader} />}
+        <button
+          type="button"
+          data-testid="hire-button"
+          onClick={onHire}
+          className="flex min-h-[44px] min-w-[44px] items-center gap-6 border-2 border-border bg-btn-bg px-12 text-sm font-bold hover:bg-btn-hover"
+        >
+          + Hire
+        </button>
+      </div>
     </div>
   );
 }

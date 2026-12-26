@@ -5,6 +5,11 @@ import { SESSION_STATES } from "./session-state";
 /** How a finished step ended. */
 export const STEP_STATUSES = ["ok", "failed", "denied", "stopped"] as const;
 
+/** What a session can be to its company's leader. */
+export const LEADER_ROLES = ["leader", "started", "handled"] as const;
+
+export type LeaderRole = (typeof LEADER_ROLES)[number];
+
 /** One finished step in plain words; dates are ISO strings. */
 export const stepDtoSchema = z.object({
   /** Shared by the session's recent list and the `steps` collection, so the two can be told apart. */
@@ -82,6 +87,10 @@ export const sessionDtoSchema = z.object({
   waitingAtMac: z.literal(true).optional(),
   /** A hired or woken employee whose window is opening in a trusted folder; Claude Code has not registered yet. */
   starting: z.literal(true).optional(),
+  /** What the session is to its company's leader: the leader itself, an employee the leader hired, or one it has taken over. Absent for everybody else. */
+  leaderRole: z.enum(LEADER_ROLES).optional(),
+  /** The leader has a question of this employee that it has neither answered nor left to the owner. */
+  leaderThinking: z.literal(true).optional(),
   changedAt: z.string(),
 });
 
@@ -107,6 +116,56 @@ export function canMoveWorkingToIdle(
   session: Pick<SessionDto, "state" | "activityAt">,
 ): boolean {
   return session.state === "working" && session.activityAt !== undefined;
+}
+
+/**
+ * Whether the owner can move an employee to Idle; a sleeping desk waits to be woken or dismissed, not read.
+ * @param session - The session as the office API sends it.
+ * @returns True for Review, a Waiting for you that is awake, and a Working named by its last step.
+ */
+export function canMoveToIdle(
+  session: Pick<SessionDto, "state" | "notRunning" | "activityAt">,
+): boolean {
+  return (
+    session.state === "review" ||
+    (session.state === "waitingForYou" && !isSleeping(session)) ||
+    canMoveWorkingToIdle(session)
+  );
+}
+
+/**
+ * Whether the owner can move an employee to Review; a Working moved to Idle still runs, so it has no result to review.
+ * @param session - The session as the office API sends it.
+ * @returns True for an Idle whose turn is over.
+ */
+export function canMoveToReview(
+  session: Pick<SessionDto, "state" | "stillRunning">,
+): boolean {
+  return session.state === "idle" && !session.stillRunning;
+}
+
+/**
+ * Whether a session is its company's leader.
+ * @param session - The session as the office API sends it.
+ * @returns True for the leader itself, not for its employees.
+ */
+export function isLeader(session: Pick<SessionDto, "leaderRole">): boolean {
+  return session.leaderRole === "leader";
+}
+
+/**
+ * Whether an employee's prompt is with the leader, which has neither answered it nor left it to the owner.
+ * @param session - The session as the office API sends it.
+ * @returns True while the employee stands at a prompt the leader still thinks about.
+ */
+export function leaderIsThinking(
+  session: Pick<SessionDto, "state" | "notRunning" | "leaderThinking">,
+): boolean {
+  return (
+    session.leaderThinking === true &&
+    (session.state === "needsPermission" ||
+      (session.state === "waitingForYou" && !isSleeping(session)))
+  );
 }
 
 /** A Mac's last sign of life, stamped by the database clock. */

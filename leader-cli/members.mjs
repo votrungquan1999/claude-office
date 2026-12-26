@@ -366,6 +366,51 @@ export function takeOverAll(ctx) {
 }
 
 /**
+ * Hands a session the office just hired to the leader of its company, when that leader runs or is starting.
+ * @param {{db: import("node:sqlite").DatabaseSync, home: string, table: Map<number, {started: string, args: string}>, now: number}} ctx - The list, the home folder, the process table and the time.
+ * @param {{sessionId: string, cwd: string}} hired - The session and the folder it starts in; its process follows once Claude Code registers it.
+ */
+export function joinLeader(ctx, hired) {
+  const { db, home, table, now } = ctx;
+  const leader = db
+    .prepare("SELECT * FROM leaders WHERE state = 'active'")
+    .all()
+    .find(
+      (row) =>
+        isInside(hired.cwd, row.company_folder) &&
+        leaderState(db, home, row, table, now) !== "gone",
+    );
+  if (leader) addEmployee({ ...ctx, leader }, hired);
+}
+
+/**
+ * What the list says each conversation is to its company's leader.
+ * @param {import("node:sqlite").DatabaseSync} db - The list.
+ * @returns {Map<string, {role: "leader" | "started" | "handled", thinking: boolean}>} By conversation; thinking while the leader holds a question of it that it has neither answered nor left.
+ */
+export function leaderFacts(db) {
+  const facts = new Map();
+  for (const row of db
+    .prepare(
+      `SELECT session_id, started_by_leader,
+         EXISTS (SELECT 1 FROM questions WHERE employee_session_id = employees.session_id AND questions.state = 'open') AS thinking
+       FROM employees WHERE state = 'member'`,
+    )
+    .all()) {
+    facts.set(row.session_id, {
+      role: row.started_by_leader === 1 ? "started" : "handled",
+      thinking: row.thinking === 1,
+    });
+  }
+  for (const row of db
+    .prepare("SELECT session_id FROM leaders WHERE state = 'active'")
+    .all()) {
+    facts.set(row.session_id, { role: "leader", thinking: false });
+  }
+  return facts;
+}
+
+/**
  * The conversations that led to this one through `/clear`, the latest first.
  * @param {string} home - The user's home folder.
  * @param {string} sessionId - The conversation.
@@ -412,9 +457,9 @@ export function followSessions(db, home, table) {
     for (const row of db
       .prepare(`SELECT * FROM ${name} WHERE ${where}`)
       .all()) {
-      if (row.pid === null) {
-        // A window that opened too late for the start command left the leader without a process, and no question reaches it like that.
-        if (name === "leaders") findLeaderProcess(db, home, row, table);
+      // A window that opened too late for the start command left the leader without a process, and no question reaches it like that.
+      if (row.pid === null && name === "leaders") {
+        findLeaderProcess(db, home, row, table);
         continue;
       }
       const mine = { pid: row.pid, procStart: row.proc_start };
@@ -483,9 +528,10 @@ export function mayLead(db, leader) {
  * @param {import("node:sqlite").DatabaseSync} db - The list.
  * @param {string} home - The user's home folder.
  * @param {string} companyFolder - The company folder.
- * @returns {Array<{id: number, session_id: string, cwd: string, shown: string, bridge: string | null | undefined}>} Their rows.
+ * @param {Record<string, {ownerName?: string}>} [page] - How the page shows them, when that was asked; a name given there comes first.
+ * @returns {Array<{id: number, session_id: string, cwd: string, shown: string, own: string, bridge: string | null | undefined}>} Their rows; `own` is the name of the conversation itself.
  */
-export function employeesOf(db, home, companyFolder) {
+export function employeesOf(db, home, companyFolder, page) {
   const registry = readRegistry(home);
   return db
     .prepare(
@@ -495,13 +541,26 @@ export function employeesOf(db, home, companyFolder) {
     .map((row) => {
       // A name given since the hand-over counts, so the one shown now is looked up first.
       const live = registry.find((entry) => entry.sessionId === row.session_id);
+      const own = live?.name || row.name || row.session_id;
       return {
         ...row,
-        shown: live?.name || row.name || row.session_id,
+        shown: page?.[row.session_id]?.ownerName ?? own,
+        own,
         bridge: live?.bridgeSessionId ?? row.bridge_session_id,
         socket: live?.messagingSocketPath,
       };
     });
+}
+
+/**
+ * An employee's name as the leader reads it, with the conversation's own name when the page shows another.
+ * @param {{shown: string, own: string}} row - The employee.
+ * @returns {string} The name or names.
+ */
+export function nameLine(row) {
+  return row.shown === row.own
+    ? row.shown
+    : `${row.shown} (its conversation is called ${row.own})`;
 }
 
 /**
@@ -517,23 +576,24 @@ function matchEmployees(rows, query) {
     (row) => row.session_id === query || row.bridge === wantedLink,
   );
   const byStart = rows.filter((row) => startsId(row.session_id, query));
-  const exact = rows.filter((row) => comparable(row.shown) === wanted);
+  const names = (row) => [comparable(row.shown), comparable(row.own)];
+  const exact = rows.filter((row) => names(row).includes(wanted));
   if (byId.length > 0) return byId;
   if (byStart.length > 0) return byStart;
   if (exact.length > 0) return exact;
-  return rows.filter((row) => comparable(row.shown).includes(wanted));
+  return rows.filter((row) => names(row).some((name) => name.includes(wanted)));
 }
 
 /**
  * The one employee of the leader's company that a query names, or the reply that says why there is none.
- * @param {{db: import("node:sqlite").DatabaseSync, home: string, leader: {company_folder: string}}} ctx - The list and the leader.
+ * @param {{db: import("node:sqlite").DatabaseSync, home: string, leader: {company_folder: string}, page?: Record<string, {ownerName?: string}>}} ctx - The list, the leader and, when it was asked, the page.
  * @param {string} query - The name the employee shows now, or its session id, the start of it or its link.
  * @param {string} verb - What would be done with it, for the reply about several matches.
  * @returns {{row: ReturnType<typeof employeesOf>[number]} | {code: number, text: string}} The employee, or the reply.
  */
 export function findOneEmployee(ctx, query, verb) {
   const { db, home, leader } = ctx;
-  const rows = employeesOf(db, home, leader.company_folder);
+  const rows = employeesOf(db, home, leader.company_folder, ctx.page);
   const matches = matchEmployees(rows, query);
   if (matches.length === 0) {
     return {

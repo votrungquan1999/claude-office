@@ -13,6 +13,7 @@ interface PhoneOfficeProps {
     /** False while a sheet or drawer is open over the bar. */
     shown: boolean;
     onHire: () => void;
+    onStartLeader?: () => void;
   };
 }
 
@@ -39,6 +40,7 @@ export function PhoneOffice({
         <PhoneBottomBar
           onSearch={() => searchRef.current?.focus()}
           onHire={bar.onHire}
+          onStartLeader={bar.onStartLeader}
         />
       )}
     </div>

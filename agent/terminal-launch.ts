@@ -325,6 +325,24 @@ export function isHireCommandOf(
 }
 
 /**
+ * Whether a command line is what the office's start or wake of a leader runs for one session, as `ps` prints it.
+ * @param args - The process's command line.
+ * @param sessionId - The leader's session.
+ * @returns True only for that very command, which always carries a name, auto mode and a first message.
+ */
+export function isLeaderCommandOf(args: string, sessionId: string): boolean {
+  const [options, message] = args.split(" -- ");
+  return (
+    message !== undefined &&
+    options.endsWith(" --permission-mode auto") &&
+    [
+      ` --remote-control --session-id ${sessionId} --name `,
+      ` --resume ${sessionId} --remote-control --name `,
+    ].some((start) => options.includes(start))
+  );
+}
+
+/**
  * Whether a command line is the claude binary started for one session by a hire (`--session-id`) or a wake (`--resume`).
  * Only the options before the first `--` count: the hire's first message follows it and can say anything.
  * @param args - The process's command line.

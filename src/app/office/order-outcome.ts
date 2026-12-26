@@ -14,7 +14,7 @@ export interface OrderOutcomeWords {
  * The line shown for an order's phase; "not sent" reads the same for every kind.
  * @param phase - Where the order is.
  * @param words - The order kind's own wording.
- * @returns The line; a done order's note when it has one, else null (also when no order was given).
+ * @returns The line; what the Mac itself said of a failed order when it said something; a done order's note when it has one, else null (also when no order was given).
  */
 export function orderOutcomeText(
   phase: OrderPhase,
@@ -30,7 +30,7 @@ export function orderOutcomeText(
     case "checkMac":
       return words.checkMac;
     case "failed":
-      return words.failed(phase.reason);
+      return phase.note ?? words.failed(phase.reason);
     case "done":
       return phase.note ?? null;
     default:

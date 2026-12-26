@@ -1,5 +1,5 @@
-import { accessSync, constants, existsSync } from "node:fs";
-import { delimiter, join } from "node:path";
+import { existsSync, realpathSync } from "node:fs";
+import { join } from "node:path";
 import type { Collection } from "mongodb";
 import {
   type CommandDocument,
@@ -8,6 +8,7 @@ import {
   CommandStatus,
   NOT_SENT_AFTER_MS,
 } from "../src/shared/commands";
+import { isWithin } from "../src/shared/companies";
 import {
   anythingOnTty,
   type DoomedProcess,
@@ -16,15 +17,20 @@ import {
   sameDevice,
   sweepTty,
 } from "./end-conversation";
+import { findClaude } from "./find-claude";
 import type { FolderDocument } from "./folders";
 import { errorText, sleep } from "./helpers";
 import { type KeptDesks, loadSession } from "./kept";
+import { companyLedBy, joinCompanyLeader } from "./leader/facts";
+import { leaderName } from "./leader/prepare";
+import { type StartOptions, startLeader } from "./leader/start";
 import {
   type DismissOrder,
   type HireOrder,
   KNOWN_ORDER_KINDS,
   type Order,
   orderSchema,
+  type StartLeaderOrder,
   type WakeOrder,
 } from "./orders";
 import {
@@ -48,6 +54,7 @@ import {
 import {
   isHireCommandOf,
   isLaunchOf,
+  isLeaderCommandOf,
   readWindowRecord,
   removeLaunchFiles,
   removeWindowRecord,
@@ -71,8 +78,6 @@ import {
 const OPENER_TIMEOUT_MS = 30_000;
 /** After the claim the order row stays this long so its outcome can still be read. */
 const CLAIMED_ORDER_TTL_MS = 86_400_000;
-/** Where `claude` usually lives when the agent's own PATH is short (a login job). */
-const FALLBACK_BIN_DIRS = ["/opt/homebrew/bin", "/usr/local/bin"];
 
 /** The process table could not be read in the middle of a dismiss. */
 class ProcessListError extends Error {
@@ -89,6 +94,8 @@ class ProcessListError extends Error {
 export interface DismissWaits {
   /** From SIGTERM to SIGKILL for the conversation; nothing waits after SIGKILL. */
   termGraceMs: number;
+  /** The same for a leader's conversation, which can take more than 10 s to end by itself. */
+  leaderTermGraceMs: number;
   /** The same for the leftover children, all together, and again for the processes the sweep ends together. */
   childGraceMs: number;
   /** Longest wait for the tab to stop being busy, once before the sweep and once after. */
@@ -124,6 +131,8 @@ export interface CommandPollerOptions {
   windowRecordMs?: number;
   /** Checks the tracked sessions against the registry and process table now. */
   reconcile?: () => Promise<void>;
+  /** Reads this Mac's leader list again, so a desk is shown at once with its place in it. */
+  refreshLeaders?: () => void;
   /** Whether the owner asked this agent to restart; read before every claim. */
   restartRequested?: () => Promise<boolean>;
   /** Called, instead of claiming, once a restart is asked for. */
@@ -152,29 +161,6 @@ export interface CommandPoller {
   idle(): Promise<void>;
   /** Claims and runs this Mac's waiting orders, one at a time, until none is left; a poll made meanwhile joins the running one. */
   poll(): Promise<void>;
-}
-
-/**
- * Finds the claude binary a window should run.
- * @param home - The user's home folder.
- * @returns An executable path, or undefined when claude is not installed where the agent can see.
- */
-export function findClaude(home: string): string | undefined {
-  const dirs = [
-    ...(process.env.PATH ?? "").split(delimiter),
-    ...FALLBACK_BIN_DIRS,
-    join(home, ".local", "bin"),
-  ];
-  for (const dir of dirs) {
-    const candidate = join(dir, "claude");
-    try {
-      accessSync(candidate, constants.X_OK);
-      return candidate;
-    } catch {
-      // Not in this folder.
-    }
-  }
-  return undefined;
 }
 
 /**
@@ -267,6 +253,7 @@ export function createCommandPoller(
 
   const waits = {
     termGraceMs: 5000,
+    leaderTermGraceMs: 15_000,
     childGraceMs: 3000,
     busyLimitMs: 5000,
     controlLimitMs: 5000,
@@ -346,6 +333,17 @@ export function createCommandPoller(
       launchedAt,
       filesPresent: true,
     });
+    try {
+      joinCompanyLeader(
+        home,
+        { sessionId: order.sessionId, cwd: order.folder },
+        launchedAt,
+      );
+      options.refreshLeaders?.();
+    } catch (error) {
+      // The window is open: the employee works without its leader, who can still take it over.
+      log(`could not hand the hire to its leader: ${errorText(error)}`);
+    }
     const trust = readTrustMap(home);
     tracker.trackHired({
       sessionId: order.sessionId,
@@ -355,6 +353,76 @@ export function createCommandPoller(
       trusted: trust ? resolveTrust(order.folder, trust) : undefined,
     });
     return undefined;
+  };
+
+  /**
+   * Starts or wakes a leader through the start command's own checks, and shows its desk the moment its window opened.
+   * @param start - The company folder, the leader's session, and whether it is woken.
+   * @param show - Puts the desk in the office.
+   * @returns The start command's own sentence when it refused.
+   */
+  const openLeader = async (
+    start: Pick<StartOptions, "folder" | "wake" | "replace"> & {
+      sessionId: string;
+    },
+    show: (desk: {
+      sessionId: string;
+      folder: string;
+      launchedAt: number;
+      trusted: boolean | undefined;
+    }) => void,
+  ): Promise<OrderResult> => {
+    const claudePath = options.claudePath ?? findClaude(home);
+    if (!claudePath || !existsSync(claudePath)) {
+      return { reason: CommandFailReason.ClaudeNotFound };
+    }
+    const { sessionId } = start;
+    const result = await startLeader({
+      ...start,
+      home,
+      claudePath,
+      waitMs: options.windowRecordMs,
+      open: async (script) => {
+        await open(script);
+        recordWindow(sessionId);
+        const launchedAt = options.now();
+        const folder = join(realpathSync(start.folder), "leader");
+        kept.add({
+          sessionId,
+          launchId: sessionId,
+          folder,
+          kind: start.wake ? "woken" : "hired",
+          launchedAt,
+          filesPresent: true,
+        });
+        options.refreshLeaders?.();
+        const trust = readTrustMap(home);
+        show({
+          sessionId,
+          folder,
+          launchedAt,
+          trusted: trust ? resolveTrust(folder, trust) : undefined,
+        });
+      },
+    });
+    return result.ok
+      ? {}
+      : { reason: CommandFailReason.LaunchFailed, note: result.message };
+  };
+
+  /** Starts a company's leader; one that went home is replaced, since a page offers this only where no leader has a desk. */
+  const startCompanyLeader = async (
+    order: StartLeaderOrder,
+  ): Promise<OrderResult> => {
+    // Like a hire, a leader starts only where this Mac has shown the office a folder.
+    const known = await folders.find({ machineId }).toArray();
+    if (!known.some(({ path }) => isWithin(order.folder, path))) {
+      return { reason: CommandFailReason.InvalidOrder };
+    }
+    return openLeader(
+      { folder: order.folder, sessionId: order.sessionId, replace: true },
+      (desk) => tracker.trackHired({ ...desk, name: leaderName(order.folder) }),
+    );
   };
 
   /** Sessions whose wake is between the first check and the window opening. */
@@ -377,6 +445,17 @@ export function createCommandPoller(
       .filter((entry) => entry.sessionId === sessionId)
       .some((entry) => isRunning(entry, table));
     return open ? CommandFailReason.OpenElsewhere : undefined;
+  };
+
+  /** Reopens a leader's conversation as the leader it is, never as an ordinary resume. */
+  const wakeLeader = async (
+    { sessionId }: WakeOrder,
+    folder: string,
+  ): Promise<OrderResult> => {
+    const stored = await loadSession(sessions, machineId, sessionId);
+    return openLeader({ folder, sessionId, wake: true }, (desk) =>
+      tracker.trackWoken({ ...desk, stored }),
+    );
   };
 
   /** Reopens a conversation in a new window; returns the reason it could not. */
@@ -563,7 +642,8 @@ export function createCommandPoller(
       const claudePath = options.claudePath ?? findClaude(home);
       return (
         claudePath !== undefined &&
-        isHireCommandOf(found.args, sessionId, claudePath) &&
+        (isHireCommandOf(found.args, sessionId, claudePath) ||
+          isLeaderCommandOf(found.args, sessionId)) &&
         // A real terminal device, and the recorded one when the launch wrote one.
         sameDevice(found.tty, record.tty ?? found.tty)
       );
@@ -623,7 +703,9 @@ export function createCommandPoller(
     await endConversation(
       found.conversation,
       found.children,
-      waits,
+      companyLedBy(home, sessionId) === undefined
+        ? waits
+        : { ...waits, termGraceMs: waits.leaderTermGraceMs },
       readTableMidDismiss,
     );
     await options.reconcile?.();
@@ -645,8 +727,14 @@ export function createCommandPoller(
     switch (order.kind) {
       case CommandKind.Hire:
         return { reason: await hire(order) };
-      case CommandKind.Wake:
-        return { reason: await wake(order) };
+      case CommandKind.Wake: {
+        const company = companyLedBy(home, order.sessionId);
+        return company === undefined
+          ? { reason: await wake(order) }
+          : wakeLeader(order, company);
+      }
+      case CommandKind.StartLeader:
+        return startCompanyLeader(order);
       case CommandKind.Dismiss:
         return dismiss(order);
     }
@@ -676,7 +764,11 @@ export function createCommandPoller(
       { _id: claimed._id },
       {
         $set: reason
-          ? { status: CommandStatus.Failed, reason }
+          ? {
+              status: CommandStatus.Failed,
+              reason,
+              ...(note ? { note } : {}),
+            }
           : {
               status: CommandStatus.Done,
               ...(note ? { note } : {}),

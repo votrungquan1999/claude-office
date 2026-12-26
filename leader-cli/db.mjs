@@ -52,7 +52,8 @@ CREATE TABLE IF NOT EXISTS employees (
   bridge_session_id TEXT,
   state TEXT NOT NULL DEFAULT 'member',
   taken_at INTEGER NOT NULL,
-  reported_stop_at INTEGER NOT NULL DEFAULT 0
+  reported_stop_at INTEGER NOT NULL DEFAULT 0,
+  started_by_leader INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS questions (
   id TEXT PRIMARY KEY,
@@ -184,17 +185,23 @@ function retryWhileLocked(step, limitMs) {
  */
 function addMissingColumns(db) {
   const columns = db.prepare("PRAGMA table_info(employees)").all();
-  if (columns.some((column) => column.name === "reported_stop_at")) return;
-  try {
-    db.exec(
-      "ALTER TABLE employees ADD COLUMN reported_stop_at INTEGER NOT NULL DEFAULT 0",
-    );
-  } catch {
-    // Another program added it a moment ago; its own update below has run or is running.
-    return;
+  const added = (name) => {
+    if (columns.some((column) => column.name === name)) return false;
+    try {
+      db.exec(
+        `ALTER TABLE employees ADD COLUMN ${name} INTEGER NOT NULL DEFAULT 0`,
+      );
+      return true;
+    } catch {
+      // Another program added it a moment ago; its own update below has run or is running.
+      return false;
+    }
+  };
+  added("started_by_leader");
+  if (added("reported_stop_at")) {
+    // Turns that ended before this moment are no news.
+    db.prepare("UPDATE employees SET reported_stop_at = ?").run(Date.now());
   }
-  // Turns that ended before this moment are no news.
-  db.prepare("UPDATE employees SET reported_stop_at = ?").run(Date.now());
 }
 
 /**

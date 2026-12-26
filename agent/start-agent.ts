@@ -30,6 +30,7 @@ import {
 } from "./kanban-cards";
 import { startKanbanWatch } from "./kanban-watch";
 import { cleanLaunchFiles, KeptDesks } from "./kept";
+import { readLeaderFacts } from "./leader/facts";
 import { OfficeStatusFile } from "./office-status";
 import { readProcessStart } from "./process-start";
 import {
@@ -85,6 +86,8 @@ export interface AgentOptions {
   maxOpsPerSecond?: number;
   /** How often running processes are checked against the registry. */
   reconcileMs?: number;
+  /** How often this Mac's leader list is read. */
+  leaderPollMs?: number;
   /** How often the Mac says it is still here. */
   heartbeatMs?: number;
   /** How long without a successful database write before the agent gives up so the login job restarts it. */
@@ -286,6 +289,14 @@ export async function startAgent(options: AgentOptions): Promise<RunningAgent> {
   });
   await heartbeat.beat();
 
+  /** Gives the tracker what the leader list says now; a list that cannot be read now changes nothing. */
+  const refreshLeaders = () => {
+    const facts = readLeaderFacts(home);
+    if (facts) tracker.setLeaderFacts(facts);
+  };
+  // Before the seed, so a restart never publishes a leader or its employees without their mark.
+  refreshLeaders();
+
   // Before the listener opens, so no hook event races the seed.
   await seedRunningSessions({
     home,
@@ -300,7 +311,11 @@ export async function startAgent(options: AgentOptions): Promise<RunningAgent> {
   const staleTimer = setInterval(watchdog.check, 30_000);
   staleTimer.unref();
 
+  const leaderTimer = setInterval(refreshLeaders, options.leaderPollMs ?? 1000);
+  leaderTimer.unref();
+
   const reconcile = async () => {
+    refreshLeaders();
     await reconcileSessions(home, tracker);
     // Claude Code has read the message by the time its window registers; a woken session still has its old process's dead entry, which says nothing about the new window.
     const table = await readProcessTable();
@@ -362,6 +377,7 @@ export async function startAgent(options: AgentOptions): Promise<RunningAgent> {
     processTable: options.processTable,
     windowRecordMs: options.windowRecordMs,
     reconcile,
+    refreshLeaders,
     restartRequested,
     onRestartRequested: () => void restart(),
     now,
@@ -383,6 +399,7 @@ export async function startAgent(options: AgentOptions): Promise<RunningAgent> {
     await listener.close();
     kanban.stop();
     clearInterval(reconcileTimer);
+    clearInterval(leaderTimer);
     clearInterval(staleTimer);
     clearInterval(commandTimer);
     heartbeat.stop();

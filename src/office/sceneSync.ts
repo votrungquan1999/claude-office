@@ -1,7 +1,12 @@
 import type { CompanySessionInput, SessionCompany } from "@/shared/companies";
 import { folderName } from "@/shared/employee-name";
 import type { SessionDto } from "@/shared/session";
-import { isSleeping, sessionKey } from "@/shared/session";
+import {
+  isLeader,
+  isSleeping,
+  leaderIsThinking,
+  sessionKey,
+} from "@/shared/session";
 import { tagLabels } from "@/shared/tag-labels";
 import { TILE_SIZE } from "./constants";
 import type { OfficeState } from "./engine/officeState";
@@ -185,17 +190,21 @@ export function createSceneSync(
     if (office.characters.get(id)?.isActive !== busy) {
       office.setAgentActive(id, busy);
     }
+    const thinking = leaderIsThinking(session);
     // Re-asserted on every sync: other renderer paths can clear the bubble.
-    if (state === "needsPermission") office.showPermissionBubble(id);
+    if (state === "needsPermission" && !thinking)
+      office.showPermissionBubble(id);
     else office.clearPermissionBubble(id);
     const asleep = isSleeping(session);
-    if (state === "waitingForYou" && !asleep) {
+    if (state === "waitingForYou" && !asleep && !thinking) {
       office.showStateBubble(id, "asks");
     } else office.clearStateBubble(id, "asks");
     if (asleep) office.showStateBubble(id, "asleep");
     else office.clearStateBubble(id, "asleep");
     if (state === "review") office.showStateBubble(id, "review");
     else office.clearStateBubble(id, "review");
+    if (thinking) office.showStateBubble(id, "thinking");
+    else office.clearStateBubble(id, "thinking");
   }
 
   /** Sends the employee to its pending room once the state has held for the smoothing window. */
@@ -247,8 +256,10 @@ export function createSceneSync(
         if (only && !only.has(key)) continue;
         const placed = companyOf?.(session);
         // A session that started at its company folder has no project, so the company names its place.
+        // The leader's folder says no more than its own name does.
         const where = placed
-          ? (placed.project ?? placed.companyName)
+          ? ((isLeader(session) ? undefined : placed.project) ??
+            placed.companyName)
           : folderName(session.cwd);
         const place = [
           `${session.machineName} / ${where}`,

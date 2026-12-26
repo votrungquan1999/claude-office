@@ -75,7 +75,7 @@ function normalize(path: string): string {
  * @param path - The folder to test.
  * @returns True for the same folder or a descendant.
  */
-function isWithin(ancestor: string, path: string): boolean {
+export function isWithin(ancestor: string, path: string): boolean {
   if (ancestor === "/") return path.startsWith("/");
   return path === ancestor || path.startsWith(`${ancestor}/`);
 }

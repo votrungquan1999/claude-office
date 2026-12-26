@@ -5,14 +5,16 @@ import { employeeName } from "@/shared/employee-name";
 import type { FolderDto } from "@/shared/folders";
 import { ordinal, type Place } from "@/shared/list-order";
 import {
-  canMoveWorkingToIdle,
-  isSleeping,
+  canMoveToIdle,
+  isLeader,
+  leaderIsThinking,
   type SessionDto,
   sessionKey,
 } from "@/shared/session";
 import { DismissControl } from "./DismissControl";
 import { formatElapsed } from "./elapsed";
 import { HelpPopup } from "./HelpPopup";
+import { LEADER_ROLE_TEXT } from "./LeaderMark";
 import { RenameEmployeeDialog } from "./RenameEmployeeDialog";
 import { RequestPopup } from "./RequestPopup";
 import { type BandKey, bandOf } from "./rowText";
@@ -98,6 +100,7 @@ const BAND_STYLES = {
   notRunning: { background: "bg-pill-offline", text: "text-text" },
   waitingAtMac: { background: "bg-room-permission", text: "text-bg-dark" },
   starting: { background: "bg-room-idle", text: "text-bg-dark" },
+  leaderThinking: { background: "bg-accent-bright", text: "text-bg-dark" },
 } satisfies Record<BandKey, BandStyle>;
 
 /** Tags shown on the card before the rest fold into "+N". */
@@ -155,8 +158,10 @@ function boxOf(session: SessionDto, nowMs: number) {
     const latest = running.at(-1);
     text = latest ? latest.text : "working…";
     since = latest?.startedAt;
-  } else if (session.state === "waitingForYou") text = "waiting for your reply";
-  else if (session.state === "idle" || session.state === "review")
+  } else if (session.state === "waitingForYou") {
+    // The note below says whose question it is while the leader has it
+    text = leaderIsThinking(session) ? null : "waiting for your reply";
+  } else if (session.state === "idle" || session.state === "review")
     text = session.recentSteps?.at(-1)?.text ?? null;
   if (text === null) return null;
   return (
@@ -305,7 +310,7 @@ function Card({
               {project}
             </span>
           )}
-          {tags.length > 0 && (
+          {(tags.length > 0 || session.leaderRole) && (
             <ul className="flex flex-wrap gap-1 text-xs">
               {tags.slice(0, MAX_TAGS).map((tag) => (
                 <li
@@ -319,6 +324,14 @@ function Card({
               {tags.length > MAX_TAGS && (
                 <li data-testid="tags-more" className="px-1">
                   +{tags.length - MAX_TAGS}
+                </li>
+              )}
+              {session.leaderRole && (
+                <li
+                  data-testid="leader-role"
+                  className="border border-bg-dark px-1"
+                >
+                  {LEADER_ROLE_TEXT[session.leaderRole]}
                 </li>
               )}
             </ul>
@@ -366,6 +379,12 @@ function Card({
           )}
         </div>
         {box}
+        {band.key === "leaderThinking" && (
+          <p data-testid="leader-thinking-note" className="shrink-0 text-xs">
+            The question is with the leader. You can still{" "}
+            {approving ? "answer it" : "reply"} yourself.
+          </p>
+        )}
         {session.currentTodo && (
           <p data-testid="current-todo" className="shrink-0 text-xs">
             {session.currentTodo}
@@ -378,10 +397,7 @@ function Card({
               : "Starting on the Mac."}
           </p>
         )}
-        {/* A sleeping desk waits to be woken or dismissed, not read */}
-        {(session.state === "review" ||
-          (session.state === "waitingForYou" && !isSleeping(session)) ||
-          canMoveWorkingToIdle(session)) && (
+        {canMoveToIdle(session) && (
           <div className="flex shrink-0 flex-col gap-1">
             <button
               type="button"
@@ -464,7 +480,8 @@ function Card({
         ) : (
           <p className="shrink-0 text-xs text-text-muted">Remote Control off</p>
         )}
-        {place && (
+        {/* The leader's place is fixed */}
+        {place && !isLeader(session) && (
           <div
             data-testid="list-place"
             className="flex shrink-0 flex-col gap-1 border-2 border-border bg-bg-dark px-3 py-2 [@media(max-height:500px)]:py-1"
@@ -476,7 +493,7 @@ function Card({
             <div className="flex gap-2">
               <PlaceButton
                 label="Move to top"
-                disabled={place.index === 0}
+                disabled={place.index === (place.top ?? 0)}
                 onClick={onMoveToTop}
               />
               <PlaceButton

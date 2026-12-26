@@ -41,6 +41,8 @@ export interface SessionRow {
   notRunning?: true;
   waitingAtMac?: true;
   starting?: true;
+  leaderRole?: SessionDto["leaderRole"];
+  leaderThinking?: true;
   changedAt: Date;
 }
 
@@ -124,6 +126,8 @@ function toDto(row: SessionRow): SessionDto {
     ...(row.notRunning ? { notRunning: true as const } : {}),
     ...(row.waitingAtMac ? { waitingAtMac: true as const } : {}),
     ...(row.starting ? { starting: true as const } : {}),
+    ...(row.leaderRole ? { leaderRole: row.leaderRole } : {}),
+    ...(row.leaderThinking ? { leaderThinking: true as const } : {}),
     changedAt: row.changedAt.toISOString(),
   };
 }
