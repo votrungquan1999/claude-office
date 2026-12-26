@@ -1,17 +1,13 @@
 import { addLog } from "./db.mjs";
 
-/** The owner's switches: the word the leader types, the column that holds it and whether the leader may use it yet. */
+/** The owner's switches: the word the leader types and the column that holds it. */
 const SWITCHES = [
-  { name: "questions", column: "right_questions", built: true },
-  { name: "permissions", column: "right_permissions", built: true },
-  { name: "plans", column: "right_plans", built: false },
-  { name: "forms", column: "right_forms", built: false },
-  { name: "next", column: "right_next", built: false },
+  { name: "questions", column: "right_questions" },
+  { name: "permissions", column: "right_permissions" },
+  { name: "plans", column: "right_plans" },
+  { name: "forms", column: "right_forms" },
+  { name: "next", column: "right_next" },
 ];
-
-/** What a switch that does nothing yet is marked with, wherever the leader reads about it. */
-export const NOT_BUILT_NOTE =
-  " (not built yet: the owner decides these themselves whatever this says)";
 
 /**
  * The five switches as lines for the leader.
@@ -20,8 +16,8 @@ export const NOT_BUILT_NOTE =
  */
 export function switchLines(company) {
   return SWITCHES.map(
-    ({ name, column, built }) =>
-      `${name}: ${company[column] === 0 ? "off, those questions go to the owner" : "on"}${built ? "" : NOT_BUILT_NOTE}`,
+    ({ name, column }) =>
+      `${name}: ${company[column] === 0 ? (name === "next" ? "off, finished turns are not reported to you" : "off, those questions go to the owner") : "on"}`,
   );
 }
 

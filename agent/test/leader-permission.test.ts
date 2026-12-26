@@ -357,15 +357,17 @@ describe("an employee that stops on a permission prompt", () => {
 
     // Then it is told that the right is off and nothing is sent
     expect(refused.code).toBe(1);
-    expect(refused.stdout).toContain("The right to answer permissions is off");
+    expect(refused.stdout).toContain(
+      "switched off your right to answer permissions",
+    );
     expect(world.db.prepare("SELECT state FROM questions").all()).toEqual([
       { state: "open" },
     ]);
     expect(asked.hook.stdoutSoFar()).toBe("");
   });
 
-  it("refuses an answer without a reason, a known level or a whole number for how sure it is, and one to another company's question", async () => {
-    // Given an open question
+  it("refuses an answer to another company's question", async () => {
+    // Given an open question that belongs to another company
     const world = await leaderWorld(processes);
     const anna = await world.addEmployee("Anna");
     const listening = await world.listen();
@@ -374,42 +376,19 @@ describe("an employee that stops on a permission prompt", () => {
       permissionPayload(anna.sessionId, world.company),
     );
     await listening.heard;
-    const yes = (why: string, level: string, sure: string) =>
-      world.lead([
-        "answer",
-        "1",
-        "yes",
-        "--why",
-        why,
-        "--level",
-        level,
-        "--sure",
-        sure,
-      ]);
-
-    // When the leader leaves out what the record needs, and when the question is another company's
-    const noReason = await yes(" ", "not_severe", "90");
-    const noLevel = await yes("fine", "tiny", "90");
-    const notSure = await yes("fine", "not_severe", "101");
     world.db.prepare("UPDATE questions SET company_folder = '/other'").run();
-    const foreign = await yes("fine", "not_severe", "90");
 
-    // Then each is refused with what is wrong, and nothing is sent
-    expect(noReason.stdout).toContain("Give your reason");
-    expect(noLevel.stdout).toContain("Give --level as one of");
-    expect(notSure.stdout).toContain("from 0 to 100");
+    // When the leader answers it
+    const foreign = await world.lead(["answer", "1", "yes"]);
+
+    // Then it is refused and nothing is sent
     expect(foreign.stdout).toContain("no question 1 of your company");
-    expect(
-      [noReason, noLevel, notSure, foreign].map((reply) => reply.code),
-    ).toEqual([1, 1, 1, 1]);
-    expect(world.db.prepare("SELECT state FROM questions").all()).toEqual([
-      { state: "open" },
-    ]);
+    expect(foreign.code).toBe(1);
     expect(asked.hook.stdoutSoFar()).toBe("");
   });
 
-  it("refuses to answer a question the leader rates severe", async () => {
-    // Given an open question
+  it("answers a question the leader rates severe, and without notes", async () => {
+    // Given an open question about a push
     const world = await leaderWorld(processes);
     const anna = await world.addEmployee("Anna");
     const listening = await world.listen();
@@ -419,26 +398,25 @@ describe("an employee that stops on a permission prompt", () => {
     );
     await listening.heard;
 
-    // When the leader rates it severe and tries to say yes
-    const refused = await world.lead([
+    // When the leader rates it severe and says yes, without the owner's words
+    const answer = await world.lead([
       "answer",
       "1",
       "yes",
       "--why",
-      "looks fine",
+      "the owner asked for this push",
       "--level",
       "severe",
-      "--sure",
-      "99",
     ]);
 
-    // Then nothing is sent and the question stays open
-    expect(refused.code).toBe(1);
-    expect(refused.stdout).toContain("owner's");
-    expect(asked.hook.stdoutSoFar()).toBe("");
-    expect(world.db.prepare("SELECT state FROM questions").all()).toEqual([
-      { state: "open" },
-    ]);
+    // Then nothing blocks it: the employee gets the yes, and the record keeps the level as a note
+    expect(answer.code).toBe(0);
+    expect(parsePermissionOutput((await asked.done).stdout)).toMatchObject({
+      hookSpecificOutput: { decision: { behavior: "allow" } },
+    });
+    expect(
+      world.db.prepare("SELECT level, sure, decided_by FROM questions").get(),
+    ).toEqual({ level: "severe", sure: null, decided_by: "leader" });
   });
 
   it("lets only one listening command run at a time", async () => {

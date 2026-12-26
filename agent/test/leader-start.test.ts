@@ -115,7 +115,7 @@ describe("starting a leader for a company", () => {
     expect(existsSync(join(company, "CLAUDE.md"))).toBe(false);
   });
 
-  it("marks plans, forms and next instructions as not built yet in the first message, as `lead rights` does", async () => {
+  it("names every right and whether it is on in the first message", async () => {
     // Given a company with a window that comes up
     const { fake, terminal, company, claudePath } = await macWithCompany();
 
@@ -128,13 +128,12 @@ describe("starting a leader for a company", () => {
       waitMs: 0,
     });
 
-    // Then the first message says which rights are on, and that the last three are not built yet
+    // Then the first message says which rights are on
     const [script] = terminal.opened;
     const message = readFileSync(script.replace(/\.command$/, ".msg"), "utf8");
-    const note =
-      "(not built yet: the owner decides these themselves whatever this says)";
-    expect(message).toContain("questions on, permissions on, plans on " + note);
-    expect(message).toContain(`forms on ${note}, next instructions on ${note}`);
+    expect(message).toContain(
+      "questions on, permissions on, plans on, forms on, next instructions on",
+    );
   });
 
   it("refuses to start before the office is set up on this Mac, and creates nothing", async () => {
@@ -185,13 +184,14 @@ describe("starting a leader for a company", () => {
     // When the first leader starts
     await startLeader({ home: fake.home, folder: company, open, claudePath });
 
-    // Then prompts, forms and the end of a turn each have the waiting script with a time limit, beside the other tool's hook
+    // Then prompts, forms, the end of a turn and a sender check each have the waiting script with a time limit, beside the other tool's hook
     const { hooks, theme } = JSON.parse(readFileSync(settings, "utf8"));
     expect(theme).toBe("dark");
     expect(Object.keys(hooks).sort()).toEqual([
       "Elicitation",
       "PermissionRequest",
       "Stop",
+      "UserPromptSubmit",
     ]);
     expect(hooks.Stop[0].hooks[0].command).toBe("other-tool");
     expect(hooks.Stop[1].hooks[0]).toMatchObject({ timeout: 60 });

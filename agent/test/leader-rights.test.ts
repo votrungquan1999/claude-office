@@ -13,7 +13,7 @@ import { useLiveProcesses } from "./live-process";
 describe("the owner's switches", () => {
   const processes = useLiveProcesses();
 
-  it("shows all five switches, and says that plans, forms and next instructions are not built yet", async () => {
+  it("shows all five switches with their state", async () => {
     // Given a company whose permissions switch is off
     const world = await leaderWorld(processes);
     world.db.prepare("UPDATE companies SET right_permissions = 0").run();
@@ -21,14 +21,14 @@ describe("the owner's switches", () => {
     // When the leader asks for the switches
     const shown = await world.lead(["rights"]);
 
-    // Then each one is listed with its state, and three are marked as not built
+    // Then each one is listed with its state
     expect(shown.code).toBe(0);
     const lines = shown.stdout.split("\n");
     expect(lines).toContainEqual(expect.stringMatching(/^questions: on$/));
     expect(lines).toContainEqual(expect.stringMatching(/^permissions: off/));
     for (const name of ["plans", "forms", "next"]) {
       expect(lines).toContainEqual(
-        expect.stringMatching(new RegExp(`^${name}: on.*not built yet`)),
+        expect.stringMatching(new RegExp(`^${name}: on`)),
       );
     }
   });

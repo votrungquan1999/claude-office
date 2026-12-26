@@ -191,7 +191,9 @@ function fittingCalls(entries, input) {
         block?.type === "tool_use" &&
         typeof block.id === "string" &&
         block.name === input.tool_name &&
-        fits(block.input, input.tool_input)
+        // A revised plan is written to its file in the same reply, so the recorded input and the hook's often differ; the name is enough.
+        (input.tool_name === "ExitPlanMode" ||
+          fits(block.input, input.tool_input))
       ) {
         ids.add(block.id);
       }

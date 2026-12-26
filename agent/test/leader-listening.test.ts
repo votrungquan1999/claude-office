@@ -623,9 +623,11 @@ describe("the leader gets the owner's rules at every wake and can ask for its st
     // Then everything it needs is there
     expect(status.code).toBe(0);
     expect(status.stdout).toContain("Anna");
-    expect(status.stdout).toMatch(/- plans: off.*not built yet/);
+    expect(status.stdout).toContain("- plans: off");
     expect(status.stdout).toContain("- permissions: on");
-    expect(status.stdout).toContain("Question 1 from Anna: yours to decide");
+    expect(status.stdout).toContain(
+      "Question 1 from Anna: waiting for your answer",
+    );
     expect(status.stdout).toContain("| make");
     expect(status.stdout).toContain("- Never push on Fridays.");
   });
@@ -644,8 +646,8 @@ describe("the leader gets the owner's rules at every wake and can ask for its st
     expect(status.stdout).not.toContain("Anna");
   });
 
-  it("marks on `lead status` an employee whose window is closed and lists the running ones first", async () => {
-    // Given an employee whose window is closed, taken over before one that runs
+  it("marks on `lead status` an employee whose window is closed", async () => {
+    // Given an employee whose window is closed, and one that runs
     const world = await leaderWorld(processes);
     const anna = await world.addEmployee("Anna");
     await world.addEmployee("Ben");
@@ -654,51 +656,13 @@ describe("the leader gets the owner's rules at every wake and can ask for its st
     // When the leader asks for its state
     const status = await world.lead(["status"]);
 
-    // Then the running one comes first and the closed one carries the mark
+    // Then the closed one carries the mark and the running one does not
     const lines = status.stdout.split("\n");
-    const ben = lines.findIndex((line) => line.includes("- Ben ("));
-    const closed = lines.findIndex((line) => line.includes("- Anna ("));
-    expect(ben).toBeGreaterThan(-1);
-    expect(closed).toBeGreaterThan(ben);
-    expect(lines[ben]).not.toContain("not running now");
-    expect(lines[closed]).toContain("(not running now)");
-  });
-
-  it("counts on `lead status` the employees that do not run in one line when there are more than five", async () => {
-    // Given six employees whose windows are closed and one that runs
-    const world = await leaderWorld(processes);
-    for (const name of ["A1", "A2", "A3", "A4", "A5", "A6"]) {
-      const employee = await world.addEmployee(name);
-      await employee.kill();
-    }
-    await world.addEmployee("Ben");
-
-    // When the leader asks for its state
-    const status = await world.lead(["status"]);
-
-    // Then only the running one is listed by name and the others are counted
-    expect(status.stdout).toContain("- Ben (");
-    expect(status.stdout).not.toContain("- A1 (");
-    expect(status.stdout).toContain("6 more employees are not running now");
-  });
-
-  it("still lists on `lead status` five employees that do not run, each with its mark", async () => {
-    // Given five employees whose windows are closed
-    const world = await leaderWorld(processes);
-    for (const name of ["A1", "A2", "A3", "A4", "A5"]) {
-      const employee = await world.addEmployee(name);
-      await employee.kill();
-    }
-
-    // When the leader asks for its state
-    const status = await world.lead(["status"]);
-
-    // Then each one is named with the mark and none is only counted
-    for (const name of ["A1", "A2", "A3", "A4", "A5"]) {
-      expect(status.stdout).toMatch(
-        new RegExp(`- ${name} \\(.*\\) \\(not running now\\)`),
-      );
-    }
-    expect(status.stdout).not.toContain("more employees are not running now");
+    expect(lines.find((line) => line.includes("- Anna ("))).toContain(
+      "(not running now)",
+    );
+    expect(lines.find((line) => line.includes("- Ben ("))).not.toContain(
+      "not running now",
+    );
   });
 });

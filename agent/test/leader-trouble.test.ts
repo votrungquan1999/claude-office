@@ -14,7 +14,6 @@ import { buildLeaderHookEntries } from "../setup/hook-entries";
 import { leaderScriptPath } from "../setup/install-hooks";
 import { makeConversation } from "./fake-conversation";
 import {
-  answerWithChangeBeforeWrite,
   choicePayload,
   FAST,
   leaderWorld,
@@ -93,16 +92,6 @@ describe("a prompt the leader must never hold goes to the owner at once, with no
       "a permission mode that refuses instead of asking",
       (id: string, cwd: string) =>
         permissionPayload(id, cwd, "touch x", { permission_mode: "dontAsk" }),
-    ],
-    [
-      "a plan to approve",
-      (id: string, cwd: string) => ({
-        hook_event_name: "PermissionRequest",
-        session_id: id,
-        cwd,
-        tool_name: "ExitPlanMode",
-        tool_input: { plan: "1. do it" },
-      }),
     ],
     [
       "a multiple-choice prompt that asks the same question twice",
@@ -431,7 +420,7 @@ describe("a question the leader has not decided in time becomes the owner's and 
       level: string;
     };
 
-  it("after 10 minutes: it stays held, the leader reads the news with a place for its guess, and an answer without the owner's words or a rule is refused", async () => {
+  it("after 10 minutes: it stays held, the leader reads the news, and its late answer is still delivered", async () => {
     // Given a question the leader has heard and not answered
     const world = await leaderWorld(processes);
     const anna = await world.addEmployee("Anna");
@@ -464,47 +453,16 @@ describe("a question the leader has not decided in time becomes the owner's and 
     expect(news.code).toBe(0);
     expect(news.stdout).toContain("Question 1");
     expect(news.stdout).toContain("Anna");
-    expect(news.stdout).toContain("the owner's now");
+    expect(news.stdout).toContain("is with the owner now");
+    expect(news.stdout).toContain("you may still answer it");
     expect(news.stdout).toContain("make deploy");
-    expect(news.stdout).toContain("leave 1");
-    expect(news.stdout).toContain("already allowed it there, ignore this");
+    expect(news.stdout).toContain("already answered it there, ignore this");
     const again = await world.lead(["wait"], { OFFICE_WAIT_POLL_MS: "50" });
     expect(again.stdout).not.toContain("Question 1");
 
-    // And a decision of the leader's own is refused, with the time
-    const refused = await world.lead([
-      "answer",
-      "1",
-      "yes",
-      "--why",
-      "looks fine",
-      "--level",
-      "not_severe",
-      "--sure",
-      "95",
-    ]);
-    expect(refused.code).toBe(1);
-    expect(refused.stdout).toContain("the owner's since");
-    expect(refused.stdout).toContain("words or a rule");
-    expect(rowOf(world, 1).state).toBe("with_owner");
-
-    // And the owner's words still get through
-    const owned = await world.lead([
-      "answer",
-      "1",
-      "yes",
-      "--why",
-      "the owner said so",
-      "--level",
-      "medium",
-      "--sure",
-      "90",
-      "--owner",
-      "yes, deploy it",
-      "--where",
-      "chat",
-    ]);
-    expect(owned.code).toBe(0);
+    // And the leader's own late answer is delivered
+    const late = await world.lead(["answer", "1", "yes"]);
+    expect(late.code).toBe(0);
     expect((await asked.done).stdout).toContain('"behavior":"allow"');
   });
 
@@ -642,7 +600,7 @@ describe("a question the leader has not decided in time becomes the owner's and 
       expect(news.stdout).toContain(wording);
       expect(news.stdout).toContain("so it now shows at the employee");
       expect(news.stdout).toContain("answer it there");
-      expect(news.stdout).not.toContain("the owner's now");
+      expect(news.stdout).not.toContain("is with the owner now");
       expect(news.stdout).not.toContain("leave 1");
 
       // And a late leave, answer or show-at-employee is refused with where it shows
@@ -816,7 +774,7 @@ describe("a question ends quietly when its employee or its leader goes away", ()
       "the question to become the owner's",
     );
     const read = await world.lead(["wait"]);
-    expect(read.stdout).toContain("the owner's now");
+    expect(read.stdout).toContain("is with the owner now");
 
     // When the employee goes away
     await anna.kill();
@@ -1051,7 +1009,7 @@ describe("an answer that does not fit the question is refused and the question s
   }
 
   it.each([
-    ["a yes to a multiple-choice question", 1, ["yes"], "asks for a choice"],
+    ["a yes to a multiple-choice question", 1, ["yes"], "is a choice"],
     ["a choice for a permission", 2, ["choose", "Red"], "is a permission"],
     ["too few picks", 1, ["choose", "Red"], "exactly one pick for each"],
     [
@@ -1177,47 +1135,4 @@ describe("a held question whose list file is taken away", () => {
       expect(result).toMatchObject({ code: 0, stdout: "" });
     },
   );
-});
-
-describe("the leader's answer written just as its ten minutes end", () => {
-  const processes = useLiveProcesses();
-
-  it("is not stored when the time ran out between the reading and the writing", async () => {
-    // Given a held question, and an answer of the leader whose ten minutes end just before it is written
-    const world = await leaderWorld(processes);
-    const anna = await world.addEmployee("Anna");
-    const listening = await world.listen();
-    const asked = world.ask(
-      anna,
-      permissionPayload(anna.sessionId, world.company, "make"),
-    );
-    await listening.heard;
-
-    // When the leader answers
-    const reply = await answerWithChangeBeforeWrite(
-      world,
-      [
-        "1",
-        "yes",
-        "--why",
-        "it is safe",
-        "--level",
-        "not_severe",
-        "--sure",
-        "90",
-      ],
-      () =>
-        world.db
-          .prepare("UPDATE questions SET think_until = ?")
-          .run(Date.now() - 60_000),
-    );
-
-    // Then the answer is refused and the question is not decided by the leader
-    expect(reply.code).toBe(1);
-    expect(reply.text).toContain("changed while you answered");
-    expect(
-      world.db.prepare("SELECT answer_json, decided_by FROM questions").get(),
-    ).toEqual({ answer_json: null, decided_by: null });
-    expect(await settlesWithin(asked.done, 300)).toBe(false);
-  });
 });

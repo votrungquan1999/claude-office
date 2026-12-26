@@ -303,61 +303,25 @@ describe("an employee that stops on a multiple-choice question", () => {
     ]);
   });
 
-  it("refuses the small mark on a severe choice and on a permission, and writes nothing", async () => {
-    // Given a held choice and a held permission
+  it("refuses the small mark on a permission, and writes nothing", async () => {
+    // Given a held permission
     const world = await leaderWorld(processes);
     const review = join(world.company, "leader", "review.md");
     const before = readFileSync(review, "utf8");
     const anna = await world.addEmployee("Anna");
     const listening = await world.listen();
-    world.ask(
-      anna,
-      choicePayload(anna.sessionId, world.company, [
-        {
-          question: "Which database?",
-          options: [{ label: "A" }, { label: "B" }],
-        },
-      ]),
-    );
-    await listening.heard;
-    const second = await world.listen();
     world.ask(anna, permissionPayload(anna.sessionId, world.company, "make"));
-    await second.heard;
+    await listening.heard;
 
-    // When the leader marks the severe choice, and the permission, as small
-    const severe = await world.lead([
-      "answer",
-      "1",
-      "choose",
-      "A",
-      "--why",
-      "w",
-      "--level",
-      "severe",
-      "--sure",
-      "90",
-      "--small",
-    ]);
-    const permission = await world.lead([
-      "answer",
-      "2",
-      "yes",
-      "--why",
-      "w",
-      "--level",
-      "not_severe",
-      "--sure",
-      "90",
-      "--small",
-    ]);
+    // When the leader marks it as small
+    const permission = await world.lead(["answer", "1", "yes", "--small"]);
 
-    // Then both are refused, nothing is answered and the list is as it was
-    expect(severe.code).toBe(1);
+    // Then it is refused, nothing is answered and the list is as it was
     expect(permission.code).toBe(1);
-    expect(severe.stdout).toContain("--small is only for");
-    expect(
-      world.db.prepare("SELECT state FROM questions ORDER BY seq").all(),
-    ).toEqual([{ state: "open" }, { state: "open" }]);
+    expect(permission.stdout).toContain("--small is only for");
+    expect(world.db.prepare("SELECT state FROM questions").all()).toEqual([
+      { state: "open" },
+    ]);
     expect(readFileSync(review, "utf8")).toBe(before);
   });
 
@@ -397,7 +361,7 @@ describe("an employee that stops on a multiple-choice question", () => {
     ]);
 
     // Then both are refused and stay open
-    expect(yes.stdout).toContain("asks for a choice");
+    expect(yes.stdout).toContain("is a choice");
     expect(choose.stdout).toContain("is a permission");
     expect(
       world.db.prepare("SELECT state FROM questions ORDER BY seq").all(),
