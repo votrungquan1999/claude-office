@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { homedir } from "node:os";
 import { pathToFileURL } from "node:url";
+import { compactEmployee } from "./compact.mjs";
 import { listFolder, openList } from "./db.mjs";
 import { logCommand } from "./log.mjs";
 import {
@@ -38,6 +39,8 @@ const COMMANDS = {
   move: "move <employee> idle | review: put it in that room of the owner's page; move <employee> top | bottom | before <other employee> | after <other employee>: give it that place in the owner's list",
   rename:
     'rename <employee> "<name>": the name the owner\'s page shows for it; "" gives its automatic name back',
+  compact:
+    'compact <employee> ["<what the summary must keep>"]: run /compact in its conversation, after its current turn when it is busy; wait tells how it ended',
   answer:
     'answer <number> yes | no "<text for the employee>" | choose "<pick>" ... [--why "<reason>" --level <not_severe|medium|severe> --sure <0-100> --owner "<the owner\'s words>" --where chat|employee --rule "<a line of rules.md>" --small]: answer a permission, a plan or a multiple-choice question; the options are notes for the record',
   leave:
@@ -81,6 +84,8 @@ async function runCommand(ctx, command, argv, env) {
     return await moveEmployee(ctx, argv.slice(1), COMMANDS.move);
   if (command === "rename")
     return await renameEmployee(ctx, argv.slice(1), COMMANDS.rename);
+  if (command === "compact" && argv[1]?.trim())
+    return compactEmployee(ctx, argv.slice(1));
   if (command === "take-over" && argv[1] === "--all") return takeOverAll(ctx);
   // A name of several words may come without quotes; its first word alone could fit somebody else.
   const name = argv.slice(1).join(" ").trim();

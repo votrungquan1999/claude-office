@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { appendFileSync } from "node:fs";
 import { join } from "node:path";
+import { tellCompactions } from "./compact.mjs";
 import { followCalls, followConversation } from "./conversation.mjs";
 import { addLog, KEEP_MS, removeOld } from "./db.mjs";
 import { finishedTurns, markFinishedTold } from "./finished.mjs";
@@ -902,6 +903,7 @@ export async function waitForQuestions(ctx, env) {
   };
   let first = true;
   let followedAt = Date.now();
+  let table = ctx.table;
   for (;;) {
     if (leaderLeft()) {
       return {
@@ -911,6 +913,8 @@ export async function waitForQuestions(ctx, env) {
     }
     // A script that died or a deadline that passed is found here too, since no leader command may be running.
     sweepQuestions(db, ctx.home, Date.now());
+    tellCompactions(db, ctx.home, leader, table);
+    table = undefined;
     const fresh = db
       .prepare(
         "SELECT * FROM questions WHERE company_folder = ? AND state = 'open' AND seen = 0 ORDER BY seq",
@@ -956,7 +960,8 @@ export async function waitForQuestions(ctx, env) {
     // An employee whose conversation was replaced (/clear) is found under its new id at the next look.
     // Listing all processes costs too much to do at every look of a command that runs all day.
     if (Date.now() - followedAt >= FOLLOW_MS) {
-      followSessions(db, ctx.home, readProcessTable());
+      table = readProcessTable();
+      followSessions(db, ctx.home, table);
       followedAt = Date.now();
     }
     await new Promise((resolve) => setTimeout(resolve, poll));

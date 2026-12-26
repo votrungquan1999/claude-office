@@ -30,6 +30,7 @@ import {
 } from "./kanban-cards";
 import { startKanbanWatch } from "./kanban-watch";
 import { cleanLaunchFiles, KeptDesks } from "./kept";
+import { cleanAddonFiles } from "./leader/addon-files";
 import { readLeaderFacts } from "./leader/facts";
 import { createPageActions } from "./leader/page-actions";
 import { OfficeStatusFile } from "./office-status";
@@ -41,7 +42,7 @@ import {
   reconcileSessions,
   seedRunningSessions,
 } from "./reconcile";
-import { listRegistry } from "./registry";
+import { isRegistryReadable, listRegistry } from "./registry";
 import { createRepoResolver } from "./repo-resolver";
 import { startListener } from "./server";
 import { LAUNCH_AGENT_LABEL } from "./setup/install-launchd";
@@ -326,6 +327,7 @@ export async function startAgent(options: AgentOptions): Promise<RunningAgent> {
         .map((entry) => entry.sessionId),
     );
     cleanLaunchFiles(kept, home, registered);
+    if (isRegistryReadable(home)) cleanAddonFiles(home, registered, now());
   };
   const reconcileTimer = setInterval(
     () =>
