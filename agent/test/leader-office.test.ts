@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { leaderHireMessage } from "@/shared/leader-hire.mjs";
 import { parsePermissionOutput } from "./claude-contract";
 import { leaderWorld, permissionPayload, settlesWithin } from "./leader-world";
 import { useLiveProcesses } from "./live-process";
@@ -194,6 +195,40 @@ describe("a finished turn is reported late", () => {
     expect(heard.stdout).toContain("Anna finished a turn");
     expect(heard.stdout).toContain("Pushed the branch. Nothing is running.");
     expect(await settlesWithin(world.lead(["wait"]), 500)).toBe(false);
+  });
+
+  it("but at once for an employee the leader hired, whose first message is not the owner's typing", async () => {
+    // Given an employee hired a minute ago, whose first message Claude Code stored like typed words, and whose turn is over
+    const world = await leaderWorld(processes);
+    const anna = await world.addEmployee("Anna");
+    world.db.prepare("UPDATE employees SET reported_stop_at = 0").run();
+    world.fake.addTranscript(anna.sessionId, [
+      {
+        type: "user",
+        origin: { kind: "human" },
+        message: { content: leaderHireMessage("acme leader", "Fix the bug") },
+        timestamp: new Date(Date.now() - 60_000).toISOString(),
+      },
+    ]);
+    writeOfficeStatus(world, {
+      [anna.sessionId]: {
+        state: "waitingForYou",
+        stateSince: Date.now() - 20_000,
+        lastTurnEndedAt: Date.now() - 20_000,
+        lastMessage: "Which bug?",
+      },
+    });
+
+    // When the leader looks at it
+    const shown = await world.lead(["show", "Anna"]);
+
+    // Then nothing is said to be typed there by the owner
+    expect(shown.stdout).toContain("The owner's last typing there: not in");
+
+    // And the finished turn is told without waiting for the owner to be away
+    const waiting = world.lead(["wait"]);
+    expect(await settlesWithin(waiting, 3000)).toBe(true);
+    expect((await waiting).stdout).toContain("Anna finished a turn");
   });
 });
 

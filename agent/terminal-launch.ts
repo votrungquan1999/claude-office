@@ -325,20 +325,19 @@ export function isHireCommandOf(
 }
 
 /**
- * Whether a command line is what the office's start or wake of a leader runs for one session, as `ps` prints it.
+ * Whether a command line is what the office's start or wake of a leader runs, as `ps` prints it.
+ * It asks for no session: after /clear the command line still names the conversation the window was opened with.
  * @param args - The process's command line.
- * @param sessionId - The leader's session.
  * @returns True only for that very command, which always carries a name, auto mode and a first message.
  */
-export function isLeaderCommandOf(args: string, sessionId: string): boolean {
+export function isLeaderCommand(args: string): boolean {
   const [options, message] = args.split(" -- ");
   return (
     message !== undefined &&
     options.endsWith(" --permission-mode auto") &&
-    [
-      ` --remote-control --session-id ${sessionId} --name `,
-      ` --resume ${sessionId} --remote-control --name `,
-    ].some((start) => options.includes(start))
+    / (--remote-control --session-id [\w-]+|--resume [\w-]+ --remote-control) --name /.test(
+      options,
+    )
   );
 }
 

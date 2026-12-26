@@ -54,7 +54,7 @@ import {
 import {
   isHireCommandOf,
   isLaunchOf,
-  isLeaderCommandOf,
+  isLeaderCommand,
   readWindowRecord,
   removeLaunchFiles,
   removeWindowRecord,
@@ -638,7 +638,7 @@ export function createCommandPoller(
     return { note: await closeWhenIdle(control, recorded, waits) };
   };
 
-  /** Whether the process is the very one the launch script recorded, on the device it recorded, or with no pid on record, the hire's own command on a terminal. */
+  /** Whether the process is the very one the launch script recorded, on the device it recorded, or with no pid on record, a hire's or leader's own command on a terminal. */
   const launchedHere = (
     sessionId: string,
     found:
@@ -653,7 +653,7 @@ export function createCommandPoller(
       return (
         claudePath !== undefined &&
         (isHireCommandOf(found.args, sessionId, claudePath) ||
-          isLeaderCommandOf(found.args, sessionId)) &&
+          isLeaderCommand(found.args)) &&
         // A real terminal device, and the recorded one when the launch wrote one.
         sameDevice(found.tty, record.tty ?? found.tty)
       );

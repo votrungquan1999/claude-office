@@ -105,7 +105,7 @@ The leader runs the others in its chat, as `node <repo>/leader-cli/lead.mjs <com
 - `leader-cli/instructions.md`: the leader's instructions, written to `leader/CLAUDE.md` at every start.
 - `agent/office-status.ts`: writes the office status file; `agent/tracker.ts` feeds it.
 - `agent/leader/start.ts`, `agent/leader/prepare.ts`: the start command, the leader's folder and its first message; `agent/commands.ts` runs the page's orders through it.
-- `agent/leader/facts.ts`: reads the list for the marks and joins hires and wakes; `agent/leader/page-actions.ts`: what the leader does on the page; `src/shared/leader-hire.ts`: the first line of its hires; `agent/leader/addon-files.ts`: the cleaning up.
+- `agent/leader/facts.ts`: reads the list for the marks and joins hires and wakes; `agent/leader/page-actions.ts`: what the leader does on the page; `src/shared/leader-hire.mjs`: the first line of its hires; `agent/leader/addon-files.ts`: the cleaning up.
 - `office-addon/`: the add-on; `agent/setup/install-addon.ts`: its link.
 - `src/app/office/StartLeaderDialog.tsx`, `src/app/office/LeaderMark.tsx`, `src/app/api/office/leader/route.ts`: the page's side.
 - `agent/setup/hook-entries.ts`, `agent/setup/install-hooks.ts`: the settings entries.

@@ -7,6 +7,7 @@ import type { CommandDocument } from "@/shared/commands";
 import { sortByListOrder } from "@/shared/list-order";
 import { listFolder, openList } from "../../leader-cli/db.mjs";
 import { startLeader } from "../leader/start";
+import { derivedFrom } from "./fake-home";
 import { postDismiss, postHire, postStartLeader, postWake } from "./hire-order";
 import { useLiveProcesses } from "./live-process";
 import { useMacHarness } from "./mac-harness";
@@ -184,6 +185,63 @@ describe("a leader on the office page", () => {
     // Then its window is closed and its desk went home
     expect(world.terminal.closes).toHaveLength(1);
     expect((await row(sessionId))?.state).toBe("wentHome");
+  });
+
+  it("can be dismissed when it was started in a terminal and /clear was typed in its chat", async () => {
+    // Given a leader started with the start command, whose process shows that command
+    const world = await macWithCompany();
+    await startLeader({
+      home: world.fake.home,
+      folder: world.company,
+      claudePath: process.execPath,
+      open: world.terminal.open,
+      waitMs: 0,
+    });
+    const db = readList(world.fake.home);
+    const { session_id: first } = db
+      .prepare("SELECT session_id FROM leaders")
+      .get() as { session_id: string };
+    db.close();
+    const own = join(world.company, "leader");
+    const claude = await world.comeUp(first, "acme leader", own);
+    world.terminal.showCommandLine(
+      claude.pid,
+      `${process.execPath} --remote-control --session-id ${first} --name acme leader --permission-mode auto -- hello`,
+    );
+    await world.lead(claude, ["status"]);
+
+    // And the same process runs a new conversation after /clear
+    const second = randomUUID();
+    world.terminal.startSession(second, {
+      name: "acme leader",
+      cwd: own,
+      pid: claude.pid,
+      procStart: claude.procStart,
+    });
+    world.fake.addTranscript(second, [derivedFrom(second, first)]);
+    await runHook(world.fake.home, {
+      hook_event_name: "UserPromptSubmit",
+      session_id: second,
+      cwd: own,
+      prompt: "go on",
+    });
+    await world.lead(claude, ["status"]);
+    await world.agent.reconcile();
+    await world.agent.flush();
+    expect(await row(second)).toMatchObject({
+      leaderRole: "leader",
+      kept: "hired",
+    });
+
+    // When the owner dismisses it
+    await postDismiss(MACHINE_ID, second);
+    await world.agent.pollCommands();
+    await world.agent.flush();
+
+    // Then its process ended, its window is closed and its desk went home
+    expect((await lastOrder()).note).toBeUndefined();
+    expect(world.terminal.closes).toHaveLength(1);
+    expect((await row(second))?.state).toBe("wentHome");
   });
 
   it("gets a new hire of its company by itself, whose mark follows what the list says", async () => {

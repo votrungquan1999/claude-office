@@ -1,4 +1,4 @@
-import { withoutLeaderLine } from "./leader-hire";
+import { withoutLeaderLine } from "./leader-hire.mjs";
 
 const MAX_NAME_LENGTH = 60;
 

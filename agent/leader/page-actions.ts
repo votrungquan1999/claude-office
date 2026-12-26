@@ -31,7 +31,7 @@ import {
 } from "../../src/shared/commands";
 import { buildCompanyTree, isWithin } from "../../src/shared/companies";
 import { employeeName } from "../../src/shared/employee-name";
-import { leaderHireMessage } from "../../src/shared/leader-hire";
+import { leaderHireMessage } from "../../src/shared/leader-hire.mjs";
 import {
   moveTo,
   ordinal,

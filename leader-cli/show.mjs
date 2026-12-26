@@ -1,3 +1,4 @@
+import { isLeaderHireMessage } from "../src/shared/leader-hire.mjs";
 import { readTail } from "./conversation-tail.mjs";
 import { findOneEmployee, nameLine } from "./members.mjs";
 import {
@@ -15,9 +16,20 @@ import { sizeText } from "./size.mjs";
 const TAIL_BYTES = 2 * 1024 * 1024;
 
 /**
+ * The text a message entry starts with.
+ * @param {object} entry - A conversation entry.
+ * @returns {string} The text; empty when it starts with something else.
+ */
+function openingText(entry) {
+  const content = entry.message?.content;
+  const text = typeof content === "string" ? content : content?.[0]?.text;
+  return typeof text === "string" ? text : "";
+}
+
+/**
  * Whether an entry is words the owner typed at the employee, whether it was read at once or while the employee worked.
  * @param {object} entry - A conversation entry.
- * @returns {boolean} True for typed words; not for a leader's message, a tool result or a scheduled round.
+ * @returns {boolean} True for typed words; not for a leader's message or first message, a tool result or a scheduled round.
  */
 function isTyped(entry) {
   if (entry.isMeta) return false;
@@ -34,6 +46,8 @@ function isTyped(entry) {
     typeof content === "string" ||
     (Array.isArray(content) && content.some((block) => block?.type === "text"));
   if (!hasText) return false;
+  // Claude Code stores a window's first message as typed, also the one the leader hired with.
+  if (isLeaderHireMessage(openingText(entry))) return false;
   if (origin) return origin.kind === "human";
   return (
     entry.turnOrigin === "human" ||
@@ -49,12 +63,10 @@ function isTyped(entry) {
  */
 function isReceived(entry) {
   if (isTyped(entry)) return true;
-  const content = entry.message?.content;
-  const text = typeof content === "string" ? content : content?.[0]?.text;
+  const text = openingText(entry);
   return (
     entry.type === "user" &&
-    typeof text === "string" &&
-    text.startsWith("<cross-session-message")
+    (text.startsWith("<cross-session-message") || isLeaderHireMessage(text))
   );
 }
 
