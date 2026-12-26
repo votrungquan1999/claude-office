@@ -240,7 +240,7 @@ describe("an employee that stops on a multiple-choice question", () => {
     expect(comma.code).toBe(1);
     expect(comma.stdout).toContain("label with a comma");
     expect(few.code).toBe(1);
-    expect(few.stdout).toContain("exactly one pick for each");
+    expect(few.stdout).toContain("takes one pick for each");
 
     // And the question is still open and held
     expect(world.db.prepare("SELECT state FROM questions").all()).toEqual([

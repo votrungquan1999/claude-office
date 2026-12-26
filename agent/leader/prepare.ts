@@ -108,7 +108,7 @@ export function firstMessage(options: {
       ? "You were woken: you are still the leader of this company."
       : "You are the leader of this company.",
     `The company folder is ${options.folder}.`,
-    "Read CLAUDE.md in your folder first.",
-    `Your rights: questions ${state(rights.questions)}, permissions ${state(rights.permissions)}, plans ${state(rights.plans)}, forms ${state(rights.forms)}, next instructions ${state(rights.next)}. Tell the owner in one line which are on and which are off.`,
+    "Your instructions are in CLAUDE.md in your folder.",
+    `Your rights: questions ${state(rights.questions)}, permissions ${state(rights.permissions)}, plans ${state(rights.plans)}, forms ${state(rights.forms)}, next instructions ${state(rights.next)}.`,
   ].join("\n");
 }

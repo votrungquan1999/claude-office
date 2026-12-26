@@ -32,7 +32,7 @@ function employeeLines(row, running, entry, now, size) {
     `      Office: ${office}`,
     `      Size of its conversation: ${size}`,
     ...(running && row.socket
-      ? [`      Write to it with SendMessage, to: uds:${row.socket}`]
+      ? [`      SendMessage reaches it with to: uds:${row.socket}`]
       : []),
     ...(entry?.lastMessage
       ? [

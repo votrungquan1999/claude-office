@@ -576,7 +576,7 @@ describe("a question the owner settles at the employee", () => {
   describe("when the leader had left it to the owner", () => {
     /** What the leader reads about the question that is over. */
     const OVER =
-      "Question 1 from Anna was settled at the employee: no longer open, do not bring it up.";
+      "Question 1 from Anna was settled at the employee: it is no longer open.";
 
     /** A question that the leader has read and left to the owner, and that the owner then answers at the employee. */
     async function leftAndSettled() {

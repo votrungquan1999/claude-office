@@ -36,14 +36,14 @@ import { statusText } from "./status.mjs";
 /** The commands, each with its one-line help. */
 const COMMANDS = {
   "take-over":
-    "take-over <name | link | id> | take-over --all: make a running employee of this company yours",
+    "take-over <name | link | id> | take-over --all: make a running session of this company your employee; a prompt that is open there already stays the owner's",
   "give-back":
-    "give-back <name | link | id>: give an employee back to the owner",
-  wait: "wait: print what is new (questions, plans, prompts at an employee's screen, finished turns, compactions) and end; run it in the background and run it again after every answer",
+    "give-back <name | link | id>: give an employee back to the owner, with its undecided questions",
+  wait: "wait: print what is new (questions, plans, prompts at an employee's screen, finished turns, how a compaction ended) and end; a finished turn is told once the owner has not typed at that employee for 5 minutes",
   status:
-    "status: print your employees as the office shows them, what the owner lets you do, the open questions and the owner's rules; run it after a start, a wake or /clear, or when unsure",
-  show: "show <employee>: the employee's last message whole, what the office shows for it, how large its conversation is and when the owner last typed there",
-  move: "move <employee> idle | review: put it in that room of the owner's page; move <employee> top | bottom | before <other employee> | after <other employee>: give it that place in the owner's list",
+    "status: your employees as the office page shows them, with the address and the size of each conversation, the owner's switches, the open questions and the owner's rules",
+  show: "show <employee>: its last message whole, what the office page shows for it, the size of its conversation and when the owner last typed there",
+  move: "move <employee> idle | review: put it in that room of the owner's page, until its next finished turn; move <employee> top | bottom | before <other employee> | after <other employee>: give it that place in the owner's list",
   rename:
     'rename <employee> "<name>": the name the owner\'s page shows for it; "" gives its automatic name back',
   hire: 'hire <folder> "<first message>": open a new employee in a folder of this company that the office knows, by its path or its path inside the company folder; it is yours, and its first message starts with a line that says it is from you, not from the owner',
@@ -55,12 +55,12 @@ const COMMANDS = {
   compact:
     'compact <employee> ["<what the summary must keep>"]: run /compact in its conversation, after its current turn when it is busy; wait tells how it ended',
   answer:
-    'answer <number> yes | no "<text for the employee>" | choose "<pick>" ... [--why "<reason>" --level <not_severe|medium|severe> --sure <0-100> --owner "<the owner\'s words>" --where chat|employee --rule "<a line of rules.md>" --small]: answer a permission, a plan or a multiple-choice question; the options are notes for the record',
+    'answer <number> yes | no "<text the employee reads>" | choose "<pick>" ... [--why "<reason>"] [--level <not_severe|medium|severe>] [--sure <0-100>] [--owner "<the owner\'s words>"] [--where chat|employee] [--rule "<a line of rules.md>"] [--small]: answer a permission, a plan or a multiple-choice question, with one pick per question in order, an option\'s label or your own text; a yes carries no words; the options are notes for the record, and --small puts a choice on the owner\'s review list',
   leave:
-    'leave <number> [--guess "<your guess>" ...] [--level <not_severe|medium|severe>] [--mine <numbers>]: tell the owner the question is theirs, with your guess',
-  log: "log: what you decided since the owner last asked, the small choices first; log --all: each of those decisions in full; log --today or --last <n> or --id <number>: other periods or one decision, without moving what the owner last asked; run it only when the owner asks",
+    "leave <number> [--guess \"<your guess>\" ...] [--level <not_severe|medium|severe>] [--mine <numbers>]: make a question the owner's, with one guess per question of the prompt; --mine names the ones that are the owner's; you can still answer it; one undecided for 10 minutes becomes the owner's by itself",
+  log: "log: what was decided since the last plain log, the small choices first; log --all: each of those decisions in full; log --today | --last <n> | --id <number>: another period or one decision",
   rights:
-    "rights | rights <questions|permissions|plans|forms|next> <on|off> --owner \"<the owner's words>\": show the owner's five switches, or change one when the owner asks you to",
+    "rights | rights <questions|permissions|plans|forms|next> <on|off> --owner \"<the owner's words>\": show the owner's five switches, or change one",
 };
 
 /** The commands that ask the office program how the page shows the employees. */
@@ -141,7 +141,7 @@ export async function run(allArgs, env) {
   if (!db) {
     return {
       code: 1,
-      text: "There is no leader list on this Mac: start a leader first.",
+      text: "There is no leader list on this Mac: no leader was started here yet.",
     };
   }
   try {

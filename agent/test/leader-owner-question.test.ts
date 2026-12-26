@@ -141,10 +141,8 @@ describe("a question the leader leaves to the owner", () => {
     expect(left.stdout).toContain(world.company);
     expect(left.stdout).toContain("open the session on the Mac");
 
-    // And the text says that it may not show at the employee and where to answer instead
-    expect(left.stdout).toContain(
-      "it may not show at the employee; you can answer here",
-    );
+    // And the text says that it may not show at the employee
+    expect(left.stdout).toContain("It may not show at the employee");
 
     // And the question is held all the same
     expect(world.db.prepare("SELECT state FROM questions").get()).toMatchObject(
@@ -316,7 +314,7 @@ describe("a question the leader leaves to the owner", () => {
     // Then it is refused with the link, never offers an answer in the chat, and the question is closed
     expect(left.code).toBe(1);
     expect(left.stdout).toContain("https://claude.ai/code/session_abc123");
-    expect(left.stdout).not.toContain("you can answer here");
+    expect(left.stdout).not.toContain("may not show at the employee");
     expect(
       world.db.prepare("SELECT state, closed_reason FROM questions").get(),
     ).toMatchObject({ state: "closed", closed_reason: "script_killed" });

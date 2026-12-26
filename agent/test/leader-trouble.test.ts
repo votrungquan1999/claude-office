@@ -448,7 +448,7 @@ describe("a question the leader has not decided in time becomes the owner's and 
     expect(await settlesWithin(asked.done, 500)).toBe(false);
     expect(asked.hook.stdoutSoFar()).toBe("");
 
-    // And the leader's next wait tells it which question it is, who asks, and how to add its guess
+    // And the leader's next wait tells it which question it is and who asks
     const news = await world.lead(["wait"]);
     expect(news.code).toBe(0);
     expect(news.stdout).toContain("Question 1");
@@ -456,7 +456,6 @@ describe("a question the leader has not decided in time becomes the owner's and 
     expect(news.stdout).toContain("is with the owner now");
     expect(news.stdout).toContain("you may still answer it");
     expect(news.stdout).toContain("make deploy");
-    expect(news.stdout).toContain("already answered it there, ignore this");
     const again = await world.lead(["wait"], { OFFICE_WAIT_POLL_MS: "50" });
     expect(again.stdout).not.toContain("Question 1");
 
@@ -523,7 +522,7 @@ describe("a question the leader has not decided in time becomes the owner's and 
     // And its next command says that the question is over
     const rights = await world.lead(["rights"]);
     expect(rights.stdout).toContain(
-      "Question 1 from Anna was settled at the employee: no longer open",
+      "Question 1 from Anna was settled at the employee: it is no longer open",
     );
   });
 
@@ -691,10 +690,9 @@ describe("a question ends quietly when its employee or its leader goes away", ()
       closed_reason: "time_ran_out",
     });
 
-    // And the leader sends the owner to the employee, where the prompt may still be open
+    // And the leader is told that the prompt may still be open
     const news = await world.lead(["wait"]);
     expect(news.stdout).toContain("The prompt may still be open");
-    expect(news.stdout).not.toContain("say that it is gone");
     const late = await world.lead([
       "answer",
       "1",
@@ -895,12 +893,12 @@ describe("an answer that does not fit the question is refused and the question s
   it.each([
     ["a yes to a multiple-choice question", 1, ["yes"], "is a choice"],
     ["a choice for a permission", 2, ["choose", "Red"], "is a permission"],
-    ["too few picks", 1, ["choose", "Red"], "exactly one pick for each"],
+    ["too few picks", 1, ["choose", "Red"], "takes one pick for each"],
     [
       "too many picks",
       1,
       ["choose", "Red", "Small", "Large"],
-      "exactly one pick for each",
+      "takes one pick for each",
     ],
     ["an empty pick", 1, ["choose", "Red", ""], "empty"],
     ["a no without words for the employee", 2, ["no"], "A no needs"],

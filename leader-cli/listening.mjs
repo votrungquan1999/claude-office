@@ -88,7 +88,7 @@ export async function endOfTurn(db, home, input, caller) {
     ).run(refusals, problem, now, leader.id);
     return {
       decision: "block",
-      reason: `Not yet: ${problem}. Run \`${caller.leadCommand} wait\` yourself as a background command, never through a helper, then end your turn.`,
+      reason: `Your turn goes on: ${problem}. \`${caller.leadCommand} wait\` does not run in the background of this chat, and news reaches you only through it.`,
     };
   }
   // The turn ends now, so the next end of turn is a new one with three tries of its own.
@@ -100,8 +100,7 @@ export async function endOfTurn(db, home, input, caller) {
       "SELECT * FROM questions WHERE leader_id = ? AND state = 'open' ORDER BY seq",
     )
     .all(leader.id);
-  for (const row of open)
-    passToOwner(db, home, row, "leader_stopped", now, true);
+  for (const row of open) passToOwner(db, home, row, "leader_stopped", now);
   const text = `The leader stopped trying to listen (${problem}). ${open.length === 0 ? "No question was open." : `${open.length} undecided question(s) are now the owner's, without a guess.`} The owner's next message here makes the leader listen again.`;
   addLeaderNews(db, { leader, kind: "stopped_listening", text, now });
   addLog(db, {

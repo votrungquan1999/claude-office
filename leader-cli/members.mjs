@@ -235,7 +235,7 @@ export function takeOver(ctx, query) {
   if (matches.length > 1) {
     return {
       code: 1,
-      text: `"${query}" fits several sessions, so I took none (take one by the id shown):\n${matches
+      text: `"${query}" fits several sessions, so I took none (the id shown names one):\n${matches
         .map(
           (entry) =>
             `- ${labelOf(entry)} (${folderOf(entry)}, started ${new Date(entry.startedAt ?? 0).toISOString()}, ${idAndLink(entry.sessionId, entry.bridgeSessionId)})`,
@@ -634,7 +634,7 @@ export function chooseEmployee(rows, query, { verb, prefer, none }) {
         : "";
     return {
       code: 1,
-      text: `"${query}" fits several employees, so ${verb} none (name one by the id shown):\n${matches.map((row) => `- ${row.shown} (${folderOf(row)}, ${idAndLink(row.session_id, row.bridge)}${since(row)})`).join("\n")}`,
+      text: `"${query}" fits several employees, so ${verb} none (the id shown names one):\n${matches.map((row) => `- ${row.shown} (${folderOf(row)}, ${idAndLink(row.session_id, row.bridge)}${since(row)})`).join("\n")}`,
     };
   }
   return { row: matches[0] };

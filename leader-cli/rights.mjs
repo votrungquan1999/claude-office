@@ -44,7 +44,7 @@ export function rightsCommand(ctx, args) {
   if (owner === "") {
     return {
       code: 1,
-      text: `Only the owner changes a switch, and only in this chat: add their words. ${usage}`,
+      text: `Nothing was changed: the owner's words are missing. ${usage}`,
     };
   }
   // One write for the switch and its log line, so the log never disagrees with the switch.

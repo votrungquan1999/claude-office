@@ -43,7 +43,7 @@ export function compactEmployee(ctx, args) {
   if (!existsSync(addonFile(home, row.session_id, "loaded"))) {
     return {
       code: 1,
-      text: `Not asked: ${row.shown} does not have the office's add-on that compacts it, because it was open before the add-on was installed. The owner types /reload-plugins there once, or it is closed and woken; if no employee has it, the owner runs npm run setup in the office's folder first.`,
+      text: `Not asked: ${row.shown} does not have the office's add-on that compacts it, because it was open before the add-on was installed. A conversation loads the add-on when the owner types /reload-plugins there, or when it is closed and woken; npm run setup in the office's folder installs it on a Mac.`,
     };
   }
   const file = addonFile(home, row.session_id, "compact");

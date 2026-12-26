@@ -133,7 +133,7 @@ describe("a trial start for the checks with real sessions", () => {
       join(company, "leader", "CLAUDE.md"),
       "utf8",
     );
-    const lead = /`lead` below means `([^`]+)`/.exec(instructions)?.[1];
+    const lead = /`([^`]+)`, called `lead` below/.exec(instructions)?.[1];
     if (!lead) throw new Error("CLAUDE.md names no command");
     // And the prompt entry exactly as the trial's settings file holds it
     const entry = JSON.parse(readFileSync(join(trial, "settings.json"), "utf8"))

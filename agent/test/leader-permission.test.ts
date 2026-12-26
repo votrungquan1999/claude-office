@@ -313,9 +313,9 @@ describe("an employee that stops on a permission prompt", () => {
       "90",
     ]);
 
-    // Then the command does not run, and the reply says how to pass the words on
+    // Then the command does not run, and the reply says why
     expect(refused.code).toBe(1);
-    expect(refused.stdout).toContain("answer no with those words");
+    expect(refused.stdout).toContain("A yes carries no words to the employee");
     expect(world.db.prepare("SELECT state FROM questions").all()).toEqual([
       { state: "open" },
     ]);

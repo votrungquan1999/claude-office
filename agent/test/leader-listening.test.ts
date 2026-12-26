@@ -127,7 +127,7 @@ describe("a leader that cannot listen stops trying after three refusals and says
       last_refusal_at: number | null;
     };
 
-  it("lets the turn end the third time with a message, and the undecided questions become the owner's without a guess", async () => {
+  it("lets the turn end the third time with a message, and the undecided questions become the owner's", async () => {
     // Given a leader that never listens and a question of an employee it has not decided
     const world = await leaderWorld(processes);
     const anna = await world.addEmployee("Anna");
@@ -149,7 +149,7 @@ describe("a leader that cannot listen stops trying after three refusals and says
     expect(message.systemMessage).toContain("stopped trying to listen");
     expect(message.systemMessage).toContain("owner");
 
-    // And the question is the owner's, for the leader's stop, and the next wait says that no guess was given
+    // And the question is the owner's, for the leader's stop
     const row = world.db.prepare("SELECT * FROM questions").get() as {
       state: string;
       owner_reason: string;
@@ -161,8 +161,6 @@ describe("a leader that cannot listen stops trying after three refusals and says
     });
     const news = await world.lead(["wait"]);
     expect(news.stdout).toContain("stopped trying to listen");
-    expect(news.stdout).toContain("You gave no guess for it");
-    expect(news.stdout).not.toContain("Your guess:");
   });
 
   it("starts counting again when the problem is solved", async () => {
