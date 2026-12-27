@@ -153,12 +153,14 @@ export function reduceEvent(data, hookTs, env) {
       data.hook_event_name === "SubagentStop") &&
     Array.isArray(data.background_tasks)
   ) {
-    event.background_task_ids = data.background_tasks
-      .filter(
-        (job) =>
-          (job?.status === "running" || job?.status === "pending") &&
-          typeof job.id === "string",
-      )
+    const jobs = data.background_tasks.filter(
+      (job) =>
+        (job?.status === "running" || job?.status === "pending") &&
+        typeof job.id === "string",
+    );
+    event.background_task_ids = jobs.map((job) => job.id);
+    event.background_command_ids = jobs
+      .filter((job) => job.type === "shell" || job.type === "monitor")
       .map((job) => job.id);
   }
   // Stop only: the end of the turn's last answer says whether it asked the owner something.

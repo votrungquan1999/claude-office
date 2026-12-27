@@ -14,7 +14,7 @@ const ROOM_NAMES = {
 
 /**
  * What the office program on this Mac knows about its sessions, as it wrote it to its private file.
- * @typedef {{name?: string, state: string, stateSince: number, lastTurnEndedAt?: number, lastMessage?: string}} OfficeEntry
+ * @typedef {{name?: string, state: string, stateSince: number, lastTurnEndedAt?: number, onlyCommandsRun?: true, lastMessage?: string}} OfficeEntry
  */
 
 /**

@@ -71,6 +71,48 @@ describe("a finished turn waits for the owner", () => {
     });
   }, 60_000);
 
+  it("tells the leader's file when only background commands run after a turn, and not while a helper runs or a new turn goes on", async () => {
+    // Given a session in the middle of a turn, and what Claude Code lists as running at a turn's end
+    const { send, fake } = await startSession();
+    const shell = { id: "b1", type: "shell", status: "running" };
+    const monitor = { id: "b2", type: "monitor", status: "running" };
+    const helper = { id: "a1", type: "subagent", status: "running" };
+    const endTurn = (message: string, background_tasks: object[]) =>
+      send({
+        hook_event_name: "Stop",
+        last_assistant_message: message,
+        background_tasks,
+      });
+    /** Waits until the file holds the session as expected. */
+    const fileShows = (expected: object) =>
+      vi.waitFor(() => {
+        const file = JSON.parse(
+          readFileSync(
+            join(fake.home, ".claude-office", "office-status.json"),
+            "utf8",
+          ),
+        );
+        const { state, lastMessage, onlyCommandsRun } = file.sessions.s1;
+        expect({ state, lastMessage, onlyCommandsRun }).toEqual(expected);
+      });
+
+    // When the turn ends with a helper beside a command, then the file does not say so
+    await endTurn("Helper started.", [shell, helper]);
+    await fileShows({ state: "working", lastMessage: "Helper started." });
+
+    // When a turn ends with only commands left, then it does
+    await endTurn("Listening.", [shell, monitor]);
+    await fileShows({
+      state: "working",
+      lastMessage: "Listening.",
+      onlyCommandsRun: true,
+    });
+
+    // When a new turn starts, then it no longer does
+    await send({ hook_event_name: "UserPromptSubmit", prompt: "go on" });
+    await fileShows({ state: "working", lastMessage: "Listening." });
+  }, 60_000);
+
   it("goes to Waiting for you when Claude Code's own status is the only sign the turn ended", async () => {
     // Given a running session in the middle of a turn whose transcript ends on a result
     const { fake, agent } = await setUpMac("machine-air", "Air");

@@ -42,6 +42,8 @@ export const hookEventSchema = z.object({
   session_title: z.string().optional(),
   /** Stop and SubagentStop: ids of the background jobs Claude Code lists as running; their descriptions and commands are never forwarded. */
   background_task_ids: z.array(z.string()).optional(),
+  /** Those of them that are shell commands and Monitors; the others are sub-agents, workflows and the like. */
+  background_command_ids: z.array(z.string()).optional(),
   tool_input: reducedToolInputSchema.optional(),
 });
 

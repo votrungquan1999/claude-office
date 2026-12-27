@@ -11,6 +11,8 @@ export interface OfficeStatusEntry {
   stateSince: number;
   /** When its latest turn ended, by the hook's stamp. */
   lastTurnEndedAt?: number;
+  /** Set while it is in Working only because background commands run on after its turn ended. */
+  onlyCommandsRun?: true;
   /** The tail of its last answer, as the end-of-turn hook forwards it. */
   lastMessage?: string;
 }

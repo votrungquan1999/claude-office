@@ -111,11 +111,12 @@ describe("a long last message", () => {
 describe("the leader hears that an employee finished a turn", () => {
   const processes = useLiveProcesses();
 
-  it("reports a finished turn once, with what the employee said, and not one that is still running", async () => {
-    // Given two employees taken over earlier; the office shows one idle after a new turn and the other working
+  it("reports a finished turn once, with what the employee said, also while a background command still runs, and not while a helper does", async () => {
+    // Given three employees whose turn ended: one with nothing left running, one with a background command and one with a helper
     const world = await leaderWorld(processes);
     const anna = await world.addEmployee("Anna");
     const ben = await world.addEmployee("Ben");
+    const cara = await world.addEmployee("Cara");
     world.db.prepare("UPDATE employees SET reported_stop_at = 0").run();
     const endedAt = Date.now() - 20_000;
     writeOfficeStatus(world, {
@@ -131,19 +132,31 @@ describe("the leader hears that an employee finished a turn", () => {
         lastTurnEndedAt: endedAt,
         lastMessage: "Still going",
       },
+      [cara.sessionId]: {
+        state: "working",
+        stateSince: endedAt,
+        lastTurnEndedAt: endedAt,
+        onlyCommandsRun: true,
+        lastMessage: "Listening for the reply. Which port do you want?",
+      },
     });
 
     // When the leader listens
     const heard = await world.lead(["wait"]);
 
-    // Then it hears about Anna's turn and her words, and not about Ben
+    // Then it hears about Anna's and Cara's turns and their words, and that Cara's command still runs, and not about Ben
     expect(heard.stdout).toContain("Anna finished a turn");
     expect(heard.stdout).toContain(
       "Pushed the branch. Shall I open the pull request?",
     );
+    expect(heard.stdout).toMatch(
+      /Cara finished a turn at [\d:]+; a background command of it still runs, so the office shows it as Working/,
+    );
+    expect(heard.stdout).toContain("Which port do you want?");
+    expect(heard.stdout.match(/background command/g)).toHaveLength(1);
     expect(heard.stdout).not.toContain("Ben finished");
 
-    // And the turn is not told again
+    // And no turn is told again
     const again = world.lead(["wait"]);
     expect(await settlesWithin(again, 1000)).toBe(false);
   });

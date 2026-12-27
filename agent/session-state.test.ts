@@ -484,7 +484,7 @@ describe("the running list", () => {
     });
 
     // Then the newer list stands
-    expect(late.jobs).toEqual(["shell1"]);
+    expect(late.jobs.map(({ id }) => id)).toEqual(["shell1"]);
   });
 
   it("starts empty for a new or resumed conversation", () => {

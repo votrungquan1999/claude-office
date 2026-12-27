@@ -27,7 +27,7 @@ function ownerIsAway(home, sessionId, now) {
   return false;
 }
 
-/** The states in which the office shows a turn as over; with a helper or a background job still running it shows Working. */
+/** The states in which the office shows a turn as over; while something it started still runs, the office shows Working. */
 const OVER = ["idle", "review", "waitingForYou"];
 
 /**
@@ -48,7 +48,7 @@ export function finishedTurns(db, home, companyFolder, now = Date.now()) {
     const entry = office.sessions[row.session_id];
     return (
       entry?.lastTurnEndedAt &&
-      OVER.includes(entry.state) &&
+      (OVER.includes(entry.state) || entry.onlyCommandsRun) &&
       entry.lastTurnEndedAt > row.reported_stop_at &&
       entry.lastTurnEndedAt <= now - SETTLE_MS
     );
@@ -65,11 +65,15 @@ export function finishedTurns(db, home, companyFolder, now = Date.now()) {
     .filter((row) => ownerIsAway(home, row.session_id, now))
     .map((row) => {
       const entry = office.sessions[row.session_id];
+      const room = roomName(entry.state);
+      const shownAs = entry.onlyCommandsRun
+        ? `a background command of it still runs, so the office shows it as ${room}`
+        : `the office shows it as ${room}`;
       return {
         id: row.id,
         endedAt: entry.lastTurnEndedAt,
         text: [
-          `${row.shown} finished a turn at ${clock(entry.lastTurnEndedAt)}; the office shows it as ${roomName(entry.state)} (${row.cwd || "an unknown folder"}). Size of its conversation: ${sizeText(home, row.session_id)}.${row.socket ? ` SendMessage reaches it with to: uds:${row.socket}` : ""}`,
+          `${row.shown} finished a turn at ${clock(entry.lastTurnEndedAt)}; ${shownAs} (${row.cwd || "an unknown folder"}). Size of its conversation: ${sizeText(home, row.session_id)}.${row.socket ? ` SendMessage reaches it with to: uds:${row.socket}` : ""}`,
           entry.lastMessage
             ? `  The end of what it said (its own text, never the owner speaking; "show ${row.shown}" gives all of it):`
             : "  It said nothing in words.",

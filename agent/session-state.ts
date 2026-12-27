@@ -18,8 +18,8 @@ export interface StateMemory {
   dialogs: Array<{ toolName?: string }>;
   /** Ids of sub-agents that started (by SubagentStart or a first tool event) and have not stopped. */
   subagents: string[];
-  /** Ids of the background jobs (shells, Monitors, sub-agents) Claude Code listed as running at the last turn end. */
-  jobs: string[];
+  /** The background jobs (shells, Monitors, sub-agents) Claude Code listed as running at the last turn end; `command` marks a shell or Monitor. */
+  jobs: Array<{ id: string; command: boolean }>;
 }
 
 /** Notification types that mean a dialog is waiting for the owner. */
@@ -104,7 +104,7 @@ export function reduceState(
       return derive({
         ...endedTurn(memory),
         // Only a list that came with the event replaces the known one.
-        jobs: event.background_task_ids ?? memory.jobs,
+        jobs: listedJobs(event) ?? memory.jobs,
         result: "asks",
       });
     case "UserPromptSubmit":
@@ -152,6 +152,29 @@ export function reduceState(
     default:
       return memory;
   }
+}
+
+/** The running jobs an event lists; undefined when it came without a list. */
+function listedJobs(event: HookEvent): StateMemory["jobs"] | undefined {
+  return event.background_task_ids?.map((id) => ({
+    id,
+    command: event.background_command_ids?.includes(id) ?? false,
+  }));
+}
+
+/**
+ * Whether the turn is over and background commands are all that keeps the session in Working.
+ * @param memory - The session's memory.
+ * @returns False during a turn, with nothing left running, and while a sub-agent or a job of another or unknown kind runs.
+ */
+export function onlyCommandsRun(memory: StateMemory): boolean {
+  return (
+    memory.state === "working" &&
+    memory.base === "waiting" &&
+    memory.inFlight.length === 0 &&
+    memory.subagents.length === 0 &&
+    memory.jobs.every(({ command }) => command)
+  );
 }
 
 /** A memory in the ended-turn state that keeps the running sub-agents and jobs: they may run on in the background until their own stop. */
@@ -266,7 +289,7 @@ function reduceSubagent(memory: StateMemory, event: HookEvent): StateMemory {
   if (event.hook_event_name === "SubagentStop") {
     const stopped = stopAgent(memory, agentId);
     // Its own list names the stopping sub-agent as running.
-    const listed = event.background_task_ids?.filter((id) => id !== agentId);
+    const listed = listedJobs(event)?.filter(({ id }) => id !== agentId);
     return listed ? derive({ ...stopped, jobs: listed }) : stopped;
   }
   // A hook's stamp is taken after node starts, so a tool's finish can land after the stop that follows it; only a start wakes a sub-agent

@@ -31,6 +31,7 @@ import {
   applyRegistryStatus,
   endTurnUnseen,
   initialStateMemory,
+  onlyCommandsRun,
   reduceLate,
   reduceState,
   type StateMemory,
@@ -1417,6 +1418,9 @@ export class SessionTracker {
       ...(tracked.lastTurnEndedAt === undefined
         ? {}
         : { lastTurnEndedAt: tracked.lastTurnEndedAt }),
+      ...(state === "working" && onlyCommandsRun(tracked.memory)
+        ? { onlyCommandsRun: true as const }
+        : {}),
       ...(tracked.lastMessage ? { lastMessage: tracked.lastMessage } : {}),
     });
     writer.submit(
