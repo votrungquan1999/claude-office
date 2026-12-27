@@ -18,6 +18,7 @@ The same holds for the texts a script gives the leader (news, status, replies, i
 - **It is told of what it cannot answer:** a prompt of a sub-agent and a form of a connected tool show at the employee at once, as without a leader, and no outside program can answer them. The waiting script then holds nothing: it writes one piece of news (who asks, whether it is a sub-agent's prompt or a form, what it asks, the link, and that it cannot be answered from the leader's chat) and ends without output. This happens only for an employee of a running leader whose switch for that kind is on. `lead wait` prints the news once; it is not kept in `lead log`.
 - **It sees the office:** `lead status` shows each employee as the office page does, since when, how large its conversation is, and the end of its last message; `lead show <employee>` gives the last message whole and when the owner last typed there.
 - **It hears finished turns:** `lead wait` also prints who finished a turn and what it said, once, unless a helper or a background job of that employee still runs. A turn is reported 10 seconds after it ended at the earliest, and only when the owner has not typed at that employee in the last 5 minutes; the listening command looks again by itself. A second message that a Stop hook makes the employee write in the same turn is added after the first, in the status file and in what `lead wait` prints, and `lead show` prints everything the employee wrote since it was last told something by a person or another session. With the switch "next instructions" off, finished turns are not reported.
+- **It learns what the owner said:** every 5 minutes the office program copies the owner's answers and typed messages, and the leader's own messages to employees, word for word into the list, also while no leader runs. `lead log` then shows the owner's answer beside the leader's guess, and `lead history` what was said in the company (see [The record](#the-record)).
 - **It writes to employees** with Claude Code's own message tool, to the address `lead status` prints.
 - **The owner can answer in two places:** in the leader's chat or at the employee. A prompt stays open until one of them answers; an answer given at the employee closes it. A leader that had left the question to the owner learns that it is over with the next message in its chat, its next command or the next news, whichever comes first; it is not woken for it.
 - **Trouble never costs a question:** when the leader is missing, closed, not listening or too slow, the normal prompt is there for the owner, as in a session without a leader. After 10 minutes without an answer the owner is told; the leader may still answer.
@@ -44,10 +45,25 @@ The same holds for the texts a script gives the leader (news, status, replies, i
 
 `--why`, `--level`, `--sure`, `--owner`, `--where`, `--rule` and `--small` are notes for the record, never conditions. The code refuses an answer only when Claude Code could not take it: the wrong kind of answer for the prompt (a yes to a pick prompt), a yes with words, a no without words, a pick count that does not match the prompt, or a prompt that is already closed. Whether to say yes, and how serious a question is, is the leader's own judgement.
 
+`leave` takes `--situation`, and `--sure` and `--why` after each `--guess`. Each `leave` adds one dated line with all its notes to the log and changes no earlier one; `lead log` shows the newest. The text of `rules.md` is added the same way by the next `lead` command after it changed, so a guess can be read with the rules of its time.
+
+## The record
+
+Claude Code deletes a saved conversation after about 30 days. `leader-cli/copy.mjs` copies what the owner and the leader said out of all saved conversations of the Mac into the table `record` of the list. The office program starts it 10 seconds after its own start and then every 5 minutes, as a program of its own. A script only copies here: nothing is shortened, sorted or judged.
+
+- **Typed messages:** every message a person typed, whole. A message counts as typed by the check that `lead show` uses; a line that Claude Code left without a mark is not copied, nor is the office's message to a leader at its start or wake. Pictures are not copied.
+- **Answers:** for a multiple-choice prompt the questions, their options and the answer fields as Claude Code saved them, also of a skipped one; for a permission or a plan what was asked, the decision and the words with it, only when Claude Code's line says that a person decided. A tool's output is never copied. A plain no and Esc look the same in the file.
+- **What the employee said before it:** each entry of all three kinds has every text the employee wrote since the owner or a leader last wrote to it, whole and in order, so the long message above a short closing note is there too. A program's notice, a sub-agent's report, an ordinary session's message and an answer to a prompt do not start it anew. It is empty when the employee wrote nothing in between.
+- **The leader's messages:** a message that an employee received is the leader's when a conversation that started in `<company>/leader` holds its number; that covers conversations from before a `/clear`. The first message of a hire is known by its opening line.
+- **One run** reads the conversations that changed since the start of the last run that saved something, and always the leaders' own, and saves everything in one write at its end. A run that breaks off saved nothing and is done again. An entry has the number Claude Code gave its line, so it is never there twice. A failed run is written to the office program's log and stops nothing.
+- **What a leader sees of it:** the entries of conversations that started inside its company's folder, also of ones that were never its employees.
+- **`lead log`** finds the answer to a question by the number Claude Code gives the prompt; until it is copied it says "not copied yet", and it goes on saying so when no person answered. A question that closed for the leader while its prompt stayed open, for example because the leader's window closed, reads "decided by nobody" until the owner's later answer is copied.
+- **`lead history <employee>`** also has the employee's conversations from before a `/clear`, as long as Claude Code keeps the newer conversation's file, which names the older one.
+
 ## How the leader and the office reach each other
 
 - **Status:** the office program on the Mac writes `~/.claude-office/office-status.json` (readable only by the user, replaced whole, rewritten at least every 30 seconds) with each session's state, since when, when its last turn ended and the last 1,000 characters of what it said. `lead` reads it.
-- **The page:** The commands about the page (`status`, `show`, `move`, `rename`, `compact`, `give-back`, `hire`, `wake`, `dismiss`, `restart-office`) ask the office program itself, by a post to its loopback address with the token in `~/.claude-office/agent.json`. The program has the database, answers with the rooms and given names as the page shows them, and does the rest (`agent/leader/page-actions.ts`, which runs the code of the page's own routes: `src/lib/owner-moves.ts` for the moves, `src/lib/owner-orders.ts` for the orders). A hire, wake or dismiss becomes a row in `commands` like the page's, with `byLeader` on a hire and a wake; the program runs it at once and answers when it ended. The leader's commands never open the database. When the program does not run, the commands that change something say so and `status` falls back to the file.
+- **The page:** The commands about the page (`status`, `show`, `history`, `move`, `rename`, `compact`, `give-back`, `hire`, `wake`, `dismiss`, `restart-office`) ask the office program itself, by a post to its loopback address with the token in `~/.claude-office/agent.json`. The program has the database, answers with the rooms and given names as the page shows them, and does the rest (`agent/leader/page-actions.ts`, which runs the code of the page's own routes: `src/lib/owner-moves.ts` for the moves, `src/lib/owner-orders.ts` for the orders). A hire, wake or dismiss becomes a row in `commands` like the page's, with `byLeader` on a hire and a wake; the program runs it at once and answers when it ended. The leader's commands never open the database. When the program does not run, the commands that change something say so and `status` falls back to the file.
 - **Marks:** every second the office program reads the list and publishes two fields on the session rows: `leaderRole` (leader, started, handled) and `leaderThinking`. A Mac without a list publishes neither, and nothing of a question's text leaves the Mac.
 - **The add-on:** `office-addon/` is a Claude Code plugin that `npm run setup` links into `~/.claude/skills`, so every session loads it. Every 2 seconds it looks for `~/.claude-office/addon/<session>.compact`; it leaves `<session>.loaded` as its mark and `<session>.result` when a compaction ended. The office program removes what ended sessions leave there.
 - **Size:** the input tokens of the last answer in the main conversation, read from the end of its transcript; "just compacted" after a compaction until the next answer.
@@ -65,17 +81,18 @@ The leader runs the others in its chat, as `node <repo>/leader-cli/lead.mjs <com
 - `take-over <name | link | id>`, `take-over --all`, `give-back <name | link | id>`
 - `wait`, `status`, `show <employee>`
 - `answer <number> yes | no "<text>" | choose "<pick>" ...`, with the notes above
-- `leave <number>`, with `--guess`, `--level`, `--mine`: tell the owner the question is theirs
+- `leave <number>`, with `--situation`, `--guess`, `--sure`, `--why`, `--level`, `--mine`: tell the owner the question is theirs
 - `move <employee> idle | review | top | bottom | before <other> | after <other>`, `rename <employee> "<name>"`
 - `hire <folder> "<first message>"`, `wake <employee>`, `dismiss <employee>`, `restart-office`
 - `compact <employee> ["<what the summary must keep>"]`
 - `rights`, `rights <questions|permissions|plans|forms|next> <on|off> --owner <words>`
 - `log`, with `--all`, `--today`, `--last <n>` or `--id <number>`
+- `history [<employee>]`
 
 ## What stays on the Mac
 
-- The list is `~/.claude-office/leader/leader.db`, in a folder only the user can open. It holds the whole input of every held prompt (so also the text of commands and plans), the answers, the owner's words and the log. None of it is sent to the office's database or any other server, except the two marks above and, when the page's start or wake of a leader is refused, the sentence that says why. A list made by an earlier version gets its new columns when it is opened.
-- Questions, news and log lines are removed after one year. Companies, leaders and employees are kept.
+- The list is `~/.claude-office/leader/leader.db`, in a folder only the user can open. It holds the whole input of every held prompt (so also the text of commands and plans), the answers, the owner's words, the log and the record, so also a password or key that was typed into a chat. None of it is sent to the office's database or any other server, except the two marks above and, when the page's start or wake of a leader is refused, the sentence that says why. A list made by an earlier version gets its new columns and tables when it is opened.
+- Questions, news, log lines and the entries of the record are removed after one year. Companies, leaders and employees are kept.
 - `leader/rules.md` and `leader/review.md` are ordinary files in the company folder.
 
 ## How the pieces fit
@@ -101,11 +118,12 @@ The leader runs the others in its chat, as `node <repo>/leader-cli/lead.mjs <com
 ## Key files
 
 - `hooks/claude-office-wait.mjs`: the waiting script, the end-of-turn check and the sender check.
-- `leader-cli/`: `lead.mjs` (commands), `questions.mjs` (holding, answering, listening), `members.mjs`, `status.mjs`, `show.mjs`, `finished.mjs`, `size.mjs`, `office.mjs` (reads the office status file), `page.mjs` (moves, names, hires, wakes, dismisses and the restart, through the office program), `compact.mjs`, `handover.mjs` (the sender check), `conversation.mjs`, `listening.mjs`, `news.mjs`, `rights.mjs`, `rules.mjs`, `log.mjs`, `db.mjs`, `sessions.mjs`.
+- `leader-cli/`: `lead.mjs` (commands), `questions.mjs` (holding, answering, listening), `members.mjs`, `status.mjs`, `show.mjs`, `finished.mjs`, `size.mjs`, `office.mjs` (reads the office status file), `page.mjs` (moves, names, hires, wakes, dismisses and the restart, through the office program), `compact.mjs`, `handover.mjs` (the sender check), `conversation.mjs`, `listening.mjs`, `news.mjs`, `rights.mjs`, `rules.mjs`, `log.mjs`, `copy.mjs` (fills the record), `answers.mjs` (reads a copied answer), `history.mjs`, `db.mjs`, `sessions.mjs`.
 - `leader-cli/instructions.md`: the leader's instructions, written to `leader/CLAUDE.md` at every start.
 - `agent/office-status.ts`: writes the office status file; `agent/tracker.ts` feeds it.
 - `agent/leader/start.ts`, `agent/leader/prepare.ts`: the start command, the leader's folder and its first message; `agent/commands.ts` runs the page's orders through it.
-- `agent/leader/facts.ts`: reads the list for the marks and joins hires and wakes; `agent/leader/page-actions.ts`: what the leader does on the page; `src/shared/leader-hire.mjs`: the first line of its hires; `agent/leader/addon-files.ts`: the cleaning up.
+- `agent/leader/facts.ts`: reads the list for the marks and joins hires and wakes; `agent/leader/page-actions.ts`: what the leader does on the page; `src/shared/leader-hire.mjs`: the first line of its hires and of the office's message to a started or woken leader; `agent/leader/addon-files.ts`: the cleaning up.
+- `agent/leader/copy.ts`: starts the copying.
 - `office-addon/`: the add-on; `agent/setup/install-addon.ts`: its link.
 - `src/app/office/StartLeaderDialog.tsx`, `src/app/office/LeaderMark.tsx`, `src/app/api/office/leader/route.ts`: the page's side.
 - `agent/setup/hook-entries.ts`, `agent/setup/install-hooks.ts`: the settings entries.

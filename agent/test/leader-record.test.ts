@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { createList, listFolder } from "../../leader-cli/db.mjs";
 import { leaderHireMessage } from "../../src/shared/leader-hire.mjs";
 import { firstMessage as leaderStartMessage } from "../leader/prepare";
-import { leaderWorld, until } from "./leader-world";
+import { choicePayload, leaderWorld, until } from "./leader-world";
 import { useLiveProcesses } from "./live-process";
 import { useMacHarness } from "./mac-harness";
 
@@ -72,6 +72,7 @@ function lines(cwd: string) {
       line({
         type: "assistant",
         message: {
+          id: `msg_${id}`,
           role: "assistant",
           content: [{ type: "tool_use", id, name, input }],
         },
@@ -330,6 +331,125 @@ describe("the record of what was said", () => {
         said: "then stop",
       },
     ]);
+  });
+});
+
+describe("what the leader reads in the record", () => {
+  const processes = useLiveProcesses();
+
+  it("shows the owner's answer beside the leader's guess, and what was said in the company in order of time", async () => {
+    // Given an employee that asks a question, which the leader leaves to the owner with its guess
+    const world = await leaderWorld(processes);
+    world.fake.updateSession(world.leader.session_id, { status: "busy" });
+    const anna = await world.addEmployee("Anna");
+    const c = lines(world.company);
+    const file = join(
+      world.fake.home,
+      ".claude/projects/-work-project",
+      `${anna.sessionId}.jsonl`,
+    );
+    const questions = [
+      { question: "Which colour?", options: [{ label: "blue" }] },
+      { question: "Which size?", options: [{ label: "big" }] },
+    ];
+    world.fake.addTranscript(anna.sessionId, [
+      c.typed("make the shop page"),
+      c.says("Two colours fit the logo."),
+      c.calls("toolu_box", "AskUserQuestion", { questions }),
+    ]);
+    const asked = world.ask(anna, {
+      ...choicePayload(anna.sessionId, world.company, questions),
+      transcript_path: file,
+    });
+    await until(
+      () =>
+        world.db
+          .prepare("SELECT 1 FROM questions WHERE call_ids IS NOT NULL")
+          .get() !== undefined,
+      "the call to be found",
+    );
+    const left = await world.lead(
+      ["leave", "1", "--situation", "The shop page is new."].concat([
+        "--guess",
+        "blue",
+        "--sure",
+        "80",
+        "--why",
+        "the logo is blue",
+      ]),
+    );
+    expect(left.code).toBe(0);
+
+    // When the owner answers one of its two questions at the employee and skips the other
+    const answer = c.result("toolu_box", {
+      toolUseResult: {
+        questions,
+        answers: { "Which colour?": "dark red" },
+        annotations: { "Which size?": { unanswered: "skipped" } },
+      },
+      permissionDecision: BY_OWNER,
+    });
+    appendFileSync(
+      file,
+      [answer, c.says("The page is red now."), c.typed("good, now the footer")]
+        .map((line) => `${JSON.stringify(line)}\n`)
+        .join(""),
+    );
+    await asked.done;
+
+    // Then the log says that the answer is not copied yet, and after the copy it shows it beside the guess
+    expect((await world.lead(["log", "--id", "1"])).stdout).toContain(
+      "not copied yet",
+    );
+    const bob = lines(join(world.company, "blog"));
+    world.fake.addTranscript(randomUUID(), [bob.typed("write about the shop")]);
+    const outside = lines(world.fake.makeFolder("other"));
+    world.fake.addTranscript(randomUUID(), [outside.typed("not for acme")]);
+    await copy(world.fake.home);
+    const shown = (await world.lead(["log", "--id", "1"])).stdout;
+    expect(shown).toContain('Situation: "The shop page is new."');
+    expect(shown).toContain(
+      'The leader\'s guess: "blue", how sure: "80", why: "the logo is blue"',
+    );
+    expect(shown).toContain('The owner\'s answer at the employee: "dark red"');
+    expect(shown).toContain(
+      'The owner\'s answer at the employee: "not answered (skipped)"',
+    );
+    expect(shown).not.toContain("not copied yet");
+
+    // And also when the leader was gone before the owner answered
+    world.db.exec(
+      "UPDATE questions SET closed_reason = 'leader_gone', decided_by = 'nobody'",
+    );
+    const afterwards = (await world.lead(["log", "--id", "1"])).stdout;
+    expect(afterwards).toContain(
+      "its leader went away; it was answered at the employee",
+    );
+    expect(afterwards).toContain(
+      'The owner\'s answer at the employee: "dark red"',
+    );
+    expect(afterwards).not.toContain("decided by nobody");
+
+    // And the history of the employee has its texts, oldest first
+    const ofAnna = await world.lead(["history", "Anna"]);
+    expect(ofAnna.code).toBe(0);
+    const places = [
+      "make the shop page",
+      "Two colours fit the logo.",
+      "Which colour?",
+      "dark red",
+      "The page is red now.",
+      "good, now the footer",
+    ].map((text) => ofAnna.stdout.indexOf(text));
+    expect(places).not.toContain(-1);
+    expect(places).toEqual(places.toSorted((a, b) => a - b));
+    expect(ofAnna.stdout).not.toContain("write about the shop");
+
+    // And without a name it has those of the whole company, and none from outside
+    const all = (await world.lead(["history"])).stdout;
+    expect(all).toContain("good, now the footer");
+    expect(all).toContain("write about the shop");
+    expect(all).not.toContain("not for acme");
   });
 });
 

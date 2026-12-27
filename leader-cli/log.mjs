@@ -1,3 +1,4 @@
+import { answerText, whoAnswered } from "./answers.mjs";
 import { CLOSED_TEXT } from "./questions.mjs";
 
 /** Longest text of one field in a list; `--id` shows a decision in full. */
@@ -23,7 +24,7 @@ const DECIDED_AT =
   "CASE WHEN decided_by IN ('at_employee', 'nobody') THEN closed_at ELSE answered_at END";
 
 /** What a decision is shown from; the stored hook input stays out, as it can be 2 MB per question. */
-const COLUMNS = `seq, employee_name, kind, state, closed_reason, owner_reason, decided_by, parts, reason, level, sure, small, rule_text, owner_words, owner_said_where, created_at, confirmed_at, ${DECIDED_AT} AS decided_at`;
+const COLUMNS = `id, seq, call_ids, employee_name, kind, state, closed_reason, owner_reason, decided_by, parts, reason, level, sure, small, rule_text, owner_words, owner_said_where, created_at, confirmed_at, ${DECIDED_AT} AS decided_at`;
 
 /** Picks the decisions of a company after one moment and up to another; either moment may be missing. */
 const IN_RANGE = `company_folder = ? AND state IN ('answered', 'closed')
@@ -49,7 +50,7 @@ function quoted(text, limit = FIELD_CUT) {
  * @param {number} at - Epoch milliseconds.
  * @returns {string} Day and minute.
  */
-function moment(at) {
+export function moment(at) {
   const date = new Date(at);
   const two = (n) => String(n).padStart(2, "0");
   return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())} ${two(date.getHours())}:${two(date.getMinutes())}`;
@@ -102,12 +103,51 @@ function answerCounts(row) {
 }
 
 /**
+ * The leader's newest notes on a question it left to the owner.
+ * @param {import("node:sqlite").DatabaseSync} db - The list.
+ * @param {string} id - The question.
+ * @returns {{situation?: string, guesses: {sure?: string, why?: string}[]}} The notes; empty when it gave none.
+ */
+function notesOn(db, id) {
+  return (
+    db
+      .prepare(
+        "SELECT detail FROM log WHERE kind = 'leave' AND json_extract(detail, '$.question') = ? ORDER BY id DESC",
+      )
+      .all(id)
+      .map((line) => JSON.parse(line.detail))
+      // A leave without notes takes nothing back.
+      .find((notes) => notes.situation || notes.guesses.length > 0) ?? {
+      guesses: [],
+    }
+  );
+}
+
+/**
+ * The answer that was copied from the employee's conversation, for a question that closed without an answer from here.
+ * @param {import("node:sqlite").DatabaseSync} db - The list.
+ * @param {{decided_by: string | null, call_ids: string | null}} row - The question's row.
+ * @returns {object | undefined} The answer as Claude Code saved it; undefined when none is copied.
+ */
+function copiedAnswer(db, row) {
+  // The employee's own prompt can stay open after the question closed for the leader, and be answered later.
+  if (!["at_employee", "nobody"].includes(row.decided_by)) return undefined;
+  const copied = db
+    .prepare(
+      "SELECT said FROM record WHERE kind = 'answer' AND call_id IN (SELECT value FROM json_each(?)) ORDER BY at, id",
+    )
+    .get(row.call_ids);
+  return copied && JSON.parse(copied.said);
+}
+
+/**
  * When it was decided, who decided and how, in words.
  * @param {object} row - The question's row.
  * @param {number} limit - The most characters of a quoted text; 0 for none.
+ * @param {boolean} copied - Whether the answer given at the employee is copied.
  * @returns {string} The rest of the sentence that names the question.
  */
-function whoDecided(row, limit) {
+function whoDecided(row, limit, copied) {
   if (row.state === "open" || row.state === "with_owner") {
     return `asked ${moment(row.created_at)}, not decided yet, it is the ${row.state === "open" ? "leader's" : "owner's"} to decide`;
   }
@@ -128,16 +168,18 @@ function whoDecided(row, limit) {
     ? `; the owner said ${where}: ${quoted(row.owner_words, limit)}`
     : "";
   if (row.decided_by === "at_employee") {
-    return `closed at the employee, not by the leader, ${at}: the owner answered it there, pressed Esc, or Claude Code settled it itself; the answer is not known${said}`;
+    const unknown = copied
+      ? ""
+      : ": the owner answered it there, pressed Esc, or Claude Code settled it itself; the answer is not copied yet";
+    return `closed at the employee, not by the leader, ${at}${unknown}${said}`;
   }
-  const guesses = partsOf(row)
-    .map((part) => part.guess)
-    .filter((guess) => guess);
-  const guess =
-    guesses.length === 0
-      ? "the leader gave no guess"
-      : `the leader's guess was ${guesses.map((text) => quoted(text, limit)).join(", ")}`;
-  return `closed ${at}, decided by nobody: ${CLOSED_TEXT[row.closed_reason] ?? "it ended"}; ${guess}${said}`;
+  const guess = partsOf(row).some((part) => part.guess)
+    ? ""
+    : "; the leader gave no guess";
+  const reason = CLOSED_TEXT[row.closed_reason] ?? "it ended";
+  return copied
+    ? `closed for the leader ${at}: ${reason}; it was answered at the employee${guess}${said}`
+    : `closed ${at}, decided by nobody: ${reason}${guess}${said}`;
 }
 
 /**
@@ -154,41 +196,61 @@ function handInNote(row) {
 }
 
 /**
- * One question with its answer, as lines.
- * @param {{question: string, answer?: string, words?: string}} part - The question and its answer.
- * @param {boolean} counts - Whether the answer is the decision.
- * @param {number} limit - The most characters of a text; 0 for none.
+ * One question with the leader's guess and its answer, as lines.
+ * @param {{question: string, guess?: string, answer?: string, words?: string}} part - The question, the guess and the answer.
+ * @param {{counts: boolean, note?: {sure?: string, why?: string}, copied?: object, limit: number}} about - Whether the answer is the decision, the notes on the guess, the answer copied from the employee's conversation, and the most characters of a text (0 for none cut).
  * @returns {string[]} The lines.
  */
-function partLines(part, counts, limit) {
+function partLines(part, { counts, note, copied, limit }) {
   const words = part.words
     ? `, with the words ${quoted(part.words, limit)}`
     : "";
   const label = counts
     ? "Answer"
     : "Answered in this chat, but it did not arrive";
+  const sure = note?.sure ? `, how sure: ${quoted(note.sure, limit)}` : "";
+  const why = note?.why ? `, why: ${quoted(note.why, limit)}` : "";
+  const who = copied && whoAnswered(copied);
+  const given =
+    who === "the owner"
+      ? "The owner's answer at the employee"
+      : `The answer at the employee, by ${who}`;
   return [
     `  Asked: ${quoted(part.question, limit)}`,
+    ...(part.guess
+      ? [`  The leader's guess: ${quoted(part.guess, limit)}${sure}${why}`]
+      : []),
     ...(part.answer
       ? [`  ${label}: ${quoted(part.answer, limit)}${words}`]
+      : []),
+    ...(copied
+      ? [`  ${given}: ${quoted(answerText(copied, part.question), limit)}`]
       : []),
   ];
 }
 
 /**
  * One decision in full.
+ * @param {import("node:sqlite").DatabaseSync} db - The list.
  * @param {object} row - The question's row.
  * @param {number} limit - The most characters of a text; 0 for none.
  * @returns {string[]} The lines.
  */
-function detailLines(row, limit) {
+function detailLines(db, row, limit) {
   const counts = answerCounts(row);
+  const notes = notesOn(db, row.id);
+  const copied = copiedAnswer(db, row);
   const became = BECAME_OWNERS[row.owner_reason];
   // The reason and how sure the leader was belong to its answer; the level is about the question.
   const sure = counts && row.sure !== null ? `, sure ${row.sure}%` : "";
   return [
-    `Question ${row.seq} from ${quoted(row.employee_name, limit)}, ${row.kind}, ${whoDecided(row, limit)}.${handInNote(row)}`,
-    ...partsOf(row).flatMap((part) => partLines(part, counts, limit)),
+    `Question ${row.seq} from ${quoted(row.employee_name, limit)}, ${row.kind}, ${whoDecided(row, limit, copied !== undefined)}.${handInNote(row)}`,
+    ...(notes.situation
+      ? [`  Situation: ${quoted(notes.situation, limit)}`]
+      : []),
+    ...partsOf(row).flatMap((part, index) =>
+      partLines(part, { counts, note: notes.guesses[index], copied, limit }),
+    ),
     ...(counts && row.reason ? [`  Reason: ${quoted(row.reason, limit)}`] : []),
     ...(row.level ? [`  Level: ${row.level}${sure}`] : []),
     ...(became ? [`  It became the owner's because ${became}.`] : []),
@@ -262,7 +324,7 @@ export function logCommand(ctx, args) {
       )
       .get(folder, read.number);
     return row
-      ? { code: 0, text: detailLines(row, 0).join("\n") }
+      ? { code: 0, text: detailLines(db, row, 0).join("\n") }
       : {
           code: 1,
           text: `There is no question ${read.number} of your company.`,
@@ -270,11 +332,11 @@ export function logCommand(ctx, args) {
   }
   if (read.period === "last") {
     const rows = decided(db, folder, { limit: read.number });
-    return { code: 0, text: fullList(rows, "The last decisions") };
+    return { code: 0, text: fullList(db, rows, "The last decisions") };
   }
   if (read.period === "today") {
     const rows = decided(db, folder, { after: dayStart(now) - 1 });
-    return { code: 0, text: fullList(rows, "Decisions today") };
+    return { code: 0, text: fullList(db, rows, "Decisions today") };
   }
   if (read.period === "all") {
     const { asked, shownFrom } = periodMarks(db, folder);
@@ -289,7 +351,7 @@ export function logCommand(ctx, args) {
     return {
       code: 0,
       text: [
-        fullList(rows, title),
+        fullList(db, rows, title),
         ...(newer > 0 ? [`${newer} newer ${plural(newer)}: lead log`] : []),
       ].join("\n"),
     };
@@ -352,15 +414,16 @@ function periodMarks(db, folder) {
 
 /**
  * The decisions of a period, each with all its fields but with long texts cut.
+ * @param {import("node:sqlite").DatabaseSync} db - The list.
  * @param {object[]} rows - The decisions.
  * @param {string} title - What the list covers.
  * @returns {string} The text.
  */
-function fullList(rows, title) {
+function fullList(db, rows, title) {
   if (rows.length === 0) return `${title}: none.`;
   return [
     `${title} (${rows.length}):`,
-    ...rows.flatMap((row) => detailLines(row, FIELD_CUT)),
+    ...rows.flatMap((row) => detailLines(db, row, FIELD_CUT)),
   ].join("\n");
 }
 

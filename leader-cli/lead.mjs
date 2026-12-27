@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { pathToFileURL } from "node:url";
 import { compactEmployee } from "./compact.mjs";
 import { listFolder, openList } from "./db.mjs";
+import { historyCommand } from "./history.mjs";
 import { logCommand } from "./log.mjs";
 import {
   followSessions,
@@ -59,7 +60,9 @@ const COMMANDS = {
     'answer <number> yes | no "<text the employee reads>" | choose "<pick>" ... [--why "<reason>"] [--level <not_severe|medium|severe>] [--sure <0-100>] [--owner "<the owner\'s words>"] [--where chat|employee] [--rule "<a line of rules.md>"] [--small]: answer a permission, a plan or a multiple-choice question, with one pick per question in order, an option\'s label or your own text; a yes carries no words; the options are notes for the record, and --small puts a choice on the owner\'s review list',
   leave:
     'leave <number> [--situation "<what is going on>"] [--guess "<your guess>" [--sure <0-100>] [--why "<reason>"]] ... [--level <not_severe|medium|severe>] [--mine <numbers>]: make a question the owner\'s, with one guess per question of the prompt, each followed by how sure you are and why; all of these are notes for the record, and leaving it again adds new ones without changing the old; --mine names the ones that are the owner\'s; you can still answer it; one undecided for 10 minutes becomes the owner\'s by itself',
-  log: "log: what was decided since the last plain log, the small choices first; log --all: each of those decisions in full; log --today | --last <n> | --id <number>: another period or one decision",
+  log: "log: what was decided since the last plain log, the small choices first; log --all: each of those decisions in full, with your guess and the owner's answer at the employee once it is copied, within 5 minutes; log --today | --last <n> | --id <number>: another period or one decision",
+  history:
+    "history | history <employee>: what the owner answered and typed and what you wrote to employees, whole and oldest first, with what the employee said before it; also of conversations of this company that are not your employees; a new text is there within 5 minutes, and the whole can be long",
   rights:
     "rights | rights <questions|permissions|plans|forms|next> <on|off> --owner \"<the owner's words>\": show the owner's five switches, or change one",
 };
@@ -68,6 +71,7 @@ const COMMANDS = {
 const NEEDS_PAGE = [
   "status",
   "show",
+  "history",
   "move",
   "rename",
   "compact",
@@ -99,6 +103,7 @@ async function runCommand(ctx, command, argv, env) {
   if (command === "status") return statusText(ctx);
   if (command === "show") return showEmployee(ctx, argv.slice(1));
   if (command === "log") return logCommand(ctx, argv.slice(1));
+  if (command === "history") return historyCommand(ctx, argv.slice(1));
   if (command === "rights") return rightsCommand(ctx, argv.slice(1));
   if (command === "leave") return leaveQuestion(ctx, argv.slice(1));
   if (command === "answer")

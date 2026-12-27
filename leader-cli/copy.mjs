@@ -5,6 +5,7 @@ import { basename, join } from "node:path";
 import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
 import { isLeaderHireMessage } from "../src/shared/leader-hire.mjs";
+import { decidedByPerson } from "./answers.mjs";
 import { listFolder, openList, removeOld } from "./db.mjs";
 import { realFolder, startFolder } from "./sessions.mjs";
 import { isTyped, textOf } from "./show.mjs";
@@ -40,18 +41,6 @@ function wordsOf(content) {
     .filter((block) => block?.type === "text")
     .map((block) => block.text)
     .join("\n");
-}
-
-/**
- * Whether Claude Code's line says that a person decided; its own refusals carry the same `user-rejected`, but name another source.
- * @param {object} entry - The line with a tool's result.
- * @returns {boolean} True for a yes, a no or Esc of a person.
- */
-function decidedByPerson(entry) {
-  const source = entry.permissionDecision?.source;
-  return source
-    ? source.startsWith("user_")
-    : entry.toolDenialKind === "user-rejected";
 }
 
 /**

@@ -214,7 +214,7 @@ describe("what the leader decided", () => {
       /Question 90 .*by the leader, by the owner's rule "Always allow ls"/,
     );
     expect(text).toMatch(
-      /Question 91 .*closed at the employee, not by the leader.*the answer is not known/,
+      /Question 91 .*closed at the employee, not by the leader.*the answer is not copied yet/,
     );
     expect(text).toMatch(
       /Question 92 .*by nobody: the switch for it went off; the leader gave no guess/,
