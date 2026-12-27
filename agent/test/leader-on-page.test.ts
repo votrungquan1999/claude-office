@@ -151,9 +151,9 @@ describe("a leader on the office page", () => {
     expect(readFileSync(script, "utf8")).toContain(
       `--resume ${leader.sessionId} --remote-control --name 'acme leader' --settings '{"agentPushNotifEnabled":true}' --permission-mode auto`,
     );
-    expect(
-      readFileSync(script.replace(/\.command$/, ".msg"), "utf8"),
-    ).toContain("You were woken");
+    expect(readFileSync(script.replace(/\.command$/, ".msg"), "utf8")).toMatch(
+      /^You were woken: .*\n(?:.*\n)*This Mac was last started on \d{4}-\d\d-\d\d \d\d:\d\d\./,
+    );
   });
 
   it("is woken once by itself when its process ends, and stays away after a dismiss", async () => {
@@ -248,6 +248,54 @@ describe("a leader on the office page", () => {
       leaderRole: "handled",
       notRunning: true,
     });
+  });
+
+  it("is woken after another company's leader when both ended together, so no order waits too long to run", async () => {
+    // Given the leaders of two companies
+    const world = await macWithCompany();
+    const first = await withLeader(world);
+    const other = realpathSync(world.fake.makeFolder("beta"));
+    world.fake.trust(other, true);
+    await (await getDb()).collection("folders").insertOne({
+      machineId: MACHINE_ID,
+      path: other,
+      companyMode: true,
+      firstSeenAt: new Date(),
+    });
+    const { body } = await postStartLeader(MACHINE_ID, other);
+    await world.agent.pollCommands();
+    const second = await world.comeUp(
+      body?.sessionId ?? "",
+      "beta leader",
+      join(other, "leader"),
+    );
+    // So the list knows their processes
+    await world.lead(first, ["status"]);
+    await world.lead(second, ["status"]);
+    await world.agent.reconcile();
+    await world.agent.flush();
+    const wakes = async () =>
+      (await getDb()).collection("commands").countDocuments({ kind: "wake" });
+
+    // When both end before one check
+    await first.kill();
+    await second.kill();
+    await world.agent.reconcile();
+    await world.agent.flush();
+    await world.agent.reconcile();
+
+    // Then one wake is ordered, and the other one after it ran
+    expect(await wakes()).toBe(1);
+    await world.agent.pollCommands();
+    await world.agent.reconcile();
+    expect(await wakes()).toBe(2);
+    await world.agent.pollCommands();
+    const opened = world.terminal.opened
+      .slice(2)
+      .map((script) => readFileSync(script, "utf8"));
+    expect(opened).toHaveLength(2);
+    expect(opened.join("\n")).toContain("--name 'acme leader'");
+    expect(opened.join("\n")).toContain("--name 'beta leader'");
   });
 
   it("can be dismissed when it was started in a terminal", async () => {

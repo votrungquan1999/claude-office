@@ -6,6 +6,7 @@ import { MongoClient } from "mongodb";
 import { z } from "zod";
 import { ensureIndexes } from "../src/db/indexes";
 import { orderWake } from "../src/lib/owner-orders";
+import { isWakeOnItsWay } from "../src/lib/wake-check";
 import type { CommandDocument } from "../src/shared/commands";
 import { readAgentCommit } from "./agent-code";
 import {
@@ -338,9 +339,13 @@ export async function startAgent(options: AgentOptions): Promise<RunningAgent> {
         .filter((sessionId) => isEndedLeader(home, sessionId, table, now())),
     );
     for (const sessionId of asleep) {
-      if (!asleepLeaders.has(sessionId)) {
-        await orderWake(db, { machineId, sessionId });
+      if (asleepLeaders.has(sessionId)) continue;
+      // Orders run one by one, and one that waited too long never runs, so the next leader's is given at a check after this one ended.
+      if (await isWakeOnItsWay(db, { machineId })) {
+        asleep.delete(sessionId);
+        continue;
       }
+      await orderWake(db, { machineId, sessionId });
     }
     asleepLeaders = asleep;
   };

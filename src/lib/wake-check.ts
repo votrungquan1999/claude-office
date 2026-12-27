@@ -44,12 +44,30 @@ export async function checkWake(
   if (!wakeable) {
     return { error: "that employee cannot be woken", status: 400 };
   }
-  // A pending order older than the pickup window never runs, so it no longer blocks a new wake.
-  const onItsWay = await db
+  if (await isWakeOnItsWay(db, { machineId, sessionId })) {
+    return {
+      error: "a wake for this employee is already on its way",
+      status: 409,
+    };
+  }
+  // `--resume` finds the transcript under the folder the session started in.
+  return { folder: row.startCwd ?? row.cwd };
+}
+
+/**
+ * Whether a wake was ordered and has not ended yet; a pending order older than the pickup window never runs, so it does not count.
+ * @param db - The database.
+ * @param of - The Mac, and the conversation when only its own wake matters.
+ * @returns True while such an order waits or runs.
+ */
+export async function isWakeOnItsWay(
+  db: Db,
+  of: { machineId: string; sessionId?: string },
+): Promise<boolean> {
+  const count = await db
     .collection<CommandDocument>("commands")
     .countDocuments({
-      machineId,
-      sessionId,
+      ...of,
       kind: CommandKind.Wake,
       $or: [
         { status: CommandStatus.Claimed },
@@ -61,12 +79,5 @@ export async function checkWake(
         },
       ],
     });
-  if (onItsWay > 0) {
-    return {
-      error: "a wake for this employee is already on its way",
-      status: 409,
-    };
-  }
-  // `--resume` finds the transcript under the folder the session started in.
-  return { folder: row.startCwd ?? row.cwd };
+  return count > 0;
 }
