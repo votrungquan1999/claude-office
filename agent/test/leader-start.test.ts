@@ -103,15 +103,17 @@ describe("starting a leader for a company", () => {
     });
     db.close();
 
-    // And the leader's own folder holds its instructions with the command's full path, and its two rule files
+    // And the leader's own folder holds its instructions with the command's full path, its two rule files and its notes about the company
     const own = readdirSync(join(company, "leader")).sort();
-    expect(own).toEqual(["CLAUDE.md", "review.md", "rules.md"]);
+    expect(own).toEqual(["CLAUDE.md", "notes.md", "review.md", "rules.md"]);
     const instructions = readFileSync(
       join(company, "leader", "CLAUDE.md"),
       "utf8",
     );
     expect(instructions).toContain("lead.mjs");
     expect(instructions).not.toContain("<lead>");
+    // Claude Code loads an imported file with the instructions only when the import stands outside backticks
+    expect(instructions).toMatch(/^@notes\.md$/m);
     expect(existsSync(join(company, "CLAUDE.md"))).toBe(false);
   });
 
