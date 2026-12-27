@@ -70,6 +70,8 @@ export interface MacHarness {
       restartDeadlineMs?: number;
       /** How long after opening a window the agent keeps looking for its terminal device. */
       windowRecordMs?: number;
+      /** How soon and how often the conversations are copied into the leader's list; never during a test when absent. */
+      copyMs?: number;
     },
   ): Promise<{
     fake: FakeHome;
@@ -180,6 +182,8 @@ export function useMacHarness(): MacHarness {
         heartbeatMs: IDLE_MS,
         commandPollMs: IDLE_MS,
         leaderPollMs: IDLE_MS,
+        firstCopyMs: options?.copyMs ?? IDLE_MS,
+        copyMs: options?.copyMs ?? IDLE_MS,
         agentVersion: options?.agentVersion,
         terminalOpener: options?.terminalOpener ?? terminal.open,
         openerTimeoutMs: options?.openerTimeoutMs,

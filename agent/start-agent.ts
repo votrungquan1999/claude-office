@@ -31,6 +31,7 @@ import {
 import { startKanbanWatch } from "./kanban-watch";
 import { cleanLaunchFiles, KeptDesks } from "./kept";
 import { cleanAddonFiles } from "./leader/addon-files";
+import { startCopying } from "./leader/copy";
 import { readLeaderFacts } from "./leader/facts";
 import { createPageActions } from "./leader/page-actions";
 import { OfficeStatusFile } from "./office-status";
@@ -90,6 +91,10 @@ export interface AgentOptions {
   reconcileMs?: number;
   /** How often this Mac's leader list is read. */
   leaderPollMs?: number;
+  /** How long after the start the conversations are copied into the leader's list for the first time; 10 s when absent. */
+  firstCopyMs?: number;
+  /** How often they are copied after that; 5 minutes when absent. */
+  copyMs?: number;
   /** How often the Mac says it is still here. */
   heartbeatMs?: number;
   /** How long without a successful database write before the agent gives up so the login job restarts it. */
@@ -400,6 +405,13 @@ export async function startAgent(options: AgentOptions): Promise<RunningAgent> {
     procStart: readProcessStart(process.pid),
   });
 
+  const stopCopying = startCopying({
+    home,
+    firstMs: options.firstCopyMs ?? 10_000,
+    everyMs: options.copyMs ?? 5 * 60_000,
+    log,
+  });
+
   /** Stops every timer, the listener and the database connection. */
   const stop = async () => {
     rmSync(join(officeDir(home), "agent.json"), { force: true });
@@ -407,6 +419,7 @@ export async function startAgent(options: AgentOptions): Promise<RunningAgent> {
     kanban.stop();
     clearInterval(reconcileTimer);
     clearInterval(leaderTimer);
+    stopCopying();
     clearInterval(staleTimer);
     clearInterval(commandTimer);
     heartbeat.stop();

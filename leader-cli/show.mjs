@@ -1,4 +1,7 @@
-import { isLeaderHireMessage } from "../src/shared/leader-hire.mjs";
+import {
+  isLeaderHireMessage,
+  isLeaderStartMessage,
+} from "../src/shared/leader-hire.mjs";
 import { readTail } from "./conversation-tail.mjs";
 import { findOneEmployee, nameLine } from "./members.mjs";
 import {
@@ -29,10 +32,11 @@ function openingText(entry) {
 /**
  * Whether an entry is words the owner typed at the employee, whether it was read at once or while the employee worked.
  * @param {object} entry - A conversation entry.
- * @returns {boolean} True for typed words; not for a leader's message or first message, a tool result or a scheduled round.
+ * @returns {boolean} True for typed words; not for a leader's message or first message, the office's message to a leader at its start or wake, a tool result, a scheduled round or Claude Code's summary of the conversation.
  */
-function isTyped(entry) {
-  if (entry.isMeta) return false;
+export function isTyped(entry) {
+  // A summary can carry the mark of a typed message.
+  if (entry.isMeta || entry.isCompactSummary) return false;
   const origin = entry.origin ?? entry.attachment?.origin;
   if (entry.type === "attachment") {
     return (
@@ -46,8 +50,11 @@ function isTyped(entry) {
     typeof content === "string" ||
     (Array.isArray(content) && content.some((block) => block?.type === "text"));
   if (!hasText) return false;
-  // Claude Code stores a window's first message as typed, also the one the leader hired with.
-  if (isLeaderHireMessage(openingText(entry))) return false;
+  // Claude Code stores a window's first message as typed, also the one a leader or the office wrote.
+  const opening = openingText(entry);
+  if (isLeaderHireMessage(opening) || isLeaderStartMessage(opening)) {
+    return false;
+  }
   if (origin) return origin.kind === "human";
   return (
     entry.turnOrigin === "human" ||
@@ -89,7 +96,7 @@ export function lastTypedAt(home, sessionId) {
  * @param {object} entry - A conversation entry.
  * @returns {string} Its text blocks joined; empty when it has none.
  */
-function textOf(entry) {
+export function textOf(entry) {
   const content = entry.message?.content;
   if (entry.type !== "assistant" || !Array.isArray(content)) return "";
   return content

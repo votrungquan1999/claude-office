@@ -7,6 +7,10 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, join } from "node:path";
+import {
+  LEADER_START_LINE,
+  LEADER_WAKE_LINE,
+} from "../../src/shared/leader-hire.mjs";
 import { writeFileAtomic } from "../config";
 
 /** The rights a company can switch, as the list stores them. */
@@ -104,9 +108,7 @@ export function firstMessage(options: {
   const state = (on: boolean) => (on ? "on" : "off");
   const { rights } = options;
   return [
-    options.woken
-      ? "You were woken: you are still the leader of this company."
-      : "You are the leader of this company.",
+    options.woken ? LEADER_WAKE_LINE : LEADER_START_LINE,
     `The company folder is ${options.folder}.`,
     "Your instructions are in CLAUDE.md in your folder.",
     `Your rights: questions ${state(rights.questions)}, permissions ${state(rights.permissions)}, plans ${state(rights.plans)}, forms ${state(rights.forms)}, next instructions ${state(rights.next)}.`,

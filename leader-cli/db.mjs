@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 /** The layout version stored in the list; a newer list is unreadable to this code. */
 export const SCHEMA_VERSION = 1;
 
-/** One year in milliseconds: how long questions, news and log lines are kept. */
+/** One year in milliseconds: how long questions, news, log lines and copied texts are kept. */
 export const KEEP_MS = 365 * 24 * 3_600_000;
 
 /** SQLite's error for a list that another program holds; the last byte of the code names it. */
@@ -130,6 +130,22 @@ CREATE TABLE IF NOT EXISTS log (
 );
 `;
 
+/** What was said in the conversations of this Mac, copied word for word; `id` is the number Claude Code gave the line, `folder` where the conversation started. */
+const RECORD_SCHEMA = `
+CREATE TABLE IF NOT EXISTS record (
+  id TEXT PRIMARY KEY,
+  saved_at INTEGER NOT NULL,
+  at INTEGER NOT NULL,
+  kind TEXT NOT NULL,
+  session_id TEXT NOT NULL,
+  folder TEXT NOT NULL,
+  call_id TEXT,
+  said_before TEXT,
+  asked TEXT,
+  said TEXT NOT NULL
+);
+`;
+
 /**
  * The folder that holds the list, worked out once per program.
  * @param {string} home - The user's home folder.
@@ -183,7 +199,8 @@ function retryWhileLocked(step, limitMs) {
  * Adds what a list made by an earlier version lacks, so it keeps working without a manual step.
  * @param {DatabaseSync} db - An open list.
  */
-function addMissingColumns(db) {
+function addWhatIsMissing(db) {
+  db.exec(RECORD_SCHEMA);
   const columns = db.prepare("PRAGMA table_info(employees)").all();
   const added = (name) => {
     if (columns.some((column) => column.name === name)) return false;
@@ -225,7 +242,7 @@ export function createList(folder) {
     throw new Error("the list was made by a newer version");
   }
   db.exec(SCHEMA);
-  addMissingColumns(db);
+  addWhatIsMissing(db);
   db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
   return db;
 }
@@ -248,7 +265,7 @@ export function openList(folder, busyMs = 5000) {
       db.close();
       return undefined;
     }
-    addMissingColumns(db);
+    addWhatIsMissing(db);
     return db;
   } catch {
     return undefined;
@@ -273,7 +290,7 @@ export function addLog(db, { at, folder, leaderId, kind, detail }) {
 }
 
 /**
- * Removes questions, news and log lines older than a year; employees, companies and leaders never expire.
+ * Removes questions, news, log lines and copied texts older than a year; employees, companies and leaders never expire.
  * @param {DatabaseSync} db - An open list.
  * @param {number} now - Epoch milliseconds.
  */
@@ -281,4 +298,5 @@ export function removeOld(db, now) {
   db.prepare("DELETE FROM questions WHERE expires_at < ?").run(now);
   db.prepare("DELETE FROM news WHERE expires_at < ?").run(now);
   db.prepare("DELETE FROM log WHERE at < ?").run(now - KEEP_MS);
+  db.prepare("DELETE FROM record WHERE at < ?").run(now - KEEP_MS);
 }
