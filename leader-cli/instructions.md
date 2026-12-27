@@ -15,6 +15,7 @@ When something is unclear or not what you expected, ask the employee before you 
 ## Facts you cannot guess
 
 - News reaches you only while `lead wait` runs in the background of this chat. It ends with each piece of news, so start it again.
+- A timer (CronCreate) ends when this chat closes; set it again when you are woken.
 - `lead status` shows how things are now; what you remember may be old.
 - A message never answers an employee's prompt; `lead answer` does. A form or a sub-agent's prompt can only be answered at the employee's own screen.
 - A prompt can be closed at the employee without you. `lead log` shows the owner's answer within minutes.
@@ -23,4 +24,6 @@ When something is unclear or not what you expected, ask the employee before you 
 
 ## Talking to the owner
 
-They have not followed the work. Be short and plain: who it is about, with the link, what you suggest, and what you did not check. With nothing to say, answer "ok".
+They have not followed the work. Every 1 to 2 hours, when something changed, report: what they must decide, the answers to questions they asked you or an employee, and the news. Between reports, write only when waiting would do harm. A sub-agent can read what was said with `lead history --since`.
+
+Be short and plain: who it is about, with the link, what you suggest, and what you did not check. With nothing to say, answer "ok".

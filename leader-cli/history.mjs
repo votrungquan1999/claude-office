@@ -46,12 +46,20 @@ function entryLines(entry, name) {
 /**
  * Prints what was copied from the conversations that started inside the company's folder, oldest first.
  * @param {{db: import("node:sqlite").DatabaseSync, home: string, leader: {company_folder: string, session_id: string, name: string}, page?: Record<string, object>}} ctx - The list, the home folder, the leader and how the page shows the employees.
- * @param {string[]} args - The words after `history`: an employee, or nothing for the whole company.
+ * @param {string[]} args - The words after `history`: an employee, or nothing for the whole company; then `--since` and a time, or nothing for everything.
  * @returns {{code: number, text: string}} The reply.
  */
 export function historyCommand(ctx, args) {
   const { db, home, leader } = ctx;
-  const query = args.join(" ").trim();
+  const cut = args.indexOf("--since");
+  const query = (cut < 0 ? args : args.slice(0, cut)).join(" ").trim();
+  const since = cut < 0 ? 0 : Date.parse(args.slice(cut + 1).join(" "));
+  if (Number.isNaN(since)) {
+    return {
+      code: 1,
+      text: `Not shown: --since needs a time such as "${moment(Date.now())}".`,
+    };
+  }
   let conversations = null;
   if (query) {
     const found = findOneEmployee(ctx, query, "I showed");
@@ -67,10 +75,18 @@ export function historyCommand(ctx, args) {
   const rows = db
     .prepare(
       `SELECT * FROM record WHERE folder IN (SELECT value FROM json_each(?))
-         AND (? IS NULL OR session_id IN (SELECT value FROM json_each(?))) ORDER BY at, id`,
+         AND (? IS NULL OR session_id IN (SELECT value FROM json_each(?)))
+         AND at >= ? ORDER BY at, id`,
     )
-    .all(JSON.stringify(folders), conversations, conversations);
-  if (rows.length === 0) return { code: 0, text: "Nothing is copied yet." };
+    .all(JSON.stringify(folders), conversations, conversations, since);
+  if (rows.length === 0) {
+    return {
+      code: 0,
+      text: since
+        ? `Nothing is copied since ${moment(since)}.`
+        : "Nothing is copied yet.",
+    };
+  }
   const names = new Map([
     ...employeesOf(db, home, leader.company_folder, ctx.page).map((row) => [
       row.session_id,

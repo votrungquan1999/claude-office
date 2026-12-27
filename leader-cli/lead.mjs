@@ -62,7 +62,7 @@ const COMMANDS = {
     'leave <number> [--situation "<what is going on>"] [--guess "<your guess>" [--sure <0-100>] [--why "<reason>"]] ... [--level <not_severe|medium|severe>] [--mine <numbers>]: make a question the owner\'s, with one guess per question of the prompt, each followed by how sure you are and why; all of these are notes for the record, and leaving it again adds new ones without changing the old; --mine names the ones that are the owner\'s; you can still answer it; one undecided for 10 minutes becomes the owner\'s by itself',
   log: "log: what was decided since the last plain log, the small choices first; log --all: each of those decisions in full, with your guess and the owner's answer at the employee once it is copied, within 5 minutes; log --today | --last <n> | --id <number>: another period or one decision",
   history:
-    "history | history <employee>: what the owner answered and typed and what you wrote to employees, whole and oldest first, with what the employee said before it; also of conversations of this company that are not your employees; a new text is there within 5 minutes, and the whole can be long",
+    'history [<employee>] [--since <time>]: what the owner answered and typed and what you wrote to employees, whole and oldest first, with what the employee said before it; also of conversations of this company that are not your employees; a new text is there within 5 minutes; without --since "2026-12-27 14:05" it can be very long',
   rights:
     "rights | rights <questions|permissions|plans|forms|next> <on|off> --owner \"<the owner's words>\": show the owner's five switches, or change one",
 };

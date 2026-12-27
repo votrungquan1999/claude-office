@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
 import { createList, listFolder } from "../../leader-cli/db.mjs";
+import { moment } from "../../leader-cli/log.mjs";
 import { leaderHireMessage } from "../../src/shared/leader-hire.mjs";
 import { firstMessage as leaderStartMessage } from "../leader/prepare";
 import { choicePayload, leaderWorld, until } from "./leader-world";
@@ -450,6 +451,18 @@ describe("what the leader reads in the record", () => {
     expect(all).toContain("good, now the footer");
     expect(all).toContain("write about the shop");
     expect(all).not.toContain("not for acme");
+
+    // And with a start time only what was said from then on, for one employee or for all
+    world.db.exec(
+      "UPDATE record SET at = at - 172800000 WHERE said = 'make the shop page'",
+    );
+    const yesterday = moment(Date.now() - 86_400_000);
+    for (const who of [["Anna"], []]) {
+      const later = await world.lead(["history", ...who, "--since", yesterday]);
+      expect(later.code).toBe(0);
+      expect(later.stdout).toContain("good, now the footer");
+      expect(later.stdout).not.toContain("make the shop page");
+    }
   });
 });
 

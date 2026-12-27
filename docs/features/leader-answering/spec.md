@@ -18,6 +18,7 @@ The same holds for the texts a script gives the leader (news, status, replies, i
 - **It is told of what it cannot answer:** a prompt of a sub-agent and a form of a connected tool show at the employee at once, as without a leader, and no outside program can answer them. The waiting script then holds nothing: it writes one piece of news (who asks, whether it is a sub-agent's prompt or a form, what it asks, the link, and that it cannot be answered from the leader's chat) and ends without output. This happens only for an employee of a running leader whose switch for that kind is on. `lead wait` prints the news once; it is not kept in `lead log`.
 - **It sees the office:** `lead status` shows each employee as the office page does, since when, how large its conversation is, and the end of its last message; `lead show <employee>` gives the last message whole and when the owner last typed there.
 - **It hears finished turns:** `lead wait` also prints who finished a turn and what it said, once, unless a helper or a background job of that employee still runs. A turn is reported 10 seconds after it ended at the earliest, and only when the owner has not typed at that employee in the last 5 minutes; the listening command looks again by itself. A second message that a Stop hook makes the employee write in the same turn is added after the first, in the status file and in what `lead wait` prints, and `lead show` prints everything the employee wrote since it was last told something by a person or another session. With the switch "next instructions" off, finished turns are not reported.
+- **It reports every 1 to 2 hours:** its instructions ask for one report when something changed (what the owner must decide, answers to questions the owner asked, news) instead of a message at each piece of news, and earlier only when waiting would do harm. It sets the timer itself with Claude Code's own tool; nothing in this repo keeps the time.
 - **It learns what the owner said:** every 5 minutes the office program copies the owner's answers and typed messages, and the leader's own messages to employees, word for word into the list, also while no leader runs. `lead log` then shows the owner's answer beside the leader's guess, and `lead history` what was said in the company (see [The record](#the-record)).
 - **It writes to employees** with Claude Code's own message tool, to the address `lead status` prints.
 - **The owner can answer in two places:** in the leader's chat or at the employee. A prompt stays open until one of them answers; an answer given at the employee closes it. A leader that had left the question to the owner learns that it is over with the next message in its chat, its next command or the next news, whichever comes first; it is not woken for it.
@@ -87,7 +88,7 @@ The leader runs the others in its chat, as `node <repo>/leader-cli/lead.mjs <com
 - `compact <employee> ["<what the summary must keep>"]`
 - `rights`, `rights <questions|permissions|plans|forms|next> <on|off> --owner <words>`
 - `log`, with `--all`, `--today`, `--last <n>` or `--id <number>`
-- `history [<employee>]`
+- `history [<employee>] [--since <time>]`
 
 ## What stays on the Mac
 
