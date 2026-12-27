@@ -346,7 +346,7 @@ export function toolText(input) {
 }
 
 /**
- * Closes a question that no answer reached.
+ * Closes a question that no answer reached. One let go because the leader ended is not settled for the leader, so it is told of it once more when it comes back, however often it was shown before.
  * @param {import("node:sqlite").DatabaseSync} db - The list.
  * @param {string} id - The question.
  * @param {string} reason - Why it closed.
@@ -356,9 +356,9 @@ export function toolText(input) {
 export function closeQuestion(db, id, reason, now) {
   return db
     .prepare(
-      "UPDATE questions SET state = 'closed', closed_reason = ?, decided_by = 'nobody', closed_at = ?, rev = rev + 1 WHERE id = ? AND state IN ('open', 'with_owner')",
+      "UPDATE questions SET state = 'closed', closed_reason = ?, decided_by = 'nobody', closed_at = ?, seen = CASE WHEN ? = 'leader_gone' THEN MIN(seen, 1) ELSE seen END, rev = rev + 1 WHERE id = ? AND state IN ('open', 'with_owner')",
     )
-    .run(reason, now, id).changes;
+    .run(reason, now, reason, id).changes;
 }
 
 /**
@@ -912,7 +912,7 @@ export async function waitForQuestions(ctx, env) {
       .all(leader.company_folder);
     const news = unseenNews(db, leader.company_folder);
     // What an earlier listening command printed is looked at once, when this one starts.
-    const earlier = first ? carriedOver(db, leader.company_folder, reader) : [];
+    const earlier = first ? carriedOver(ctx, reader) : [];
     first = false;
     const finished = finishedTurns(db, ctx.home, leader.company_folder);
     if (
@@ -959,12 +959,12 @@ export async function waitForQuestions(ctx, env) {
 
 /**
  * What an earlier listening command showed and nobody finished with. In the same process and conversation the leader remembers it, so only an undecided question is repeated, once; a new process or a new conversation gets everything once more, marked as seen before.
- * @param {import("node:sqlite").DatabaseSync} db - The list.
- * @param {string} companyFolder - The leader's company.
+ * @param {{db: import("node:sqlite").DatabaseSync, home: string, leader: {company_folder: string}}} ctx - The list, the home folder and the leader.
  * @param {{pid: number | null, procStart: string, session: string}} reader - The leader's process and conversation.
  * @returns {string[]} The texts to print first.
  */
-function carriedOver(db, companyFolder, reader) {
+function carriedOver({ db, home, leader }, reader) {
+  const companyFolder = leader.company_folder;
   const lines = [];
   const same = (row) =>
     row.seen_by_pid === reader.pid &&
@@ -1001,7 +1001,10 @@ function carriedOver(db, companyFolder, reader) {
     }
     if (!mine) {
       lines.push(
-        `Question ${question.seq} from ${oneLine(question.employee_name)}, seen before, is already decided${question.state === "with_owner" ? ": it is the owner's now" : ""}.`,
+        // Let go, not decided: the prompt stayed open at the employee.
+        question.closed_reason === "leader_gone"
+          ? endedText(question, home)
+          : `Question ${question.seq} from ${oneLine(question.employee_name)}, seen before, is already decided${question.state === "with_owner" ? ": it is the owner's now" : ""}.`,
       );
     }
     stamp(question, 2);

@@ -9,6 +9,7 @@ import {
   leaderWorld,
   permissionPayload,
   settlesWithin,
+  until,
 } from "./leader-world";
 import { useLiveProcesses } from "./live-process";
 import { startHook } from "./run-hook";
@@ -444,6 +445,41 @@ describe("what the leader was shown comes again when it did not finish with it",
     );
     expect(again.stdout).not.toContain("make");
     expect(seenOf(world).seen).toBe(2);
+  });
+
+  it("tells a leader that comes back where a question it had to let go can still be answered, not that it is decided", async () => {
+    // Given a question the leader was shown twice and did not decide, and that was let go when its process ended
+    const world = await leaderWorld(processes);
+    await shownSomething(world);
+    await world.lead(["wait"]);
+    expect(seenOf(world).seen).toBe(2);
+    await world.claude.kill();
+    await until(
+      () =>
+        world.db
+          .prepare(
+            "SELECT 1 FROM questions WHERE closed_reason = 'leader_gone'",
+          )
+          .get() !== undefined,
+      "the question to be let go",
+    );
+
+    // When the leader is woken in a new process and starts listening
+    const woken = await processes.live();
+    world.fake.addSession({
+      sessionId: world.leader.session_id,
+      cwd: `${world.company}/leader`,
+      pid: woken.pid,
+      procStart: woken.procStart,
+      name: "acme leader",
+    });
+    const again = await world.lead(["wait"], { CLAUDE_PID: String(woken.pid) });
+
+    // Then it reads that the owner can answer it at the employee
+    expect(again.stdout).toContain(
+      "Question 1 is closed: its leader went away. The owner can answer it at the employee: open the session Anna on the Mac.",
+    );
+    expect(again.stdout).not.toContain("already decided");
   });
 
   it("brings news that was shown and not finished with again, after a restart in a new conversation, and only once after that", async () => {
