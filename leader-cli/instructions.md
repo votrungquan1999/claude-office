@@ -8,7 +8,7 @@ Merging, deploying, every push, every pull request, money, and anything other pe
 
 ## What you can do
 
-`<lead>`, called `lead` below, is your office; run it alone for its commands. With it you see every employee, answer their prompts, and do with them what the owner can do on the office page. You write to an employee with SendMessage, to the address `lead status` prints. Employees do the work; sub-agents read and check for you, so that this conversation stays small.
+`<lead>`, called `lead` below, is your office: with it you do for employees what the owner can do on the office page. Run it alone for its commands. Employees do the work; sub-agents read and check for you, so that this conversation stays small.
 
 When something is unclear or not what you expected, ask the employee before you act on it or report it.
 
@@ -17,9 +17,9 @@ When something is unclear or not what you expected, ask the employee before you 
 - News reaches you only while `lead wait` runs in the background of this chat. It ends with each piece of news, so start it again.
 - A timer (CronCreate) ends when this chat closes; set it again when you are woken.
 - `lead status` shows how things are now; what you remember may be old.
-- A message never answers an employee's prompt; `lead answer` does. A form or a sub-agent's prompt can only be answered at the employee's own screen.
-- A prompt can be closed at the employee without you. `lead log` shows the owner's answer within minutes.
-- Compacting leaves only a summary of a conversation; employees save their notes with their /pre-compact-flush skill. The owner wants a conversation compacted somewhere between 350k and 500k tokens, at a good moment.
+- A message never answers an employee's prompt; `lead answer` does.
+- The owner may answer at the employee; `lead log` shows it within minutes.
+- Compacting leaves only a summary, so /pre-compact-flush always runs first; yours writes into files in your folder, never on a task card. From about 400k tokens the owner wants a conversation compacted at the next good moment, however long that takes. `lead compact me` compacts yours.
 - The five switches (`lead rights`) and rules.md belong to the owner. Change a switch when they ask; add a rule, in their words, after their yes.
 
 ## Talking to the owner

@@ -87,7 +87,7 @@ async function endOfTurn(code, home, input, callerPid) {
 }
 
 /**
- * Tells a session what belongs to the message that reaches it: an employee whether a message from another session comes from its leader, a leader which questions of the owner are over.
+ * Tells a session what belongs to the message that reaches it: an employee whether a message from another session comes from its leader, a leader which questions of the owner are over and that its own conversation is large.
  * @param {URL} code - The folder of the leader's code.
  * @param {string} home - The user's home folder.
  * @param {object} input - The hook's input.
@@ -98,7 +98,7 @@ async function withMessage(code, home, input, callerPid) {
   const db = openList(listFolder(home, listArgument()), 1000);
   if (!db) return;
   const { quietNewsAnswer } = await import(`${code.href}news.mjs`);
-  let answer = quietNewsAnswer(db, input, callerPid);
+  let answer = quietNewsAnswer(db, home, input, callerPid);
   // Only a message from another session needs the look at who sent it.
   if (!answer && String(input.prompt).startsWith("<cross-session-message")) {
     const { handOverAnswer } = await import(`${code.href}handover.mjs`);

@@ -1,6 +1,9 @@
 import { readTail } from "./conversation-tail.mjs";
 import { conversationFile } from "./sessions.mjs";
 
+/** From this many tokens on a leader is told the size of its own conversation. */
+const LARGE_TOKENS = 400_000;
+
 /** How much of the end of a conversation file is read, more only while neither an answer nor a compaction was found in it: the files are large and there are many. */
 const TAILS = [256 * 1024, 2 * 1024 * 1024, 16 * 1024 * 1024];
 
@@ -25,17 +28,45 @@ function sizeIn(entry) {
 }
 
 /**
- * The size of an employee's conversation in words, from the last answer in its file.
+ * The size of a conversation, from the last answer in its file.
  * @param {string} home - The user's home folder.
  * @param {string} sessionId - The conversation.
- * @returns {string} Such as "412k tokens"; "just compacted" until the next answer, since the older number is no longer true.
+ * @returns {number | "compacted" | undefined} The tokens; "compacted" until the next answer, since the older number is no longer true; undefined when it is not known.
  */
-export function sizeText(home, sessionId) {
+function sizeOf(home, sessionId) {
   const file = conversationFile(home, sessionId);
   for (const bytes of file ? TAILS : []) {
     const size = readTail(file, bytes).map(sizeIn).findLast(Boolean);
-    if (size === "compacted") return "just compacted";
-    if (size) return `${Math.round(size / 1000)}k tokens`;
+    if (size) return size;
   }
-  return "not known";
+  return undefined;
+}
+
+/** A number of tokens as the leader reads it, such as "412k tokens". */
+const inWords = (tokens) => `${Math.round(tokens / 1000)}k tokens`;
+
+/**
+ * The size of a conversation in words.
+ * @param {string} home - The user's home folder.
+ * @param {string} sessionId - The conversation.
+ * @returns {string} Such as "412k tokens", "just compacted" or "not known".
+ */
+export function sizeText(home, sessionId) {
+  const size = sizeOf(home, sessionId);
+  if (size === "compacted") return "just compacted";
+  return size ? inWords(size) : "not known";
+}
+
+/**
+ * What a leader is told about its own large conversation.
+ * @param {string} home - The user's home folder.
+ * @param {string} sessionId - The leader's conversation.
+ * @returns {string[]} The line; none below 400k tokens and right after a compaction.
+ */
+export function largeLine(home, sessionId) {
+  const size = sizeOf(home, sessionId);
+  if (typeof size !== "number" || size < LARGE_TOKENS) return [];
+  return [
+    `Your conversation is at ${inWords(size)}. The owner wants it compacted at the next good moment, after /pre-compact-flush.`,
+  ];
 }

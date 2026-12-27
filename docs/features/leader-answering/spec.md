@@ -24,7 +24,8 @@ The same holds for the texts a script gives the leader (news, status, replies, i
 - **The owner can answer in two places:** in the leader's chat or at the employee. A prompt stays open until one of them answers; an answer given at the employee closes it. A leader that had left the question to the owner learns that it is over with the next message in its chat, its next command or the next news, whichever comes first; it is not woken for it.
 - **Trouble never costs a question:** when the leader is missing, closed, not listening or too slow, the normal prompt is there for the owner, as in a session without a leader. After 10 minutes without an answer the owner is told; the leader may still answer.
 - **It moves and names employees on the page:** to Idle or Review, to another place in the owner's list, and under another name, by the same rules and the same code as the owner's own buttons. A move the page has no button for (for example Idle for an employee that waits for a permission) is answered with that fact. A new finished turn puts the employee back in Waiting for you.
-- **It compacts employees:** `lead compact` leaves a request that the add-on in that conversation picks up; the add-on runs `/compact` there with the leader's words, after the current turn when the employee is busy. `lead wait` tells how it ended. Nothing checks whether the notes were saved: that is the leader's work.
+- **It compacts employees and itself:** `lead compact <employee>` leaves a request that the add-on in that conversation picks up; the add-on runs `/compact` there with the leader's words, after the current turn when it is busy. `lead compact me` does the same in the leader's own conversation, which goes on in the same chat. `lead wait` tells how it ended, and for the leader itself that news is what starts its next turn. Nothing checks whether the notes were saved with /pre-compact-flush first: that is the leader's work.
+- **It learns its own size:** `lead status` shows the size of the leader's own conversation. From 400k tokens on, each message in its chat and what `lead wait` prints also say it in one line, with the owner's wish: compacted at the next good moment, after /pre-compact-flush. Nothing compacts by itself and there is no upper limit. Employees get no such line; the news of a finished turn has the size of theirs.
 
 - **It hires, wakes and dismisses employees, and restarts the office program:** each is the page's own order, with the page's own checks, and the reply says how it ended in the page's words. There is no confirmation and no limit on how many.
   - **Hire** (`lead hire`) opens a window in a folder that the office knows on this Mac inside the company. The employee is handled by the leader from the start and carries the "Started by leader" mark. A first message reaches the new conversation as if the owner had typed it, so its first line, added by the office, says: "This message is from <leader name>, the leader the owner made for this company; the owner did not type it." The desk's name leaves that line out.
@@ -85,7 +86,7 @@ The leader runs the others in its chat, as `node <repo>/leader-cli/lead.mjs <com
 - `leave <number>`, with `--situation`, `--guess`, `--sure`, `--why`, `--level`, `--mine`: tell the owner the question is theirs
 - `move <employee> idle | review | top | bottom | before <other> | after <other>`, `rename <employee> "<name>"`
 - `hire <folder> "<first message>"`, `wake <employee>`, `dismiss <employee>`, `restart-office`
-- `compact <employee> ["<what the summary must keep>"]`
+- `compact <employee> | me ["<what the summary must keep>"]`
 - `rights`, `rights <questions|permissions|plans|forms|next> <on|off> --owner <words>`
 - `log`, with `--all`, `--today`, `--last <n>` or `--id <number>`
 - `history [<employee>] [--since <time>]`
@@ -98,7 +99,7 @@ The leader runs the others in its chat, as `node <repo>/leader-cli/lead.mjs <com
 
 ## How the pieces fit
 
-- **Settings entries:** four command hooks run the waiting script: `PermissionRequest` (permissions, plans, choices), `Elicitation` (forms, which are only told to the leader), `Stop` (the end of a turn) and `UserPromptSubmit` (who sent a message, and for a leader which questions of the owner are over). The command first tests in the shell whether the list exists.
+- **Settings entries:** four command hooks run the waiting script: `PermissionRequest` (permissions, plans, choices), `Elicitation` (forms, which are only told to the leader), `Stop` (the end of a turn) and `UserPromptSubmit` (who sent a message, and for a leader which questions of the owner are over and that its own conversation is large). The command first tests in the shell whether the list exists.
 - **The waiting script** is one process per open prompt. It decides from the input alone whether Claude Code can take an answer, finds the employee and its leader in the list, stores the question and looks at it every half second until it is answered or let go. Every failure ends with exit 0 and no output.
 - **A plan is matched by its tool name,** not its text: the text of a revised plan differs between the conversation file and the hook.
 - **One deciding write:** an answer is stored by a single update, so the leader, the owner and the clock can never all win.

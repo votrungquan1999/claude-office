@@ -27,6 +27,7 @@ import {
   remoteLink,
   startOf,
 } from "./sessions.mjs";
+import { largeLine } from "./size.mjs";
 
 /** How long the waiting script looks again at a leader that does not listen, for the gap between two listening commands. */
 export const LISTENER_GAP_MS = 2000;
@@ -940,6 +941,7 @@ export async function waitForQuestions(ctx, env) {
           ...news.map((item) => item.text),
           ...fresh.map(describeQuestion),
           ...finished.map((turn) => turn.text),
+          ...largeLine(ctx.home, leader.session_id),
           rulesText(leader.company_folder),
         ].join("\n\n"),
       };

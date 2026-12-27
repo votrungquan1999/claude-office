@@ -44,8 +44,8 @@ function employeeLines(row, running, entry, now, size) {
 }
 
 /**
- * Everything the leader needs to know to go on after its memory was shortened: its employees as the office shows them, which rights are on, which questions are open and whose they are, and the owner's rules.
- * @param {{db: import("node:sqlite").DatabaseSync, home: string, leader: {company_folder: string}, table: Map<number, {started: string}>, page?: Record<string, {room: string, since?: string, ownerName?: string}>, now: number}} ctx - The list, the home folder, the leader, the process table, how the page shows the employees and the time.
+ * Everything the leader needs to know to go on after its memory was shortened: its employees as the office shows them, which rights are on, which questions are open and whose they are, the size of its own conversation, and the owner's rules.
+ * @param {{db: import("node:sqlite").DatabaseSync, home: string, leader: {company_folder: string, session_id: string}, table: Map<number, {started: string}>, page?: Record<string, {room: string, since?: string, ownerName?: string}>, now: number}} ctx - The list, the home folder, the leader, the process table, how the page shows the employees and the time.
  * @returns {{code: number, text: string}} The reply.
  */
 export function statusText(ctx) {
@@ -99,6 +99,7 @@ export function statusText(ctx) {
             `  - Question ${row.seq} from ${String(row.employee_name).replace(/\s+/g, " ")}: ${whose(row)}. The employee's own text:`,
             ...quoteQuestion(row),
           ])),
+      `Size of your conversation: ${sizeText(home, leader.session_id)}`,
       rulesText(folder),
     ].join("\n"),
   };

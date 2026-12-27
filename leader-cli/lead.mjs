@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { homedir } from "node:os";
 import { pathToFileURL } from "node:url";
-import { compactEmployee } from "./compact.mjs";
+import { compactConversation } from "./compact.mjs";
 import { listFolder, openList } from "./db.mjs";
 import { historyCommand } from "./history.mjs";
 import { logCommand } from "./log.mjs";
@@ -43,7 +43,7 @@ const COMMANDS = {
     "give-back <name | link | id>: give an employee back to the owner, with its undecided questions",
   wait: "wait: print what is new (questions, plans, prompts at an employee's screen, finished turns, how a compaction ended) and end; a finished turn is told once the owner has not typed at that employee for 5 minutes",
   status:
-    "status: your employees as the office page shows them, with the address and the size of each conversation, the owner's switches, the open questions and the owner's rules",
+    "status: your employees as the office page shows them, with the address and the size of each conversation and of yours, the owner's switches, the open questions and the owner's rules",
   show: "show <employee>: its last message whole, what the office page shows for it, the size of its conversation and when the owner last typed there",
   move: "move <employee> idle | review: put it in that room of the owner's page, until its next finished turn; move <employee> top | bottom | before <other employee> | after <other employee>: give it that place in the owner's list",
   rename:
@@ -55,7 +55,7 @@ const COMMANDS = {
   "restart-office":
     "restart-office: restart the office program of this Mac and say when it is back; conversations go on meanwhile",
   compact:
-    'compact <employee> ["<what the summary must keep>"]: run /compact in its conversation, after its current turn when it is busy; wait tells how it ended',
+    'compact <employee> | me ["<what the summary must keep>"]: run /compact in its conversation, or in yours, after the current turn when it is busy; wait tells how it ended; only the summary stays and this command saves no notes: have /pre-compact-flush run in that conversation first',
   answer:
     'answer <number> yes | no "<text the employee reads>" | choose "<pick>" ... [--why "<reason>"] [--level <not_severe|medium|severe>] [--sure <0-100>] [--owner "<the owner\'s words>"] [--where chat|employee] [--rule "<a line of rules.md>"] [--small]: answer a permission, a plan or a multiple-choice question, with one pick per question in order, an option\'s label or your own text; a yes carries no words; the options are notes for the record, and --small puts a choice on the owner\'s review list',
   leave:
@@ -118,7 +118,7 @@ async function runCommand(ctx, command, argv, env) {
     return await wakeOrDismiss(ctx, command, argv.slice(1), COMMANDS[command]);
   if (command === "restart-office") return await restartOffice(ctx);
   if (command === "compact" && argv[1]?.trim())
-    return compactEmployee(ctx, argv.slice(1));
+    return compactConversation(ctx, argv.slice(1));
   if (command === "take-over" && argv[1] === "--all") return takeOverAll(ctx);
   // A name of several words may come without quotes; its first word alone could fit somebody else.
   const name = argv.slice(1).join(" ").trim();
