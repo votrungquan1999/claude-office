@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
 import { createList, listFolder } from "../../leader-cli/db.mjs";
+import { leaderHireMessage } from "../../src/shared/leader-hire.mjs";
 import { firstMessage as leaderStartMessage } from "../leader/prepare";
 import { leaderWorld, until } from "./leader-world";
 import { useLiveProcesses } from "./live-process";
@@ -80,6 +81,16 @@ function lines(cwd: string) {
         [{ type: "tool_result", tool_use_id: id, content: "SECRET OUTPUT" }],
         fields,
       ),
+    sends: (id: string, messageId: string) =>
+      user([{ type: "tool_result", tool_use_id: id, content: [] }], {
+        toolUseResult: { success: true, msg_id: messageId },
+      }),
+    /** The mark of a message from another session. */
+    from: (messageId: string, body: string) => ({
+      kind: "peer",
+      msg_id: messageId,
+      body,
+    }),
   };
 }
 
@@ -238,6 +249,86 @@ describe("the record of what was said", () => {
     expect(entries(world).map((entry) => entry.said)).toEqual([
       ...copied.map((entry) => entry.said),
       "now go on",
+    ]);
+  });
+
+  it("holds every message of the leader with what the employee said before it, also one from before a /clear and the first message of a hire", async () => {
+    // Given a leader that sent one message before a /clear and one after it, and an ordinary session that sent one too
+    const world = await leaderWorld(processes);
+    const own = lines(join(world.company, "leader"));
+    world.fake.addTranscript(randomUUID(), [
+      own.typed("tell Anna to run the tests"),
+      own.calls("toolu_1", "SendMessage", { message: "run the tests" }),
+      own.sends("toolu_1", "message-1"),
+    ]);
+    world.fake.addTranscript(world.leader.session_id, [
+      own.calls("toolu_2", "SendMessage", { message: "then stop" }),
+      own.sends("toolu_2", "message-2"),
+    ]);
+    const other = lines(world.company);
+    world.fake.addTranscript(randomUUID(), [
+      other.calls("toolu_3", "SendMessage", { message: "hello" }),
+      other.sends("toolu_3", "message-3"),
+    ]);
+    // And all of that is copied before the busy employee receives any of it
+    await copy(world.fake.home);
+
+    // When an employee receives them, one of them while it works, and a hire starts with the leader's first message
+    const anna = lines(world.company);
+    const annaId = randomUUID();
+    world.fake.addTranscript(annaId, [
+      anna.says("The code is ready."),
+      anna.user("<cross-session-message>run the tests", {
+        origin: anna.from("message-1", "run the tests"),
+      }),
+      anna.says("All tests pass."),
+      anna.user("<cross-session-message>hello", {
+        origin: anna.from("message-3", "hello"),
+      }),
+      anna.says("I said hello back."),
+      anna.line({
+        type: "attachment",
+        attachment: {
+          type: "queued_command",
+          prompt: "<cross-session-message>then stop",
+          origin: anna.from("message-2", "then stop"),
+        },
+      }),
+    ]);
+    const hired = lines(world.company);
+    const hiredId = randomUUID();
+    const firstMessage = leaderHireMessage("acme leader", "write the page");
+    world.fake.addTranscript(hiredId, [hired.typed(firstMessage)]);
+    await copy(world.fake.home);
+
+    // Then the leader's messages are there, each with the employee's words since the one before, and the ordinary session's is not
+    const messages = entries(world).filter((entry) => entry.kind !== "typed");
+    expect(
+      messages.map(({ kind, session_id, said_before, said }) => ({
+        kind,
+        session_id,
+        said_before,
+        said,
+      })),
+    ).toEqual([
+      {
+        kind: "leader",
+        session_id: hiredId,
+        said_before: null,
+        said: firstMessage,
+      },
+      {
+        kind: "leader",
+        session_id: annaId,
+        said_before: "The code is ready.",
+        said: "run the tests",
+      },
+      {
+        kind: "leader",
+        session_id: annaId,
+        said_before: "All tests pass.\n\nI said hello back.",
+        said: "then stop",
+      },
     ]);
   });
 });

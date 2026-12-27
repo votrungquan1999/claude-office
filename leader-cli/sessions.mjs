@@ -365,6 +365,23 @@ function readHead(path) {
 }
 
 /**
+ * The folder a conversation started in, which is the first one its file names.
+ * @param {string} file - The conversation file.
+ * @returns {string | undefined} The folder, or undefined when the first part of the file names none.
+ */
+export function startFolder(file) {
+  for (const line of readHead(file)?.split("\n") ?? []) {
+    try {
+      const { cwd } = JSON.parse(line);
+      if (cwd) return cwd;
+    } catch {
+      // Not a whole record.
+    }
+  }
+  return undefined;
+}
+
+/**
  * The saved file of a conversation.
  * @param {string} home - The user's home folder.
  * @param {string} sessionId - The conversation.

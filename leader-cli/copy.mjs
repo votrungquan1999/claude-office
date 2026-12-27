@@ -4,7 +4,9 @@ import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
+import { isLeaderHireMessage } from "../src/shared/leader-hire.mjs";
 import { listFolder, openList, removeOld } from "./db.mjs";
+import { realFolder, startFolder } from "./sessions.mjs";
 import { isTyped, textOf } from "./show.mjs";
 
 /** What a line that matters holds; the other lines are most of a conversation and are not parsed. */
@@ -33,6 +35,7 @@ function conversationFiles(home) {
  */
 function wordsOf(content) {
   if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
   return content
     .filter((block) => block?.type === "text")
     .map((block) => block.text)
@@ -86,12 +89,30 @@ function answerOf(entry, calls) {
 }
 
 /**
+ * What somebody told this conversation in a line: the owner's typing, a leader's first message to its hire, or a message from another session.
+ * @param {object} entry - The line.
+ * @returns {{kind: "typed" | "leader", said: string, messageId?: string} | undefined} The words; `messageId` is there when only the sender's own conversation tells whether a leader sent them.
+ */
+function toldIn(entry) {
+  const words = wordsOf(entry.attachment?.prompt ?? entry.message?.content);
+  if (isTyped(entry)) return { kind: "typed", said: words };
+  if (entry.type === "user" && isLeaderHireMessage(words)) {
+    return { kind: "leader", said: words };
+  }
+  const origin = entry.origin ?? entry.attachment?.origin;
+  return origin?.kind === "peer" && origin.msg_id
+    ? { kind: "leader", said: origin.body, messageId: origin.msg_id }
+    : undefined;
+}
+
+/**
  * Reads what is copied from one conversation.
  * @param {string} file - The conversation file.
- * @returns {Promise<object[]>} The entries, oldest first.
+ * @returns {Promise<{entries: object[], sent: string[]}>} The entries, oldest first, and the numbers of the messages this conversation sent to others.
  */
 async function readConversation(file) {
   const found = [];
+  const sent = [];
   const calls = new Map();
   const seen = new Set();
   let folder = "";
@@ -122,19 +143,25 @@ async function readConversation(file) {
       continue;
     }
     const base = { id: entry.uuid, at: Date.parse(entry.timestamp) };
-    if (isTyped(entry)) {
-      const said = wordsOf(entry.attachment?.prompt ?? entry.message?.content);
-      found.push({ ...base, kind: "typed", wrote, said });
+    const told = toldIn(entry);
+    if (told) {
+      found.push({ ...base, wrote, ...told });
       wrote = [];
       continue;
     }
-    const answer = entry.type === "user" ? answerOf(entry, calls) : undefined;
+    if (entry.type !== "user") continue;
+    // Claude Code gives a message the same number here, at the sender, as at the receiver.
+    if (entry.toolUseResult?.msg_id) sent.push(entry.toolUseResult.msg_id);
+    const answer = answerOf(entry, calls);
     if (answer) {
       found.push({ ...base, kind: "answer", wrote: [...wrote], ...answer });
     }
   }
   const sessionId = basename(file, ".jsonl");
-  return found.map((item) => ({ ...item, sessionId, folder }));
+  return {
+    entries: found.map((item) => ({ ...item, sessionId, folder })),
+    sent,
+  };
 }
 
 /**
@@ -149,13 +176,24 @@ async function copyConversations(db, home) {
   const { since } = db
     .prepare("SELECT COALESCE(MAX(saved_at), 0) AS since FROM record")
     .get();
+  const leaderFolders = db
+    .prepare("SELECT folder FROM companies")
+    .all()
+    .map((company) => realFolder(join(company.folder, "leader")));
   const found = [];
+  const sentByLeaders = new Set();
   const unread = [];
   for (const file of conversationFiles(home)) {
     // One conversation that cannot be read does not cost the others.
     try {
-      if (statSync(file).mtimeMs < since) continue;
-      found.push(...(await readConversation(file)));
+      const byLeader = leaderFolders.includes(
+        realFolder(startFolder(file) ?? ""),
+      );
+      // A leader's is always read: a busy employee can receive a message long after it was sent.
+      if (!byLeader && statSync(file).mtimeMs < since) continue;
+      const { entries, sent } = await readConversation(file);
+      found.push(entries);
+      if (byLeader) for (const id of sent) sentByLeaders.add(id);
     } catch (error) {
       unread.push(`${file}: ${error?.message}`);
     }
@@ -165,19 +203,29 @@ async function copyConversations(db, home) {
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
   );
   db.exec("BEGIN IMMEDIATE");
-  for (const item of found) {
-    add.run(
-      item.id,
-      startedAt,
-      item.at,
-      item.kind,
-      item.sessionId,
-      item.folder,
-      item.callId ?? null,
-      item.wrote.filter(Boolean).join("\n\n") || null,
-      item.asked ?? null,
-      item.said,
-    );
+  for (const entries of found) {
+    let earlier = [];
+    for (const item of entries) {
+      const wrote = [...earlier, ...item.wrote];
+      if (item.messageId && !sentByLeaders.has(item.messageId)) {
+        // An ordinary session's message is not copied, so what stood before it goes to the next entry.
+        earlier = wrote;
+        continue;
+      }
+      if (item.kind !== "answer") earlier = [];
+      add.run(
+        item.id,
+        startedAt,
+        item.at,
+        item.kind,
+        item.sessionId,
+        item.folder,
+        item.callId ?? null,
+        wrote.filter(Boolean).join("\n\n") || null,
+        item.asked ?? null,
+        item.said,
+      );
+    }
   }
   db.exec("COMMIT");
   return unread;
