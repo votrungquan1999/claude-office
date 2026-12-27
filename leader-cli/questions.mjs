@@ -1522,16 +1522,27 @@ export async function answerQuestion(ctx, args, env = process.env) {
 /**
  * Reads the words after `leave`.
  * @param {string[]} args - The arguments after `leave`.
- * @returns {{seq: number, level: string, guesses: string[], mine: number[]} | {error: string}} The reading (the owner's question numbers, empty when not named), or what is wrong; the level and the guesses are notes and may be missing.
+ * @returns {{seq: number, level: string, situation?: string, guesses: {guess?: string, sure?: string, why?: string}[], mine: number[]} | {error: string}} The reading (the owner's question numbers, empty when not named), or what is wrong; everything but the number is a note and may be missing.
  */
 function readLeaveArgs(args) {
   const words = [];
   const guesses = [];
   let level = "";
   let mine = "";
+  let situation;
+  /** Adds a note to the last guess; one that comes before any guess belongs to the first. */
+  const note = (name, text) => {
+    if (guesses.length === 0) guesses.push({});
+    guesses[guesses.length - 1][name] = text;
+  };
   for (let index = 0; index < args.length; index++) {
     const arg = args[index];
-    if (arg === "--guess") guesses.push(args[++index] ?? "");
+    if (arg === "--guess") {
+      if (guesses.length !== 1 || "guess" in guesses[0]) guesses.push({});
+      note("guess", args[++index] ?? "");
+    } else if (arg === "--sure") note("sure", args[++index] ?? "");
+    else if (arg === "--why") note("why", args[++index] ?? "");
+    else if (arg === "--situation") situation = args[++index] ?? "";
     else if (arg === "--mine") mine = args[++index] ?? "";
     else if (arg === "--level") level = args[++index] ?? "";
     else words.push(arg);
@@ -1548,13 +1559,14 @@ function readLeaveArgs(args) {
   return {
     seq,
     level: LEVELS.includes(level) ? level : "",
+    situation,
     guesses,
     mine: owners,
   };
 }
 
 /**
- * Leaves a question to the owner, with the leader's own guess and how severe it is.
+ * Leaves a question to the owner; the leader's notes are kept in a line of their own each time, so a later guess never covers an earlier one.
  * @param {{db: import("node:sqlite").DatabaseSync, home: string, leader: {id: string, company_folder: string}, table: Map<number, {started: string}>, now: number}} ctx - The list, the leader and the process table.
  * @param {string[]} args - The arguments after `leave`.
  * @returns {{code: number, text: string}} The reply.
@@ -1599,7 +1611,7 @@ export function leaveQuestion(ctx, args) {
     }
     const parts = JSON.parse(question.parts ?? "[]");
     for (const [index, part] of parts.entries()) {
-      part.guess = (read.guesses[index] ?? part.guess ?? "").trim();
+      part.guess = (read.guesses[index]?.guess ?? part.guess ?? "").trim();
       if (read.mine.length > 0) part.mine = read.mine.includes(index + 1);
     }
     const level = read.level || question.level;
@@ -1607,6 +1619,19 @@ export function leaveQuestion(ctx, args) {
       `UPDATE questions SET state = 'with_owner', owner_reason = COALESCE(owner_reason, 'left'), level = ?, parts = ?, left_to_owner_at = COALESCE(left_to_owner_at, ?), rev = rev + 1
        WHERE id = ? AND state IN ('open', 'with_owner')`,
     ).run(level, JSON.stringify(parts), now, question.id);
+    addLog(db, {
+      at: now,
+      folder: leader.company_folder,
+      leaderId: leader.id,
+      kind: "leave",
+      detail: {
+        question: question.id,
+        level: read.level,
+        situation: read.situation,
+        guesses: read.guesses,
+        mine: read.mine,
+      },
+    });
     db.exec("COMMIT");
     return {
       code: 0,

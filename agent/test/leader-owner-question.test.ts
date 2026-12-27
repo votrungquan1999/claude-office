@@ -1,3 +1,5 @@
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { remoteLink } from "../../leader-cli/sessions.mjs";
 import { remoteControlUrl } from "../../src/office/remoteControl";
@@ -318,6 +320,67 @@ describe("a question the leader leaves to the owner", () => {
     expect(
       world.db.prepare("SELECT state, closed_reason FROM questions").get(),
     ).toMatchObject({ state: "closed", closed_reason: "script_killed" });
+  });
+
+  it("keeps what the leader thought each time it left the question, and the owner's rules whenever they changed", async () => {
+    // Given an employee that asks two questions in one prompt, and one rule of the owner
+    const world = await leaderWorld(processes);
+    const rules = join(world.company, "leader", "rules.md");
+    writeFileSync(rules, "Always allow ls\n");
+    const anna = await world.addEmployee("Anna");
+    const listening = await world.listen();
+    world.ask(
+      anna,
+      choicePayload(anna.sessionId, world.company, [
+        { question: "Which colour?", options: [{ label: "blue" }] },
+        { question: "Which size?", options: [{ label: "big" }] },
+      ]),
+    );
+    await listening.heard;
+
+    // When the leader leaves it with its notes, again with another guess after the rules changed, and once without notes
+    const first = await world.lead([
+      "leave",
+      "1",
+      "--situation",
+      "She builds the shop page.",
+      "--guess",
+      "blue",
+      "--sure",
+      "80",
+      "--why",
+      "the logo is blue",
+      "--guess",
+      "big",
+    ]);
+    writeFileSync(rules, "Always allow ls\nNever red\n");
+    const second = await world.lead(["leave", "1", "--guess", "dark blue"]);
+    const third = await world.lead(["leave", "1"]);
+
+    // Then every time is kept as it was said
+    expect([first.code, second.code, third.code]).toEqual([0, 0, 0]);
+    const kept = (kind: string) =>
+      world.db
+        .prepare("SELECT detail FROM log WHERE kind = ? ORDER BY id")
+        .all(kind)
+        .map((row) => JSON.parse((row as { detail: string }).detail));
+    expect(kept("leave")).toMatchObject([
+      {
+        situation: "She builds the shop page.",
+        guesses: [
+          { guess: "blue", sure: "80", why: "the logo is blue" },
+          { guess: "big" },
+        ],
+      },
+      { guesses: [{ guess: "dark blue" }] },
+      { guesses: [] },
+    ]);
+
+    // And the rules are kept once per text, not once per command
+    expect(kept("rules")).toEqual([
+      { text: "Always allow ls\n" },
+      { text: "Always allow ls\nNever red\n" },
+    ]);
   });
 });
 

@@ -29,6 +29,7 @@ import {
   waitForQuestions,
 } from "./questions.mjs";
 import { rightsCommand } from "./rights.mjs";
+import { keepRules } from "./rules.mjs";
 import { readProcessTable } from "./sessions.mjs";
 import { showEmployee } from "./show.mjs";
 import { statusText } from "./status.mjs";
@@ -57,7 +58,7 @@ const COMMANDS = {
   answer:
     'answer <number> yes | no "<text the employee reads>" | choose "<pick>" ... [--why "<reason>"] [--level <not_severe|medium|severe>] [--sure <0-100>] [--owner "<the owner\'s words>"] [--where chat|employee] [--rule "<a line of rules.md>"] [--small]: answer a permission, a plan or a multiple-choice question, with one pick per question in order, an option\'s label or your own text; a yes carries no words; the options are notes for the record, and --small puts a choice on the owner\'s review list',
   leave:
-    "leave <number> [--guess \"<your guess>\" ...] [--level <not_severe|medium|severe>] [--mine <numbers>]: make a question the owner's, with one guess per question of the prompt; --mine names the ones that are the owner's; you can still answer it; one undecided for 10 minutes becomes the owner's by itself",
+    'leave <number> [--situation "<what is going on>"] [--guess "<your guess>" [--sure <0-100>] [--why "<reason>"]] ... [--level <not_severe|medium|severe>] [--mine <numbers>]: make a question the owner\'s, with one guess per question of the prompt, each followed by how sure you are and why; all of these are notes for the record, and leaving it again adds new ones without changing the old; --mine names the ones that are the owner\'s; you can still answer it; one undecided for 10 minutes becomes the owner\'s by itself',
   log: "log: what was decided since the last plain log, the small choices first; log --all: each of those decisions in full; log --today | --last <n> | --id <number>: another period or one decision",
   rights:
     "rights | rights <questions|permissions|plans|forms|next> <on|off> --owner \"<the owner's words>\": show the owner's five switches, or change one",
@@ -167,6 +168,7 @@ export async function run(allArgs, env) {
         text: "This company has another leader: you are an ordinary session now.",
       };
     }
+    keepRules(db, leader, Date.now());
     const ctx = { db, home: homedir(), leader, table, now: Date.now() };
     if (command === "wait") return await waitForQuestions(ctx, env);
     // These name an employee, who may have another name on the page, or say how the page shows it.
