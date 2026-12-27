@@ -633,6 +633,24 @@ describe("a question the owner settles at the employee", () => {
       },
     );
 
+    it("reaches the leader together with the owner's next message in its chat, and only once", async () => {
+      // Given a question of the owner that was settled at the employee
+      const { world } = await leftAndSettled();
+      const writes = {
+        hook_event_name: "UserPromptSubmit",
+        session_id: world.leader.session_id,
+        prompt: "what is still open?",
+      };
+
+      // When the owner writes to the leader, and once more
+      const first = await world.ask(world.claude, writes).done;
+      const second = await world.ask(world.claude, writes).done;
+
+      // Then the first message comes with the news that the question is over, and the second with nothing
+      expect(first.stdout).toContain(OVER);
+      expect(second.stdout).toBe("");
+    });
+
     it("still prints the reply when the list cannot note that the leader was told", async () => {
       // Given a question of the owner that was settled at the employee, and a list that refuses the note
       const { world } = await leftAndSettled();

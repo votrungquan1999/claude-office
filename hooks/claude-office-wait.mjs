@@ -87,18 +87,23 @@ async function endOfTurn(code, home, input, callerPid) {
 }
 
 /**
- * Tells the employee, with a message from another session, whether that session is its leader.
+ * Tells a session what belongs to the message that reaches it: an employee whether a message from another session comes from its leader, a leader which questions of the owner are over.
  * @param {URL} code - The folder of the leader's code.
  * @param {string} home - The user's home folder.
  * @param {object} input - The hook's input.
  * @param {number} callerPid - The session's process.
  */
-async function handOver(code, home, input, callerPid) {
+async function withMessage(code, home, input, callerPid) {
   const { listFolder, openList } = await import(`${code.href}db.mjs`);
   const db = openList(listFolder(home, listArgument()), 1000);
   if (!db) return;
-  const { handOverAnswer } = await import(`${code.href}handover.mjs`);
-  const answer = handOverAnswer(db, home, input, callerPid);
+  const { quietNewsAnswer } = await import(`${code.href}news.mjs`);
+  let answer = quietNewsAnswer(db, input, callerPid);
+  // Only a message from another session needs the look at who sent it.
+  if (!answer && String(input.prompt).startsWith("<cross-session-message")) {
+    const { handOverAnswer } = await import(`${code.href}handover.mjs`);
+    answer = handOverAnswer(db, home, input, callerPid);
+  }
   if (answer) {
     await new Promise((resolve) =>
       process.stdout.write(`${JSON.stringify(answer)}\n`, resolve),
@@ -120,10 +125,7 @@ try {
     leave();
   }
   if (input?.hook_event_name === "UserPromptSubmit") {
-    // Every prompt of every session passes here, so anything but a message from another session ends at once.
-    if (String(input.prompt).startsWith("<cross-session-message")) {
-      await handOver(code, home, input, callerPid);
-    }
+    await withMessage(code, home, input, callerPid);
     leave();
   }
   const questions = await import(`${code.href}questions.mjs`);

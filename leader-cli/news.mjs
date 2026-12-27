@@ -68,6 +68,30 @@ export function takeQuietNews(db, companyFolder) {
 }
 
 /**
+ * What a leader is told together with a message that reaches its chat: which questions it takes to be the owner's are over.
+ * @param {import("node:sqlite").DatabaseSync} db - The list.
+ * @param {{session_id?: unknown}} input - The prompt hook's input.
+ * @param {number} callerPid - The session's process.
+ * @returns {object | undefined} The hook's answer; none for a session that is no leader, or with nothing to tell.
+ */
+export function quietNewsAnswer(db, input, callerPid) {
+  // The process counts too, since a leader that typed /clear has a new conversation in the same process.
+  const leader = db
+    .prepare(
+      "SELECT company_folder FROM leaders WHERE state = 'active' AND (session_id = ? OR pid = ?)",
+    )
+    .get(String(input.session_id), callerPid);
+  const over = leader ? takeQuietNews(db, leader.company_folder) : [];
+  if (over.length === 0) return undefined;
+  return {
+    hookSpecificOutput: {
+      hookEventName: "UserPromptSubmit",
+      additionalContext: over.join("\n"),
+    },
+  };
+}
+
+/**
  * Who is reading: the leader's process and the conversation it is in; news counts as handled only for the same one.
  * @typedef {{pid: number | null, procStart: string, session: string}} Reader
  */

@@ -351,3 +351,35 @@ describe("an answer the leader gives when it is not sure", () => {
     });
   });
 });
+
+describe("a message from another session", () => {
+  const processes = useLiveProcesses();
+
+  it("comes with a note for the employee when its leader sent it, and with none when anybody else did", async () => {
+    // Given an employee, its leader and another session, each with its own address
+    const world = await leaderWorld(processes);
+    const anna = await world.addEmployee("Anna");
+    const ben = await world.addEmployee("Ben");
+    world.fake.updateSession(world.leader.session_id, {
+      messagingSocketPath: "/tmp/leader.sock",
+    });
+    world.fake.updateSession(ben.sessionId, {
+      messagingSocketPath: "/tmp/ben.sock",
+    });
+    const receives = (socket: string) =>
+      world.ask(anna, {
+        hook_event_name: "UserPromptSubmit",
+        session_id: anna.sessionId,
+        prompt: `<cross-session-message from="uds:${socket}" from-name="x">\ngo on\n</cross-session-message>`,
+      }).done;
+
+    // When each of them writes to the employee
+    const fromLeader = await receives("/tmp/leader.sock");
+    const fromBen = await receives("/tmp/ben.sock");
+
+    // Then only the leader's message carries the note
+    expect(fromLeader.stdout).toContain("acme leader");
+    expect(fromLeader.stdout).toContain("your leader");
+    expect(fromBen.stdout).toBe("");
+  });
+});
