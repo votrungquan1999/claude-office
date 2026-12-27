@@ -149,7 +149,7 @@ describe("a leader on the office page", () => {
     // Then its window resumes the conversation under its name, in auto mode, and tells it that it is still the leader
     const script = world.terminal.opened.at(-1) ?? "";
     expect(readFileSync(script, "utf8")).toContain(
-      `--resume ${leader.sessionId} --remote-control --name 'acme leader' --permission-mode auto`,
+      `--resume ${leader.sessionId} --remote-control --name 'acme leader' --settings '{"agentPushNotifEnabled":true}' --permission-mode auto`,
     );
     expect(
       readFileSync(script.replace(/\.command$/, ".msg"), "utf8"),
@@ -206,7 +206,7 @@ describe("a leader on the office page", () => {
     const claude = await world.comeUp(first, "acme leader", own);
     world.terminal.showCommandLine(
       claude.pid,
-      `${process.execPath} --remote-control --session-id ${first} --name acme leader --permission-mode auto -- hello`,
+      `${process.execPath} --remote-control --session-id ${first} --name acme leader --settings {"agentPushNotifEnabled":true} --permission-mode auto -- hello`,
     );
     await world.lead(claude, ["status"]);
 

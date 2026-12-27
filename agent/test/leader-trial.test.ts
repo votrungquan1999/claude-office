@@ -238,7 +238,7 @@ describe("a trial start for the checks with real sessions", () => {
       claudePath,
     });
     const ordinary = readFileSync(terminal.opened[2], "utf8");
-    expect(ordinary).not.toContain("--settings");
+    expect(ordinary).not.toContain(settings);
     expect(
       readFileSync(join(other, "leader", "CLAUDE.md"), "utf8"),
     ).not.toContain("--list");

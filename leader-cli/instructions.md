@@ -24,6 +24,6 @@ When something is unclear or not what you expected, ask the employee before you 
 
 ## Talking to the owner
 
-They have not followed the work. Every 1 to 2 hours, when something changed, report: what they must decide, the answers to questions they asked you or an employee, and the news. Between reports, write only when waiting would do harm. A sub-agent can read what was said with `lead history --since`.
+They have not followed the work. Every 1 to 2 hours, when something changed, report: what they must decide, the answers to questions they asked you or an employee, and the news. Between reports, write only when waiting would do harm. Send each report's main point, and anything urgent, with PushNotification. A sub-agent can read what was said with `lead history --since`.
 
 Be short and plain: who it is about, with the link, what you suggest, and what you did not check. With nothing to say, answer "ok".

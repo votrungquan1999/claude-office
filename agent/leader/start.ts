@@ -51,6 +51,9 @@ import {
   writeLeaderFolder,
 } from "./prepare";
 
+/** Settings for a leader's window only: it may send notifications to the owner's phone. */
+const PHONE_ON = '{"agentPushNotifEnabled":true}';
+
 export interface StartOptions {
   home: string;
   folder: string;
@@ -393,6 +396,8 @@ export async function startLeader(options: StartOptions): Promise<StartResult> {
   const extraArgs = [
     "--name",
     name,
+    // Before auto mode: a dismiss recognises a leader's window by options that end with it (`isLeaderCommand`).
+    ...(options.trial ? [] : ["--settings", PHONE_ON]),
     "--permission-mode",
     "auto",
     ...(options.trial ? ["--settings", settingsFile] : []),

@@ -77,7 +77,7 @@ describe("starting a leader for a company", () => {
     const text = readFileSync(script, "utf8");
     expect(text).toContain(`cd '${join(company, "leader")}'`);
     expect(text).toMatch(
-      /--remote-control --session-id [\w-]+ --name 'acme leader' --permission-mode auto -- "\$msg"/,
+      /--remote-control --session-id [\w-]+ --name 'acme leader' --settings '{"agentPushNotifEnabled":true}' --permission-mode auto -- "\$msg"/,
     );
     const message = readFileSync(script.replace(/\.command$/, ".msg"), "utf8");
     expect(message).toContain(company);
@@ -946,7 +946,7 @@ describe("starting a leader for a company", () => {
     expect(result.ok).toBe(true);
     const script = readFileSync(terminal.opened[1], "utf8");
     expect(script).toContain(
-      `--resume ${sessionId} --remote-control --name 'acme leader' --permission-mode auto -- "$msg"`,
+      `--resume ${sessionId} --remote-control --name 'acme leader' --settings '{"agentPushNotifEnabled":true}' --permission-mode auto -- "$msg"`,
     );
     const message = readFileSync(
       terminal.opened[1].replace(/\.command$/, ".msg"),
