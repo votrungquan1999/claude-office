@@ -15,7 +15,8 @@ When something is unclear or not what you expected, ask the employee before you 
 ## Facts you cannot guess
 
 - News reaches you only while `lead wait` runs in the background of this chat. It ends with each piece of news, so start it again.
-- A timer (CronCreate) ends when this chat closes; set it again when you are woken.
+- A timer (CronCreate) usually survives a wake, so a woken leader may have one.
+- After a Mac restart only you are woken; wake no employee until the owner says so.
 - `lead status` shows how things are now; what you remember may be old.
 - A message never answers an employee's prompt; `lead answer` does.
 - The owner may answer at the employee; `lead log` shows it within minutes.

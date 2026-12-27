@@ -186,14 +186,18 @@ function checkCompany(options: StartOptions, folder: string): Checked {
   const nested = nestedRunningLeader(peek, home, folder, table, now);
   const foreign = foreignInstructions(folder, peek);
   peek.close();
+  // A closed leader comes back by itself, so only Dismiss ends it; a trial's leader is not in the office's list and stays closed.
+  const endIt = options.trial
+    ? "close it first"
+    : "dismiss it on the office page first";
   if (nested) {
     return refuse(
-      `${nested.name} of ${nested.company_folder} is running inside or around this folder: close it first, an office has one leader for a folder and the ones in it.`,
+      `${nested.name} of ${nested.company_folder} is running inside or around this folder: ${endIt}, an office has one leader for a folder and the ones in it.`,
     );
   }
   if (active && state === "running") {
     return refuse(
-      `${active.name} of ${folder} is running${link ? ` (${link})` : ""}: close it first.`,
+      `${active.name} of ${folder} is running${link ? ` (${link})` : ""}: ${endIt}.`,
     );
   }
   if (active && state === "starting") {

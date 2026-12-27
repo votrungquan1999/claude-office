@@ -425,7 +425,7 @@ describe("starting a leader for a company", () => {
       expect(result.message).toContain(
         "https://claude.ai/code/session_leader1",
       );
-      expect(result.message).toContain("close it first");
+      expect(result.message).toContain("dismiss it on the office page first");
       expect(terminal.opened).toHaveLength(1);
       expect(db.prepare("SELECT state FROM leaders").all()).toEqual([
         { state: "active" },

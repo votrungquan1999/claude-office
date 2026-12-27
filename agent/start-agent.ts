@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { MongoClient } from "mongodb";
 import { z } from "zod";
 import { ensureIndexes } from "../src/db/indexes";
+import { orderWake } from "../src/lib/owner-orders";
 import type { CommandDocument } from "../src/shared/commands";
 import { readAgentCommit } from "./agent-code";
 import {
@@ -32,7 +33,7 @@ import { startKanbanWatch } from "./kanban-watch";
 import { cleanLaunchFiles, KeptDesks } from "./kept";
 import { cleanAddonFiles } from "./leader/addon-files";
 import { startCopying } from "./leader/copy";
-import { readLeaderFacts } from "./leader/facts";
+import { isEndedLeader, readLeaderFacts } from "./leader/facts";
 import { createPageActions } from "./leader/page-actions";
 import { OfficeStatusFile } from "./office-status";
 import { readProcessStart } from "./process-start";
@@ -321,6 +322,29 @@ export async function startAgent(options: AgentOptions): Promise<RunningAgent> {
   const leaderTimer = setInterval(refreshLeaders, options.leaderPollMs ?? 1000);
   leaderTimer.unref();
 
+  /** The leaders the last check found asleep; empty at the start, so one that ended while the office program was off is woken too. */
+  let asleepLeaders = new Set<string>();
+  /** Orders the page's Wake once for each leader that ended without a dismiss; a dismissed one went home and is not found. */
+  const wakeEndedLeaders = async (table: ProcessTable) => {
+    // Read from the saved desks, because a wake is accepted only for a desk saved as not running.
+    const rows = await db
+      .collection<{ sessionId: string }>("sessions")
+      .find({ machineId, leaderRole: "leader", notRunning: true })
+      .toArray();
+    // A desk is saved as not running when its conversation ends, which can be before its process is gone and also happens at /clear.
+    const asleep = new Set(
+      rows
+        .map((row) => row.sessionId)
+        .filter((sessionId) => isEndedLeader(home, sessionId, table, now())),
+    );
+    for (const sessionId of asleep) {
+      if (!asleepLeaders.has(sessionId)) {
+        await orderWake(db, { machineId, sessionId });
+      }
+    }
+    asleepLeaders = asleep;
+  };
+
   const reconcile = async () => {
     refreshLeaders();
     await reconcileSessions(home, tracker);
@@ -333,6 +357,7 @@ export async function startAgent(options: AgentOptions): Promise<RunningAgent> {
     );
     cleanLaunchFiles(kept, home, registered);
     if (isRegistryReadable(home)) cleanAddonFiles(home, registered, now());
+    await wakeEndedLeaders(table);
   };
   const reconcileTimer = setInterval(
     () =>

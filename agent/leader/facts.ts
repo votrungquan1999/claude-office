@@ -1,8 +1,13 @@
 import { existsSync } from "node:fs";
 import { listFile, listFolder, openList } from "../../leader-cli/db.mjs";
-import { joinLeader, leaderFacts } from "../../leader-cli/members.mjs";
+import {
+  joinLeader,
+  leaderFacts,
+  leaderState,
+} from "../../leader-cli/members.mjs";
 import { readProcessTable } from "../../leader-cli/sessions.mjs";
 import type { LeaderRole } from "../../src/shared/session";
+import type { ProcessTable } from "../reconcile";
 
 /** What one conversation is to its company's leader. */
 export interface LeaderFact {
@@ -54,6 +59,37 @@ export function companyLedBy(
       )
       .get(sessionId) as { company_folder: string } | undefined;
     return row?.company_folder;
+  } finally {
+    db.close();
+  }
+}
+
+/**
+ * Whether a conversation is a company's leader whose process is gone; a wake is refused while that process still runs.
+ * @param home - The user's home folder.
+ * @param sessionId - The conversation.
+ * @param table - The process table.
+ * @param now - Epoch milliseconds.
+ * @returns True when it leads a company and its process is gone.
+ */
+export function isEndedLeader(
+  home: string,
+  sessionId: string,
+  table: ProcessTable,
+  now: number,
+): boolean {
+  const db = openList(listFolder(home));
+  if (!db) return false;
+  try {
+    const leader = db
+      .prepare(
+        "SELECT * FROM leaders WHERE session_id = ? AND state = 'active'",
+      )
+      .get(sessionId) as Parameters<typeof leaderState>[2] | undefined;
+    return (
+      leader !== undefined &&
+      leaderState(db, home, leader, table, now) === "gone"
+    );
   } finally {
     db.close();
   }

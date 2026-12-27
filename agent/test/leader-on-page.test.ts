@@ -156,6 +156,100 @@ describe("a leader on the office page", () => {
     ).toContain("You were woken");
   });
 
+  it("is woken once by itself when its process ends, and stays away after a dismiss", async () => {
+    // Given a leader that works, so the list knows its process
+    const world = await macWithCompany();
+    const leader = await withLeader(world);
+    await world.lead(leader, ["status"]);
+    /** The office program's check of what still runs, with the orders it gives. */
+    const check = async () => {
+      await world.agent.reconcile();
+      await world.agent.flush();
+      await world.agent.pollCommands();
+    };
+
+    // When its conversation ends without a dismiss, and a check comes before its process is gone
+    await runHook(world.fake.home, {
+      hook_event_name: "SessionEnd",
+      session_id: leader.sessionId,
+      cwd: join(world.company, "leader"),
+      reason: "prompt_input_exit",
+    });
+    await world.agent.flush();
+    await check();
+    await leader.kill();
+    await check();
+    await check();
+
+    // Then one window resumes its conversation as a leader, and further checks open no second one
+    expect(world.terminal.opened).toHaveLength(2);
+    expect(readFileSync(world.terminal.opened[1], "utf8")).toContain(
+      `--resume ${leader.sessionId} --remote-control --name 'acme leader'`,
+    );
+    await check();
+    expect(world.terminal.opened).toHaveLength(2);
+
+    // When the woken leader is dismissed
+    await world.comeUp(
+      leader.sessionId,
+      "acme leader",
+      join(world.company, "leader"),
+    );
+    await postDismiss(MACHINE_ID, leader.sessionId);
+    await world.agent.pollCommands();
+    await check();
+    await check();
+
+    // Then it stays away
+    expect((await row(leader.sessionId))?.state).toBe("wentHome");
+    expect(world.terminal.opened).toHaveLength(2);
+  });
+
+  it("is woken when the office program starts and it ended meanwhile, while its employee stays asleep", async () => {
+    // Given a leader with an employee, and an office program that stopped
+    const world = await macWithCompany();
+    const leader = await withLeader(world);
+    const anna = await processes.live();
+    world.fake.addSession({
+      sessionId: "anna",
+      cwd: world.company,
+      pid: anna.pid,
+      procStart: anna.procStart,
+      name: "Anna",
+      entrypoint: "cli",
+    });
+    await runHook(world.fake.home, {
+      hook_event_name: "UserPromptSubmit",
+      session_id: "anna",
+      cwd: world.company,
+      prompt: "go",
+    });
+    const taken = await world.lead(leader, ["take-over", "Anna"]);
+    expect(taken.code).toBe(0);
+    await world.agent.reconcile();
+    await world.agent.flush();
+    await world.agent.stop();
+
+    // When both end, as in a Mac restart, and the office program starts and checks what runs
+    await leader.kill();
+    await anna.kill();
+    const { agent, terminal } = await mac.setUpMac(MACHINE_ID, "Air", {
+      fake: world.fake,
+    });
+    await agent.reconcile();
+    await agent.pollCommands();
+
+    // Then only the leader's window opens
+    expect(terminal.opened).toHaveLength(1);
+    expect(readFileSync(terminal.opened[0], "utf8")).toContain(
+      `--resume ${leader.sessionId} `,
+    );
+    expect(await row("anna")).toMatchObject({
+      leaderRole: "handled",
+      notRunning: true,
+    });
+  });
+
   it("can be dismissed when it was started in a terminal", async () => {
     // Given a leader started with the start command, not from the page
     const world = await macWithCompany();
