@@ -109,6 +109,7 @@ export function useMacHarness(): MacHarness {
     await db.collection("machines").deleteMany({});
     await db.collection("folders").deleteMany({});
     await db.collection("commands").deleteMany({});
+    await db.collection("improvements").deleteMany({});
   });
   afterEach(async () => {
     for (const cleanup of cleanups.splice(0).reverse()) await cleanup();

@@ -146,6 +146,33 @@ CREATE TABLE IF NOT EXISTS record (
 );
 `;
 
+/** The runs that look for what caused the owner's corrections, and the items of the improvements page; `content` is an item's text as JSON, `read_to` the last `saved_at` a run read, `given_at` the answer a run was last given. */
+const IMPROVE_SCHEMA = `
+CREATE TABLE IF NOT EXISTS improve_runs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  started_at INTEGER NOT NULL,
+  ended_at INTEGER,
+  state TEXT NOT NULL,
+  read_to INTEGER NOT NULL,
+  tokens INTEGER,
+  problem TEXT,
+  left_alone TEXT
+);
+CREATE TABLE IF NOT EXISTS improvements (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  content TEXT NOT NULL,
+  state TEXT NOT NULL DEFAULT 'open',
+  note TEXT,
+  created_at INTEGER NOT NULL,
+  decision TEXT,
+  comment TEXT,
+  answered_at INTEGER,
+  given_at INTEGER,
+  published INTEGER NOT NULL DEFAULT 0
+);
+`;
+
 /**
  * The folder that holds the list, worked out once per program.
  * @param {string} home - The user's home folder.
@@ -201,6 +228,7 @@ function retryWhileLocked(step, limitMs) {
  */
 function addWhatIsMissing(db) {
   db.exec(RECORD_SCHEMA);
+  db.exec(IMPROVE_SCHEMA);
   const columns = db.prepare("PRAGMA table_info(employees)").all();
   const added = (name) => {
     if (columns.some((column) => column.name === name)) return false;

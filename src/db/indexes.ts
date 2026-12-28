@@ -30,6 +30,10 @@ export async function ensureIndexes(db: Db): Promise<void> {
   await db
     .collection("folders")
     .createIndex({ machineId: 1, path: 1 }, { unique: true });
+  // One record per item of the improvements page; no expiry, because it holds the owner's answers.
+  await db
+    .collection("improvements")
+    .createIndex({ machineId: 1, itemId: 1 }, { unique: true });
   const commands = db.collection("commands");
   // Serves each agent's "my pending orders" claim.
   await commands.createIndex({ machineId: 1, status: 1, createdAt: 1 });

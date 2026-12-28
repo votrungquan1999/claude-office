@@ -35,6 +35,7 @@ import { cleanLaunchFiles, KeptDesks } from "./kept";
 import { cleanAddonFiles } from "./leader/addon-files";
 import { startCopying } from "./leader/copy";
 import { isEndedLeader, readLeaderFacts } from "./leader/facts";
+import { createImprover } from "./leader/improve";
 import { createPageActions } from "./leader/page-actions";
 import { OfficeStatusFile } from "./office-status";
 import { readProcessStart } from "./process-start";
@@ -143,6 +144,8 @@ export interface RunningAgent {
   heartbeat(): Promise<void>;
   /** Claims and runs this Mac's waiting orders now. */
   pollCommands(): Promise<void>;
+  /** Takes the owner's answers to improvements and starts a run when one is due, and waits for that run to end. */
+  improve(): Promise<void>;
   /** Gives up (see `onStale`) when no database write has succeeded for too long. */
   checkWriteHealth(): void;
   stop(): Promise<void>;
@@ -435,10 +438,20 @@ export async function startAgent(options: AgentOptions): Promise<RunningAgent> {
     procStart: readProcessStart(process.pid),
   });
 
+  const improver = createImprover({
+    home,
+    cloud: db,
+    machineId,
+    claudePath: options.claudePath,
+    now,
+    log,
+  });
   const stopCopying = startCopying({
     home,
     firstMs: options.firstCopyMs ?? 10_000,
     everyMs: options.copyMs ?? 5 * 60_000,
+    // A run reads the copied record, so it is looked for right after a copy.
+    afterCopy: () => void improver.look(),
     log,
   });
 
@@ -450,6 +463,7 @@ export async function startAgent(options: AgentOptions): Promise<RunningAgent> {
     clearInterval(reconcileTimer);
     clearInterval(leaderTimer);
     stopCopying();
+    improver.stop();
     clearInterval(staleTimer);
     clearInterval(commandTimer);
     heartbeat.stop();
@@ -513,6 +527,10 @@ export async function startAgent(options: AgentOptions): Promise<RunningAgent> {
       await commandPoller.idle();
     },
     heartbeat: heartbeat.beat,
+    improve: async () => {
+      await improver.look();
+      await improver.idle();
+    },
     checkWriteHealth: watchdog.check,
     stop,
   };

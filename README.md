@@ -58,13 +58,15 @@ The first message of a hire passes through the database so the Mac can pick it u
 
 What is stored: the first message (cut to 60 characters) and the original request (the whole first message, pasted text included, up to 2,000 characters, gone when the session expires), Bash and Agent descriptions, search patterns, web queries and domains, file names, the session's name and folder paths, and the folder name of each repo a session worked in (shown as a tag), each with a short hashed key.
 
-Nothing else leaves the Mac: the agent calls no AI model. A desk is named from the first message, and every finished turn shows Waiting for you. An `anthropicApiKey` in `~/.claude-office/config.json` is not used (see [SETUP.md](SETUP.md#the-anthropic-key-is-not-used)).
+On a Mac that started a leader, the items of the improvements page are stored too: what a daily Claude Code run found in the owner's corrections, so an item can quote the owner's words, a rule or a leader's notes. Passwords and keys of known shapes are replaced by `[removed]` first; one in an unusual shape can stay.
+
+Nothing else leaves the Mac for the office's database, and the agent itself calls no AI model. A desk is named from the first message, and every finished turn shows Waiting for you. An `anthropicApiKey` in `~/.claude-office/config.json` is not used (see [SETUP.md](SETUP.md#the-anthropic-key-is-not-used)).
 
 ## FAQ
 
 - **Does it work on Linux or Windows?** The web app runs anywhere Node runs, and you can open it from any browser. The agent that watches sessions uses launchd, so it needs macOS.
 - **Can it control my sessions?** It can open a new one (hire) or reopen one that is not running (wake) but it cannot message or stop one that runs. A leader you start can answer the prompts of the employees you hand to it, see how each one stands, write to them with Claude Code's own message tool, move and name them on the page, compact their conversations, and hire, wake and dismiss employees of its company; it can also restart the agent on its Mac. The Remote Control button opens the session's own Remote Control page when Claude Code provides one.
-- **Does it cost tokens?** The office itself does not: it reads hook events and transcripts on your Mac and uses no model. A leader is a Claude session, so it uses tokens whenever it works, also each time it answers an employee's question.
+- **Does it cost tokens?** The office itself does not: it reads hook events and transcripts on your Mac and uses no model. A leader is a Claude session, so it uses tokens whenever it works, also each time it answers an employee's question. A Mac that started a leader also starts one Claude Code run a day that learns from your corrections.
 - **What leaves my Mac?** See [What never leaves the Mac](#what-never-leaves-the-mac).
 
 ## Requirements
