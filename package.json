@@ -22,7 +22,8 @@
     "predev": "npm run assets",
     "prebuild": "npm run assets",
     "setup": "node --import tsx agent/setup/index.ts",
-    "leader": "node --import tsx agent/leader/start.ts"
+    "leader": "node --import tsx agent/leader/start.ts",
+    "cleanup-list": "node --import tsx agent/leader/load-cleanup.ts"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

@@ -1,3 +1,4 @@
+import { execFile } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -6,6 +7,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
 import { getDb } from "@/db/mongo";
 import {
@@ -345,5 +347,99 @@ describe("the run that learns from the owner's corrections", () => {
     // Then nothing ran and no list was made
     expect(world.message(0)).toBeUndefined();
     expect(existsSync(listFolder(world.home))).toBe(false);
+  });
+
+  it("takes a prepared clean-up list to the page and brings back the owner's answer and comments, without touching a rule or telling a run", async () => {
+    // Given a prepared list of two rules
+    const world = await macWithLeader();
+    const line = {
+      source: "a.md",
+      scopes: ["all"],
+      oldText: "- old",
+      why: "It says the same.",
+    };
+    const file = join(world.home, "list.json");
+    writeFileSync(
+      file,
+      JSON.stringify({
+        summary: {
+          scopes: [
+            {
+              scope: "all",
+              rulesBefore: 2,
+              rulesAfter: 1,
+              wordsBefore: 9,
+              wordsAfter: 5,
+            },
+          ],
+        },
+        doubleCopies: [{ what: "a copy", action: "Remove", why: "twice" }],
+        lines: [
+          {
+            ...line,
+            id: "r1",
+            title: "First rule",
+            action: "stays",
+            into: null,
+            newText: "- new",
+          },
+          {
+            ...line,
+            id: "r2",
+            title: "Second rule",
+            action: "merged",
+            into: "r1",
+            newText: null,
+          },
+        ],
+      }),
+    );
+
+    // When it is loaded and the office program looks
+    await promisify(execFile)(
+      process.execPath,
+      ["--import", "tsx", "agent/leader/load-cleanup.ts", file],
+      { env: { ...process.env, HOME: world.home } },
+    );
+    world.reply(good({}));
+    await world.improve();
+
+    // Then the page has the list and its lines in order
+    const list = await world.item("Rules clean-up");
+    expect(list).toMatchObject({
+      kind: "cleanup",
+      state: "open",
+      list: { doubleCopies: [{ what: "a copy" }] },
+    });
+    expect(await world.item("Second rule")).toMatchObject({
+      kind: "cleanupLine",
+      oldText: "- old",
+      line: {
+        listId: list.itemId,
+        place: 1,
+        id: "r2",
+        action: "merged",
+        into: "r1",
+      },
+    });
+
+    // And the owner's answer comes back to this Mac, and no run is told of the list
+    await world.answer("Rules clean-up", { decision: ImprovementDecision.Yes });
+    await world.answer("Second rule", { comment: "keep this one" });
+    world.pass(24 * HOUR);
+    await world.improve();
+    expect(
+      world.db
+        .prepare(
+          "SELECT decision, comment, state FROM improvements WHERE answered_at IS NOT NULL ORDER BY rowid",
+        )
+        .all(),
+    ).toEqual([
+      { decision: "yes", comment: null, state: "open" },
+      { decision: null, comment: "keep this one", state: "open" },
+    ]);
+    expect(world.message(1)).toBeDefined();
+    expect(world.message(1)).not.toContain("keep this one");
+    expect(world.message(1)).not.toContain("Second rule");
   });
 });
