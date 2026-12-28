@@ -98,6 +98,7 @@ describe("the run that learns from the owner's corrections", () => {
       notes,
       db,
       improve: agent.improve,
+      now: () => time,
       pass: (ms: number) => {
         time += ms;
       },
@@ -138,7 +139,7 @@ describe("the run that learns from the owner's corrections", () => {
     };
   }
 
-  it("changes only the notes of a company it knows, tells that leader, shows everything without keys, and starts again a day later from where it read to", async () => {
+  it("changes only the notes of a company it knows, tells that leader, shows everything without keys, reads the 24 hours before the first run, and goes on a day later from where it read to", async () => {
     // Given a run that will answer with two changes to notes and one proposal, whose cause holds a key
     const world = await macWithLeader();
     const rules = join(world.company, "rules.md");
@@ -174,7 +175,8 @@ describe("the run that learns from the owner's corrections", () => {
     // Then the run was told where to read
     const message = world.message(0) ?? "";
     expect(message).toContain(`- ${world.company}\n`);
-    expect(message).toContain("saved_at above 0 and up to 1000");
+    const dayBefore = world.now() - 24 * HOUR;
+    expect(message).toContain(`at above ${dayBefore} and saved_at up to 1000`);
 
     // And the notes are changed word for word, the leader hears of it, and the proposal waits
     expect(readFileSync(world.notes, "utf8")).toBe(
@@ -277,6 +279,7 @@ describe("the run that learns from the owner's corrections", () => {
   it("shows a failed run as failed, and starts the next one only when asked, from the same place", async () => {
     // Given a run that ends with an error although its subtype says success
     const world = await macWithLeader();
+    const dayBefore = world.now() - 24 * HOUR;
     world.reply(
       { is_error: true, subtype: "success", result: "No such model" },
       1,
@@ -299,7 +302,7 @@ describe("the run that learns from the owner's corrections", () => {
     await world.improve();
 
     // Then it starts, reads from the same place, and is not started a second time
-    expect(world.message(1)).toContain("saved_at above 0 ");
+    expect(world.message(1)).toContain(`at above ${dayBefore} and`);
     expect(await world.run()).toMatchObject({ state: "good" });
     expect((await world.machine())?.improveRequested).toBe(false);
     await world.improve();

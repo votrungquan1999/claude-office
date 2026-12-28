@@ -199,22 +199,45 @@ function lastRun(db: DatabaseSync): RunRow | undefined {
     .get() as RunRow | undefined;
 }
 
+/**
+ * Says which entries of the record a run reads: those saved since the last one that a good run read, else those of the 24 hours before the first run.
+ * @param db - The list.
+ * @param to - The last `saved_at` it reads.
+ * @param now - Epoch milliseconds.
+ * @returns The condition, for the run's first message.
+ */
+function entriesToRead(db: DatabaseSync, to: number, now: number): string {
+  const { last_read, first_start } = db
+    .prepare(
+      "SELECT MAX(CASE WHEN state = ? THEN read_to END) AS last_read, MIN(started_at) AS first_start FROM improve_runs",
+    )
+    .get(ImproveRunState.Good) as {
+    last_read: number | null;
+    first_start: number | null;
+  };
+  if (last_read !== null) {
+    return `saved_at above ${last_read} and up to ${to} (epoch milliseconds; the last run read up to ${moment(last_read)})`;
+  }
+  // By when it was said: the first copy saves weeks of conversations at one moment.
+  const from = (first_start ?? now) - EVERY_MS;
+  return `at above ${from} and saved_at up to ${to} (epoch milliseconds; no run read any before, so this one starts at ${moment(from)})`;
+}
+
 /** The first message of a run: its instructions and the facts of this Mac. */
 function firstMessage(options: {
   home: string;
   companies: string[];
-  from: number;
-  to: number;
+  entries: string;
   items: ReturnType<typeof itemsForRun>;
 }): string {
-  const { home, companies, from, to, items } = options;
+  const { home, companies, entries, items } = options;
   const list = (facts: object[]) =>
     facts.length ? JSON.stringify(facts, null, 1) : "none";
   return [
     readFileSync(INSTRUCTIONS, "utf8"),
     "## Facts of this run",
     `The company folders:\n${companies.map((folder) => `- ${folder}`).join("\n")}`,
-    `Read the entries of ${listFile(listFolder(home))} with saved_at above ${from} and up to ${to} (epoch milliseconds; ${from ? `the last run read up to ${moment(from)}` : "no run read any before"}).`,
+    `Read the entries of ${listFile(listFolder(home))} with ${entries}.`,
     `What the owner answered since the last run, with what came of it:\n${list(items.answered)}`,
     `What still waits for the owner's answer:\n${list(items.open)}`,
   ].join("\n\n");
@@ -288,14 +311,10 @@ export function createImprover(options: {
 
   /** Starts a run in a program of its own, so the office goes on meanwhile. */
   const start = (db: DatabaseSync, companies: string[]) => {
-    const { read_from } = db
-      .prepare(
-        "SELECT COALESCE(MAX(read_to), 0) AS read_from FROM improve_runs WHERE state = ?",
-      )
-      .get(ImproveRunState.Good) as { read_from: number };
     const { read_to } = db
       .prepare("SELECT COALESCE(MAX(saved_at), 0) AS read_to FROM record")
       .get() as { read_to: number };
+    const entries = entriesToRead(db, read_to, now());
     const runId = Number(
       db
         .prepare(
@@ -316,7 +335,7 @@ export function createImprover(options: {
       claude,
       [
         "-p",
-        firstMessage({ home, companies, from: read_from, to: read_to, items }),
+        firstMessage({ home, companies, entries, items }),
         "--permission-mode",
         "auto",
         // Nobody sits at this run, so what would ask is refused.
