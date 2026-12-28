@@ -14,6 +14,7 @@ import {
   placeInList,
 } from "../../src/lib/owner-moves";
 import {
+  askImprove,
   askRestart,
   orderDismiss,
   orderHire,
@@ -81,6 +82,7 @@ const pageActionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("wake"), sessionId: z.string() }),
   z.object({ action: z.literal("dismiss"), sessionId: z.string() }),
   z.object({ action: z.literal("restart") }),
+  z.object({ action: z.literal("improve") }),
 ]);
 
 type PageAction = z.infer<typeof pageActionSchema>;
@@ -452,6 +454,15 @@ export function createPageActions(
       return {
         done: !refusal,
         text: refusal ? `Not restarted: ${refusal}` : "",
+      };
+    }
+    if (action.action === "improve") {
+      const done = await askImprove(db, machineId);
+      return {
+        done,
+        text: done
+          ? "Asked for: the office program starts the run within 5 minutes, or once a run that is on now has ended."
+          : "Not asked for: the office does not know this Mac.",
       };
     }
     const desk = await readDesk(action.sessionId);

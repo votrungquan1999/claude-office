@@ -228,6 +228,15 @@ export async function wakeOrDismiss(ctx, action, args, usage) {
 }
 
 /**
+ * Asks for a run that looks for what caused the owner's corrections.
+ * @param {{home: string}} ctx - The home folder.
+ * @returns {Promise<{code: number, text: string}>} The reply.
+ */
+export async function askForImproving(ctx) {
+  return act(ctx.home, { action: "improve" });
+}
+
+/**
  * Restarts the office program of this Mac and waits until the new one can be reached.
  * @param {{home: string}} ctx - The home folder.
  * @returns {Promise<{code: number, text: string}>} The reply.

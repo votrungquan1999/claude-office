@@ -32,6 +32,8 @@ interface MachineRow {
   lastSeenAt: Date;
   agentVersion?: string;
   startedByHand?: boolean;
+  /** The owner asked for a new run of the improving agent. */
+  improveRequested?: boolean;
 }
 
 /**
@@ -144,4 +146,17 @@ export async function askRestart(
   if (block) return RESTART_REFUSALS[block];
   await machines.updateOne({ machineId }, { $set: { restartRequested: true } });
   return undefined;
+}
+
+/**
+ * Asks a Mac for a new run of the improving agent: the Mac reads this at its next look, also when it is offline now.
+ * @param db - The database.
+ * @param machineId - The Mac.
+ * @returns False when the office does not know that Mac.
+ */
+export async function askImprove(db: Db, machineId: string): Promise<boolean> {
+  const { matchedCount } = await db
+    .collection<MachineRow>("machines")
+    .updateOne({ machineId }, { $set: { improveRequested: true } });
+  return matchedCount > 0;
 }

@@ -15,6 +15,7 @@ import {
 } from "./members.mjs";
 import { takeQuietNews } from "./news.mjs";
 import {
+  askForImproving,
   hireEmployee,
   moveEmployee,
   readPage,
@@ -54,6 +55,8 @@ const COMMANDS = {
     "dismiss <employee>: send an employee home; its running conversation ends and its window closes when the office opened that window",
   "restart-office":
     "restart-office: restart the office program of this Mac and say when it is back; conversations go on meanwhile",
+  improve:
+    "improve: have a new agent look now, not only once a day, for what caused the owner's corrections; it changes the leaders' notes.md, and everything else it proposes waits for the owner's yes on the office's Improvements page",
   compact:
     'compact <employee> | me ["<what the summary must keep>"]: run /compact in its conversation, or in yours, after the current turn when it is busy; wait tells how it ended; only the summary stays and this command saves no notes: have /pre-compact-flush run in that conversation first',
   answer:
@@ -120,6 +123,7 @@ async function runCommand(ctx, command, argv, env) {
   if (command === "wake" || command === "dismiss")
     return await wakeOrDismiss(ctx, command, argv.slice(1), COMMANDS[command]);
   if (command === "restart-office") return await restartOffice(ctx);
+  if (command === "improve") return await askForImproving(ctx);
   if (command === "compact" && argv[1]?.trim())
     return compactConversation(ctx, argv.slice(1));
   if (command === "take-over" && argv[1] === "--all") return takeOverAll(ctx);
