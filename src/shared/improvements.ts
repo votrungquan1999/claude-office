@@ -101,6 +101,18 @@ export const ownerAnswerSchema = z.object({
   answeredAt: z.date(),
 });
 
+/** The owner's answer from the page; a part that is left out stays as it is, and a blank comment takes the comment away. */
+export const answerImprovementRequestSchema = z.object({
+  machineId: z.string().min(1),
+  itemId: z.string().min(1),
+  decision: ownerAnswerSchema.shape.decision,
+  comment: z.string().trim().optional(),
+});
+
+export type AnswerImprovementRequest = z.infer<
+  typeof answerImprovementRequestSchema
+>;
+
 /** An item as stored in the `improvements` collection, known by its Mac and its id; passwords and keys of known shapes are removed from its texts. */
 export const improvementSchema = improvementContentSchema
   .extend(ownerAnswerSchema.partial().shape)
