@@ -333,6 +333,59 @@ describe("the record of what was said", () => {
       },
     ]);
   });
+
+  it("holds a message that a sub-agent of the leader sent like the leader's own, and not one from an ordinary session's sub-agent", async () => {
+    // Given a leader and an ordinary session, each with a sub-agent that sent a message to an employee
+    const world = await leaderWorld(processes);
+    const ordinaryId = randomUUID();
+    for (const [sessionId, cwd, messageId] of [
+      [world.leader.session_id, join(world.company, "leader"), "message-1"],
+      [ordinaryId, world.company, "message-2"],
+    ] as const) {
+      const own = lines(cwd);
+      world.fake.addTranscript(sessionId, [own.says("My helper writes.")]);
+      const helper = lines(cwd);
+      world.fake.addTranscript(
+        "agent-a1",
+        [
+          helper.calls("toolu_1", "SendMessage", { message: "go on" }),
+          helper.sends("toolu_1", messageId),
+        ],
+        join("-work-project", sessionId, "subagents"),
+      );
+    }
+    const anna = lines(world.company);
+    const annaId = randomUUID();
+    world.fake.addTranscript(annaId, [
+      anna.says("Which one first?"),
+      anna.user("<cross-session-message>the footer", {
+        origin: anna.from("message-1", "the footer"),
+      }),
+      anna.user("<cross-session-message>hello", {
+        origin: anna.from("message-2", "hello"),
+      }),
+    ]);
+
+    // When the conversations are copied
+    await copy(world.fake.home);
+
+    // Then only the message of the leader's sub-agent is there
+    expect(
+      entries(world).map(({ kind, session_id, said_before, said }) => ({
+        kind,
+        session_id,
+        said_before,
+        said,
+      })),
+    ).toEqual([
+      {
+        kind: "leader",
+        session_id: annaId,
+        said_before: "Which one first?",
+        said: "the footer",
+      },
+    ]);
+  });
 });
 
 describe("what the leader reads in the record", () => {

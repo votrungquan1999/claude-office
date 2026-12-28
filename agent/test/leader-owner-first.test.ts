@@ -633,6 +633,26 @@ describe("a question the owner settles at the employee", () => {
       },
     );
 
+    it.each([
+      ["show", ["show", "Anna"]],
+      ["history", ["history", "Anna"]],
+    ])(
+      "stays for the leader when %s runs, which a sub-agent of it runs too",
+      async (_name, command) => {
+        // Given a question of the owner that was settled at the employee
+        const { world } = await leftAndSettled();
+
+        // When the reading command runs, and then one that only the leader runs
+        const read = await world.lead(command);
+        const next = await world.lead(["status"]);
+
+        // Then the news is not in the first reply, and it is in the second
+        expect(read.code).toBe(0);
+        expect(read.stdout).not.toContain(OVER);
+        expect(next.stdout.startsWith(OVER)).toBe(true);
+      },
+    );
+
     it("reaches the leader together with the owner's next message in its chat, and only once", async () => {
       // Given a question of the owner that was settled at the employee
       const { world } = await leftAndSettled();

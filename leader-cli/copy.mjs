@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { createReadStream, readdirSync, statSync } from "node:fs";
+import { createReadStream, existsSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { createInterface } from "node:readline";
@@ -27,6 +27,19 @@ function conversationFiles(home) {
         .filter((file) => file.endsWith(".jsonl"))
         .map((file) => join(projects, folder.name, file)),
     );
+}
+
+/**
+ * The conversations of the sub-agents that a conversation started, at any depth.
+ * @param {string} file - The conversation file.
+ * @returns {string[]} Their files.
+ */
+function helperFiles(file) {
+  const folder = join(file.slice(0, -".jsonl".length), "subagents");
+  if (!existsSync(folder)) return [];
+  return readdirSync(folder, { recursive: true })
+    .filter((name) => name.endsWith(".jsonl"))
+    .map((name) => join(folder, name));
 }
 
 /**
@@ -182,7 +195,14 @@ async function copyConversations(db, home) {
       if (!byLeader && statSync(file).mtimeMs < since) continue;
       const { entries, sent } = await readConversation(file);
       found.push(entries);
-      if (byLeader) for (const id of sent) sentByLeaders.add(id);
+      if (!byLeader) continue;
+      for (const id of sent) sentByLeaders.add(id);
+      // An employee reads a message of the leader's sub-agent as one from the leader.
+      for (const helper of helperFiles(file)) {
+        for (const id of (await readConversation(helper)).sent) {
+          sentByLeaders.add(id);
+        }
+      }
     } catch (error) {
       unread.push(`${file}: ${error?.message}`);
     }
