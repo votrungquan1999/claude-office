@@ -2,6 +2,7 @@ import type { MachineDto } from "@/shared/session";
 import { ToggleSwitch } from "../ToggleSwitch";
 import { useEscape } from "../useEscape";
 import { storeDeviceSettings, useDeviceSettings } from "./deviceSettings";
+import { ImprovementsLink } from "./ImprovementsLink";
 import { MacsSettings } from "./MacsSettings";
 import type { AgentRestarts } from "./useAgentRestarts";
 
@@ -16,7 +17,7 @@ interface DesktopSettingsProps {
 }
 
 /**
- * The Mac's settings dialog: board or pixel office, how the list starts, what the tab says, what Needs you lists and each Mac's agent.
+ * The Mac's settings dialog: board or pixel office, how the list starts, what the tab says, what Needs you lists, the way to the improvements and each Mac's agent.
  * @param props - The Macs with their restarts and what to do on close.
  * @returns A scrim and the dialog under the Settings button.
  */
@@ -135,6 +136,7 @@ export function DesktopSettings({
             }
           />
         </div>
+        <ImprovementsLink />
         <MacsSettings
           machines={machines}
           serverNow={serverNow}

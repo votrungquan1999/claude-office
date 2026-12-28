@@ -2,6 +2,7 @@ import type { MachineDto } from "@/shared/session";
 import { ToggleSwitch } from "../ToggleSwitch";
 import { useEscape } from "../useEscape";
 import { storeDeviceSettings, useDeviceSettings } from "./deviceSettings";
+import { ImprovementsLink } from "./ImprovementsLink";
 import { MacsSettings } from "./MacsSettings";
 import type { AgentRestarts } from "./useAgentRestarts";
 
@@ -16,7 +17,7 @@ interface PhoneSettingsProps {
 }
 
 /**
- * The phone's settings sheet: the tab count, the other companies in Needs you, and each Mac's agent.
+ * The phone's settings sheet: the tab count, the other companies in Needs you, the way to the improvements, and each Mac's agent.
  * @param props - The Macs with their restarts and what to do on close.
  * @returns A scrim over the screen and the bottom sheet.
  */
@@ -90,6 +91,7 @@ export function PhoneSettings({
           />
         </div>
         <p className="text-xs text-text-muted">Changes this phone only.</p>
+        <ImprovementsLink />
         <MacsSettings
           machines={machines}
           serverNow={serverNow}
