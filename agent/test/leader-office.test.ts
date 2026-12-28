@@ -85,26 +85,28 @@ describe("the leader sees the office", () => {
 describe("a long last message", () => {
   const processes = useLiveProcesses();
 
-  it("is shown whole as the office kept it, with no invented start or count", async () => {
-    // Given an employee with a long last message
+  it("is shown in the status by its last 1,000 characters, and whole by show", async () => {
+    // Given an employee whose last message is longer than that
     const world = await leaderWorld(processes);
     const anna = await world.addEmployee("Anna");
-    const kept = `${"word ".repeat(190)}THE END.`;
+    const end = `${"word ".repeat(198)}THE END.`.padStart(1000, "-");
     writeOfficeStatus(world, {
       [anna.sessionId]: {
         state: "idle",
         stateSince: Date.now(),
         lastTurnEndedAt: Date.now(),
-        lastMessage: kept,
+        lastMessage: `THE START. ${end}`,
       },
     });
 
-    // When the leader asks for its state
+    // When the leader asks for its state and then for that employee
     const status = await world.lead(["status"]);
+    const show = await world.lead(["show", "Anna"]);
 
-    // Then the whole kept text is there and nothing is said to be left out
-    expect(status.stdout).toContain(`"${kept}"`);
-    expect(status.stdout).not.toContain("left out");
+    // Then the status has the end and names the command that gives the whole
+    expect(status.stdout).toContain(`"${end}"`);
+    expect(status.stdout).toContain('"show Anna" gives the whole');
+    expect(show.stdout).toContain(`THE START. ${end}`);
   });
 });
 

@@ -13,6 +13,9 @@ import { rulesText } from "./rules.mjs";
 import { isRunning } from "./sessions.mjs";
 import { sizeText } from "./size.mjs";
 
+/** How many characters of a last message the status shows, so that all employees fit into one reply. */
+const MESSAGE_END = 1000;
+
 /**
  * One employee as the leader reads it: who, where, how to write to it, and what the office says about it.
  * @param {ReturnType<typeof employeesOf>[number]} row - The employee.
@@ -36,8 +39,8 @@ function employeeLines(row, running, entry, now, size) {
       : []),
     ...(entry?.lastMessage
       ? [
-          "      It last said (the employee's own text):",
-          `        ${messageLine(entry.lastMessage)}`,
+          `      It last said (the employee's own text, at most its last ${MESSAGE_END} characters; "show ${row.shown}" gives the whole):`,
+          `        ${messageLine(entry.lastMessage.slice(-MESSAGE_END))}`,
         ]
       : []),
   ];
