@@ -1147,15 +1147,30 @@ function resolvePicks(input, picks) {
 }
 
 /**
+ * What the employee reads behind each pick: who made it and what it rests on.
+ * @param {"owner" | "rule" | "none"} basis - What the leader named as the ground of its answer.
+ * @param {{owner?: string, rule?: string}} read - The owner's words or the rule, as the leader gave them.
+ * @returns {string} The words in brackets.
+ */
+function pickedBy(basis, { owner, rule }) {
+  if (basis === "owner")
+    return `(picked by your leader from the owner's words: "${owner}")`;
+  if (basis === "rule")
+    return `(picked by your leader from the owner's rule: "${rule}")`;
+  return "(picked by your leader, whom the owner lets answer; the owner has not seen it)";
+}
+
+/**
  * The exact line a hook prints for a multiple-choice prompt: the prompt's own input plus the answers, keyed by the question's text.
  * @param {object} input - The stored hook input.
  * @param {string[]} answers - One answer per question.
+ * @param {string} behind - What stands behind each answer, because Claude Code gives the employee every pick as the user's own.
  * @returns {string} One line of JSON.
  */
-function choiceAnswer(input, answers) {
+function choiceAnswer(input, answers, behind) {
   const keyed = {};
   for (const [index, item] of choiceQuestions(input).entries()) {
-    keyed[item.question] = answers[index];
+    keyed[item.question] = `${answers[index]} ${behind}`;
   }
   return JSON.stringify({
     hookSpecificOutput: {
@@ -1441,7 +1456,7 @@ export async function answerQuestion(ctx, args, env = process.env) {
   }
   const right = RIGHT_OF[question.kind];
   const answerJson = chosen
-    ? choiceAnswer(input, chosen.answers)
+    ? choiceAnswer(input, chosen.answers, pickedBy(basis, read))
     : permissionAnswer(read.verdict, read.text);
   let changed;
   try {

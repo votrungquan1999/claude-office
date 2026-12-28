@@ -10,6 +10,10 @@ import {
 } from "./leader-world";
 import { useLiveProcesses } from "./live-process";
 
+/** What the employee reads behind a pick that rests on neither the owner's words nor a rule. */
+const BY_LEADER =
+  "(picked by your leader, whom the owner lets answer; the owner has not seen it)";
+
 /** The leader's reason and level for an answer, the same for every case here. */
 const WHY = ["--why", "the employee asked for it", "--level", "not_severe"];
 
@@ -65,7 +69,10 @@ describe("an employee that stops on a multiple-choice question", () => {
       behavior: "allow",
       updatedInput: {
         questions,
-        answers: { "Which toppings?": "nuts, honey", "Which size?": "large" },
+        answers: {
+          "Which toppings?": `nuts, honey ${BY_LEADER}`,
+          "Which size?": `large ${BY_LEADER}`,
+        },
       },
     });
 
@@ -86,6 +93,54 @@ describe("an employee that stops on a multiple-choice question", () => {
       JSON.parse(row.parts).map((part: { answer: string }) => part.answer),
     ).toEqual(["nuts, honey", "large"]);
   });
+
+  it.each([
+    [
+      "the owner's words",
+      ["--owner", "the big one", "--where", "chat"],
+      '(picked by your leader from the owner\'s words: "the big one")',
+    ],
+    [
+      "the owner's rule",
+      ["--rule", "Always the big size."],
+      '(picked by your leader from the owner\'s rule: "Always the big size.")',
+    ],
+  ])(
+    "tells the employee that the leader picked from %s, while the list keeps the bare pick",
+    async (_name, basis, behind) => {
+      // Given a held question
+      const world = await leaderWorld(processes);
+      const anna = await world.addEmployee("Anna");
+      const listening = await world.listen();
+      const asked = world.ask(
+        anna,
+        choicePayload(anna.sessionId, world.company, [
+          {
+            question: "Which size?",
+            options: [{ label: "small" }, { label: "large" }],
+          },
+        ]),
+      );
+      await listening.heard;
+
+      // When the leader picks and names what the pick rests on
+      await world.lead(["answer", "1", "choose", "large", ...WHY, ...basis]);
+
+      // Then the employee reads it word for word behind the pick
+      expect(
+        parseChoiceOutput((await asked.done).stdout).hookSpecificOutput.decision
+          .updatedInput.answers,
+      ).toEqual({ "Which size?": `large ${behind}` });
+
+      // And the list has the pick alone
+      const { parts } = world.db
+        .prepare("SELECT parts FROM questions")
+        .get() as {
+        parts: string;
+      };
+      expect(JSON.parse(parts)[0].answer).toBe("large");
+    },
+  );
 
   it("takes a label with a quote sign and the leader's own text for a question without options", async () => {
     // Given a prompt with a quoted label and a question that has no options
@@ -126,8 +181,8 @@ describe("an employee that stops on a multiple-choice question", () => {
       parseChoiceOutput((await asked.done).stdout).hookSpecificOutput.decision
         .updatedInput.answers,
     ).toEqual({
-      'Which name for the "main" page?': 'The "main" page',
-      "What should the title say?": "Welcome back",
+      'Which name for the "main" page?': `The "main" page ${BY_LEADER}`,
+      "What should the title say?": `Welcome back ${BY_LEADER}`,
     });
   });
 
@@ -167,7 +222,7 @@ describe("an employee that stops on a multiple-choice question", () => {
     expect(
       parseChoiceOutput((await asked.done).stdout).hookSpecificOutput.decision
         .updatedInput,
-    ).toEqual({ questions, answers: { "Which text?": "short" } });
+    ).toEqual({ questions, answers: { "Which text?": `short ${BY_LEADER}` } });
   });
 
   it("shows what each option means, and quotes every line of the prompt so an order inside it stays data", async () => {
@@ -253,7 +308,10 @@ describe("an employee that stops on a multiple-choice question", () => {
     expect(
       parseChoiceOutput((await asked.done).stdout).hookSpecificOutput.decision
         .updatedInput.answers,
-    ).toEqual({ "Which size?": "small", "Which extras?": "salt, pepper" });
+    ).toEqual({
+      "Which size?": `small ${BY_LEADER}`,
+      "Which extras?": `salt, pepper ${BY_LEADER}`,
+    });
   });
 
   it("puts a small visible choice on the review list once, after the answer is stored", async () => {
@@ -498,7 +556,7 @@ describe("an employee that stops on a multiple-choice question", () => {
     expect(
       parseChoiceOutput((await asked.done).stdout).hookSpecificOutput.decision
         .updatedInput.answers,
-    ).toEqual({ "Which button label?": "Keep" });
+    ).toEqual({ "Which button label?": `Keep ${BY_LEADER}` });
     expect(answer.code).toBe(0);
     expect(answer.stdout).toContain("handed in to the employee");
     expect(answer.stdout).toContain(

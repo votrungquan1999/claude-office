@@ -133,8 +133,10 @@ describe("an answer to a question that needs the owner", () => {
       questions,
     );
     expect(out.hookSpecificOutput.decision.updatedInput.answers).toEqual({
-      "Which size?": "small",
-      "Which colour?": "blue",
+      "Which size?":
+        'small (picked by your leader from the owner\'s words: "small and red")',
+      "Which colour?":
+        'blue (picked by your leader from the owner\'s words: "small and red")',
     });
   });
 
