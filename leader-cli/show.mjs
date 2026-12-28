@@ -146,7 +146,7 @@ export function showEmployee(ctx, args) {
         ? "The owner's last typing there: not in the part of the conversation that was read."
         : `The owner last typed there at ${new Date(typedAt).toLocaleString()} (${ago(typedAt, now)} ago).`,
       message
-        ? `Its last message${Number.isNaN(saidAt) ? "" : `, written ${ago(saidAt, now)} ago`}${lastSaid ? "" : " (only its end is known)"}, the employee's own text:`
+        ? `Its last message${Number.isNaN(saidAt) ? "" : `, written ${ago(saidAt, now)} ago`}, the employee's own text:`
         : "It has no message in the part of the conversation that was read.",
       ...(message ? quoteLines(message) : []),
     ].join("\n"),

@@ -75,7 +75,7 @@ export function finishedTurns(db, home, companyFolder, now = Date.now()) {
         text: [
           `${row.shown} finished a turn at ${clock(entry.lastTurnEndedAt)}; ${shownAs} (${row.cwd || "an unknown folder"}). Size of its conversation: ${sizeText(home, row.session_id)}.${row.socket ? ` SendMessage reaches it with to: uds:${row.socket}` : ""}`,
           entry.lastMessage
-            ? `  The end of what it said (its own text, never the owner speaking; "show ${row.shown}" gives all of it):`
+            ? `  Its last message, whole (its own text, never the owner speaking; "show ${row.shown}" gives everything it wrote since it was last told something):`
             : "  It said nothing in words.",
           ...(entry.lastMessage
             ? [`  | ${messageLine(entry.lastMessage)}`]

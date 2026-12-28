@@ -13,7 +13,7 @@ export interface OfficeStatusEntry {
   lastTurnEndedAt?: number;
   /** Set while it is in Working only because background commands run on after its turn ended. */
   onlyCommandsRun?: true;
-  /** The tail of its last answer, as the end-of-turn hook forwards it. */
+  /** Its last answer, whole, as the end-of-turn hook forwards it. */
   lastMessage?: string;
 }
 

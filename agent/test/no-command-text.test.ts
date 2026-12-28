@@ -289,7 +289,7 @@ describe("shell command text never leaves the Mac", () => {
       expect(received.length).toBe(
         SENTINELS.length * hostileEvents("x").length,
       );
-      // Only a Stop forwards text (the turn's answer tail); strip that one field before the check
+      // Only a Stop forwards text (the turn's last answer); strip that one field before the check
       const wire = received
         .map((body) => {
           const { last_assistant_message: _answer, ...rest } = body as Record<

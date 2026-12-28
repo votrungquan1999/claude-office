@@ -11,7 +11,6 @@ import { fileURLToPath } from "node:url";
 const REQUEST_TIMEOUT_MS = 1000;
 const PROMPT_MAX = 2000;
 const FULL_PROMPT_MAX = 4000;
-const ANSWER_TAIL_MAX = 1000;
 const HARD_EXIT_MS = 1500;
 
 // A paste block as Claude Code writes it: the close tag repeats the open tag's attributes; an unclosed one runs to the end.
@@ -163,12 +162,12 @@ export function reduceEvent(data, hookTs, env) {
       .filter((job) => job.type === "shell" || job.type === "monitor")
       .map((job) => job.id);
   }
-  // Stop only: the end of the turn's last answer says whether it asked the owner something.
+  // Stop only: the leader reads the turn's last answer whole.
   if (data.hook_event_name === "Stop") {
     if (typeof data.stop_hook_active === "boolean")
       event.stop_hook_active = data.stop_hook_active;
     if (typeof data.last_assistant_message === "string")
-      event.last_assistant_message = answerTail(data.last_assistant_message);
+      event.last_assistant_message = data.last_assistant_message;
   }
   const bridge = env.CLAUDE_CODE_BRIDGE_SESSION_ID;
   if (bridge) event.bridgeSessionId = bridge;
@@ -179,18 +178,6 @@ export function reduceEvent(data, hookTs, env) {
   );
   if (toolInput) event.tool_input = toolInput;
   return event;
-}
-
-/** The end of an answer; a cut that lands inside a code fence drops the fence's remainder so the closing fence is not read as an opening one. */
-function answerTail(text) {
-  if (text.length <= ANSWER_TAIL_MAX) return text;
-  const tail = text.slice(-ANSWER_TAIL_MAX);
-  // An odd number of fences in the dropped front means the tail starts inside a code block.
-  const droppedFences = text.slice(0, -ANSWER_TAIL_MAX).split("```").length - 1;
-  if (droppedFences % 2 === 0) return tail;
-  // No fence left in the tail: it is all code, so nothing of it is prose.
-  const at = tail.indexOf("```");
-  return at < 0 ? "" : tail.slice(at + 3);
 }
 
 /** `ps -o lstart` of a pid in the C locale in UTC with spaces collapsed; undefined when ps cannot say. */

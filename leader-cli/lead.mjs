@@ -44,7 +44,7 @@ const COMMANDS = {
   wait: "wait: print what is new (questions, plans, prompts at an employee's screen, finished turns, how a compaction ended) and end; a finished turn is told once the owner has not typed at that employee for 5 minutes",
   status:
     "status: your employees as the office page shows them, with the address and the size of each conversation and of yours, the owner's switches, the open questions and the owner's rules",
-  show: "show <employee>: its last message whole, what the office page shows for it, the size of its conversation and when the owner last typed there",
+  show: "show <employee>: everything it wrote since it was last told something, what the office page shows for it, the size of its conversation and when the owner last typed there",
   move: "move <employee> idle | review: put it in that room of the owner's page, until its next finished turn; move <employee> top | bottom | before <other employee> | after <other employee>: give it that place in the owner's list",
   rename:
     'rename <employee> "<name>": the name the owner\'s page shows for it; "" gives its automatic name back',

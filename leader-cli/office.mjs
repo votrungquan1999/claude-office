@@ -84,7 +84,7 @@ export function ago(at, now) {
 }
 
 /**
- * A message on one line. The office keeps only the end of a long answer, so this is that end, not the whole.
+ * A message on one line.
  * @param {string} text - The message.
  * @returns {string} The quoted line.
  */

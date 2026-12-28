@@ -86,7 +86,7 @@ describe("a long last message", () => {
   const processes = useLiveProcesses();
 
   it("is shown whole as the office kept it, with no invented start or count", async () => {
-    // Given an employee whose kept message is the 1000-character end of a longer answer
+    // Given an employee with a long last message
     const world = await leaderWorld(processes);
     const anna = await world.addEmployee("Anna");
     const kept = `${"word ".repeat(190)}THE END.`;

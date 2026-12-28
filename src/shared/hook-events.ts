@@ -38,7 +38,7 @@ export const hookEventSchema = z.object({
   /** The first part of the message with its paste blocks kept; the source of the session's original request. */
   full_prompt: z.string().max(4000).optional(),
   stop_hook_active: z.boolean().optional(),
-  last_assistant_message: z.string().max(1000).optional(),
+  last_assistant_message: z.string().optional(),
   session_title: z.string().optional(),
   /** Stop and SubagentStop: ids of the background jobs Claude Code lists as running; their descriptions and commands are never forwarded. */
   background_task_ids: z.array(z.string()).optional(),

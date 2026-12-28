@@ -186,7 +186,7 @@ interface Tracked {
   activityAt?: number;
   /** When the main thread's latest turn ended, by the hook's stamp. */
   lastTurnEndedAt?: number;
-  /** The tail of the answer that turn ended with. */
+  /** The answer that turn ended with. */
   lastMessage?: string;
   /** The room last published, to tell when the session changes room. */
   publishedRoom?: string;
