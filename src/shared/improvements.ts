@@ -82,6 +82,8 @@ export const improvementContentSchema = z.object({
   title: z.string(),
   cause: z.string(),
   file: z.string().optional(),
+  /** Without a file: where the change must be made, in words. */
+  where: z.string().optional(),
   oldText: z.string().optional(),
   newText: z.string().optional(),
   /** Only on a clean-up list. */

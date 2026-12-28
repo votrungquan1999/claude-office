@@ -24,6 +24,12 @@ const OUTCOME = {
   no: "You said no. The file stays as it is.",
 };
 
+/** The same for a proposal that no file on the Mac holds. */
+const OUTCOME_ELSEWHERE = {
+  yes: "You said yes. No file on this Mac holds it, so the Mac changes nothing. The next run gets your answer.",
+  no: "You said no. Nothing changes.",
+};
+
 const TOKEN_FORMAT = new Intl.NumberFormat("en-US", { notation: "compact" });
 
 /** A Mac that has run at least once. */
@@ -109,7 +115,9 @@ export default async function ImprovementsPage() {
   );
   const waits = (item: ImprovementDocument) =>
     item.state === ImprovementState.Open &&
-    item.decision !== ImprovementDecision.No;
+    (!item.decision ||
+      // A yes without a file is finished: the Mac has nothing to carry out.
+      (item.decision === ImprovementDecision.Yes && item.file !== undefined));
   const waiting = proposals.filter(waits);
   const finished = proposals.filter((item) => !waits(item));
   const notes = Map.groupBy(
@@ -183,8 +191,9 @@ export default async function ImprovementsPage() {
             <>
               <p className="text-text-muted">
                 After a Yes the Mac puts the new words in the place of the old
-                ones, in the file named here. It does not commit or push. After
-                a No nothing changes. The next run reads your answer and your
+                ones, in the file named here. It does not commit or push. When
+                no file is named, the Mac changes nothing itself. After a No
+                nothing changes. The next run reads your answer and your
                 comment.
               </p>
               <ul className="flex flex-col gap-16">
@@ -197,6 +206,7 @@ export default async function ImprovementsPage() {
                     <p>What caused it: {item.cause}</p>
                     <TextChange
                       file={item.file}
+                      where={item.where}
                       oldText={item.oldText}
                       newText={item.newText}
                     />
@@ -205,7 +215,7 @@ export default async function ImprovementsPage() {
                       itemId={item.itemId}
                       decision={item.decision}
                       comment={item.comment}
-                      outcome={OUTCOME}
+                      outcome={item.file ? OUTCOME : OUTCOME_ELSEWHERE}
                     />
                   </li>
                 ))}
@@ -284,6 +294,7 @@ export default async function ImprovementsPage() {
                       <p>What caused it: {item.cause}</p>
                       <TextChange
                         file={item.file}
+                        where={item.where}
                         oldText={item.oldText}
                         newText={item.newText}
                       />
@@ -295,7 +306,7 @@ export default async function ImprovementsPage() {
                       itemId={item.itemId}
                       decision={item.decision}
                       comment={item.comment}
-                      outcome={OUTCOME}
+                      outcome={item.file ? OUTCOME : OUTCOME_ELSEWHERE}
                     />
                   ) : (
                     item.comment && <p>Your comment: {item.comment}</p>

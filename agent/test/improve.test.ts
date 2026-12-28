@@ -276,6 +276,46 @@ describe("the run that learns from the owner's corrections", () => {
     expect(world.message(2)).not.toContain("too strict");
   });
 
+  it("takes a proposal for a place that is no file here, leaves it as it is after a yes, and gives the answer to the next run", async () => {
+    // Given a proposal that names a place instead of a file and its old text
+    const world = await macWithLeader();
+    world.reply(
+      good({
+        proposals: [
+          {
+            title: "Shared rule",
+            cause: "The rule is too narrow.",
+            where: "the shared wiki, page Rules",
+            newText: "a wider rule",
+          },
+        ],
+      }),
+    );
+    await world.improve();
+    expect(await world.item("Shared rule")).toMatchObject({
+      kind: "proposal",
+      where: "the shared wiki, page Rules",
+    });
+
+    // When the owner says yes and the office program looks again
+    await world.answer("Shared rule", {
+      decision: ImprovementDecision.Yes,
+      comment: "all teams",
+    });
+    world.reply(good({}));
+    await world.improve();
+
+    // Then it does not count as tried, and the next run gets the answer
+    expect(await world.item("Shared rule")).toMatchObject({
+      state: "open",
+      note: null,
+    });
+    world.pass(24 * HOUR);
+    await world.improve();
+    expect(world.message(1)).toContain("the shared wiki, page Rules");
+    expect(world.message(1)).toContain("all teams");
+  });
+
   it("shows a failed run as failed, and starts the next one only when asked, from the same place", async () => {
     // Given a run that ends with an error although its subtype says success
     const world = await macWithLeader();

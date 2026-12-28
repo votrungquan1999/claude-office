@@ -62,8 +62,18 @@ const resultSchema = z.object({
           .describe(
             "The company folder; left out when it is for more than one",
           ),
-        file: z.string().describe("The full path of the file to change"),
         ...changeFields,
+        file: z
+          .string()
+          .optional()
+          .describe(
+            "The full path of the file to change; left out, like the old text, when no file here holds it",
+          ),
+        where: z
+          .string()
+          .optional()
+          .describe("Without a file: where it must be changed"),
+        oldText: changeFields.oldText.optional(),
       }),
     )
     .describe("Changes anywhere else, made after the owner's yes"),

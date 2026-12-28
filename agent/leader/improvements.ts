@@ -94,13 +94,13 @@ export function replaceOnce(
 }
 
 /**
- * Makes the proposals the owner said yes to.
+ * Makes the proposals the owner said yes to; one without a file stays as it is, and the next run gets the owner's answer.
  * @param db - The list.
  */
 export function makeApproved(db: DatabaseSync): void {
   const approved = db
     .prepare(
-      "SELECT id, content FROM improvements WHERE kind = ? AND state = ? AND decision = ? ORDER BY created_at, rowid",
+      "SELECT id, content FROM improvements WHERE kind = ? AND state = ? AND decision = ? AND json_extract(content, '$.file') IS NOT NULL ORDER BY created_at, rowid",
     )
     .all(
       ImprovementKind.Proposal,
