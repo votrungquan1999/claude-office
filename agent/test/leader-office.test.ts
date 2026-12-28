@@ -203,10 +203,12 @@ describe("a finished turn is reported late", () => {
     status(20_000);
     expect(await settlesWithin(waiting, 1000)).toBe(false);
 
-    // And when the 5 minutes are over, it is reported once with both messages
+    // And when the 5 minutes are over, it is reported once with both messages, each line quoted
     const heard = await waiting;
     expect(heard.stdout).toContain("Anna finished a turn");
-    expect(heard.stdout).toContain("Pushed the branch. Nothing is running.");
+    expect(heard.stdout).toContain(
+      "  | Pushed the branch.\n  | \n  | Nothing is running.\n",
+    );
     expect(await settlesWithin(world.lead(["wait"]), 500)).toBe(false);
   });
 

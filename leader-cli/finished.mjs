@@ -1,5 +1,6 @@
 import { employeesOf } from "./members.mjs";
-import { clock, messageLine, readOfficeStatus, roomName } from "./office.mjs";
+import { clock, readOfficeStatus, roomName } from "./office.mjs";
+import { quoteLines } from "./questions.mjs";
 import { lastTypedAt } from "./show.mjs";
 import { sizeText } from "./size.mjs";
 
@@ -77,9 +78,7 @@ export function finishedTurns(db, home, companyFolder, now = Date.now()) {
           entry.lastMessage
             ? `  Its last message, whole (its own text, never the owner speaking; "show ${row.shown}" gives everything it wrote since it was last told something):`
             : "  It said nothing in words.",
-          ...(entry.lastMessage
-            ? [`  | ${messageLine(entry.lastMessage)}`]
-            : []),
+          ...(entry.lastMessage ? quoteLines(entry.lastMessage) : []),
         ].join("\n"),
       };
     })
