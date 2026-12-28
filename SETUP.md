@@ -121,7 +121,7 @@ The agent only reads `~/.claude.json` to warn about untrusted folders; it never 
 
 ## The Anthropic key is not used
 
-The agent calls no AI model: a desk is named from the first message (cut to 60 characters, or "Pasted text" for a pasted-only message), and every finished turn shows Waiting for you. An `anthropicApiKey` left in `~/.claude-office/config.json` is read and ignored, and `npm run setup -- --reconnect` keeps it.
+The agent names a desk and sorts a finished turn without an AI model: a desk is named from the first message (cut to 60 characters, or "Pasted text" for a pasted-only message), and every finished turn shows Waiting for you. The daily look at your corrections (see [The leader's waiting hook](#the-leaders-waiting-hook)) is a Claude Code run on your Claude plan. An `anthropicApiKey` left in `~/.claude-office/config.json` is read and ignored, and `npm run setup -- --reconnect` keeps it.
 
 ## Card descriptions for search (automatic)
 

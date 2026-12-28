@@ -60,13 +60,13 @@ What is stored: the first message (cut to 60 characters) and the original reques
 
 On a Mac that started a leader, the items of the improvements page are stored too: what a daily Claude Code run found in the owner's corrections, so an item can quote the owner's words, a rule or a leader's notes. Passwords and keys of known shapes are replaced by `[removed]` first; one in an unusual shape can stay.
 
-Nothing else leaves the Mac for the office's database, and the agent itself calls no AI model. A desk is named from the first message, and every finished turn shows Waiting for you. An `anthropicApiKey` in `~/.claude-office/config.json` is not used (see [SETUP.md](SETUP.md#the-anthropic-key-is-not-used)).
+Nothing else leaves the Mac for the office's database. Without an AI model, a desk is named from the first message, and every finished turn shows Waiting for you. An `anthropicApiKey` in `~/.claude-office/config.json` is not used (see [SETUP.md](SETUP.md#the-anthropic-key-is-not-used)).
 
 ## FAQ
 
 - **Does it work on Linux or Windows?** The web app runs anywhere Node runs, and you can open it from any browser. The agent that watches sessions uses launchd, so it needs macOS.
 - **Can it control my sessions?** It can open a new one (hire) or reopen one that is not running (wake) but it cannot message or stop one that runs. A leader you start can answer the prompts of the employees you hand to it, see how each one stands, write to them with Claude Code's own message tool, move and name them on the page, compact their conversations, and hire, wake and dismiss employees of its company; it can also restart the agent on its Mac. The Remote Control button opens the session's own Remote Control page when Claude Code provides one.
-- **Does it cost tokens?** The office itself does not: it reads hook events and transcripts on your Mac and uses no model. A leader is a Claude session, so it uses tokens whenever it works, also each time it answers an employee's question. A Mac that started a leader also starts one Claude Code run a day that learns from your corrections.
+- **Does it cost tokens?** Showing the office does not: it reads hook events and transcripts on your Mac and uses no model. A leader is a Claude session, so it uses tokens whenever it works, also each time it answers an employee's question. A Mac that started a leader also starts one Claude Code run a day, or when you press Run now, that learns from your corrections; it uses tokens of your Claude plan.
 - **What leaves my Mac?** See [What never leaves the Mac](#what-never-leaves-the-mac).
 
 ## Requirements
@@ -114,7 +114,7 @@ git clone https://github.com/votrungquan1999/claude-office.git
 cd claude-office
 ```
 
-Then follow [SETUP.md](SETUP.md). It is written for Claude Code to follow, but a person can read it too. It installs dependencies, connects the Mac, adds the hooks to `~/.claude/settings.json` and starts the agent at login.
+Then follow [SETUP.md](SETUP.md). It is written for Claude Code to follow, but a person can read it too. It installs dependencies, connects the Mac, adds the hooks and one safety entry for a yes that a leader passes on to `~/.claude/settings.json`, and starts the agent at login.
 
 **Run setup with your own address.** The default office URL in setup is the author's (`https://office.quanvo.dev`), not yours. Set `CLAUDE_OFFICE_URL` to your deployment or the Mac will try to connect to the wrong office:
 
@@ -145,7 +145,7 @@ Set up Claude Office on this Mac. Read README.md and SETUP.md first.
 
 ## Uninstall
 
-There is no uninstall command. [SETUP.md](SETUP.md) lists what to remove by hand: the hook entries in `~/.claude/settings.json`, the `~/.claude/claude-office` link, the launchd job and `~/.claude-office/`.
+There is no uninstall command. [SETUP.md](SETUP.md) lists what to remove by hand: the hook entries and the `Claude Office leader:` entry in `~/.claude/settings.json`, the `~/.claude/claude-office` link, the launchd job and `~/.claude-office/`.
 
 ## Contributing
 
