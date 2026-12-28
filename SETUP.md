@@ -72,6 +72,14 @@ Only a Mac that started a leader has this hook. `npm run leader -- <company fold
 - **Known limits:** prompts that Claude Code raises without the `PermissionRequest` event (for example the network access of sandboxed commands, or the question whether to trust a folder) never reach the leader. A listening leader stands in Waiting for you like any session whose turn ended; move it to Idle when you like.
 - **Removing it by hand:** delete the entries whose command contains `/hooks/claude-office-wait.mjs` from `~/.claude/settings.json`, delete `~/.claude/settings.json.backup-claude-office-leader`, and delete `~/.claude-office/leader` (the list). A script that is holding a prompt notices the missing list at its next look and lets go, so the prompt stays at its employee.
 
+### The safety setting for a yes that the leader passes on
+
+`npm run setup` also adds one entry to `autoMode.allow` in `~/.claude/settings.json`, on every Mac, after a backup of its own `~/.claude/settings.json.backup-claude-office-approval`. Without it Claude Code's auto mode can refuse an action at the employee although you said yes in the leader's chat, and you have to type the yes again there.
+
+- **What it says:** a yes of yours that this session's leader passes on counts as your own for exactly that action: a push without force to a branch other than the main one, opening a pull request, approving a named pull request that the session did not write, and deploying to a test environment. Never for merging, pushing to the main branch, force pushing or production.
+- **What it leaves alone:** Claude Code's built-in list stays (`"$defaults"`), and so does a list you wrote yourself. Claude Code's own check still judges each action, so it may refuse one now and then.
+- **Removing it by hand:** delete the entry that starts with `Claude Office leader:` from `autoMode.allow`, and the whole `autoMode` when only `"$defaults"` is left; then delete `~/.claude/settings.json.backup-claude-office-approval`. The next `npm run setup` adds it again.
+
 ### The leader's add-on
 
 `npm run setup` also links `~/.claude/skills/office-leader` to the `office-addon` folder of this repo (through `~/.claude/claude-office`). Claude Code loads a plugin it finds there in every session by itself. The add-on does one thing: when the company's leader asks for it, it runs `/compact` in that conversation, also in the leader's own. It looks for one small file every 2 seconds and starts no process.

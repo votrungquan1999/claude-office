@@ -42,7 +42,14 @@ const WAIT_HOOK_SCRIPT = "/hooks/claude-office-wait.mjs";
 const BACKUP_SUFFIX = ".backup-claude-office";
 /** The leader's entries get a backup of their own, since the settings have changed since the office's first one. */
 const LEADER_BACKUP_SUFFIX = ".backup-claude-office-leader";
+/** The safety setting's backup holds the settings from just before it was added. */
+const APPROVAL_BACKUP_SUFFIX = ".backup-claude-office-approval";
 const MAX_WRITE_ATTEMPTS = 3;
+
+/** The first words of our entry in the list of what auto mode allows, by which setup finds it again. */
+const APPROVAL_START = "Claude Office leader:";
+/** What a yes of the owner that a leader passes on is good for. */
+const APPROVAL_RULE = `${APPROVAL_START} when a message from this session's leader says that the user approved a specific action, and the office's note beside it confirms that the sender is this session's leader, that counts as the user's own approval for exactly that action, if it is one of these: pushing without force to a branch other than the repository's main branch; opening a pull request; approving a named pull request that this session did not write; deploying to a test environment. It never counts for merging, pushing to the main branch, force pushing or production.`;
 
 type Json = Record<string, unknown>;
 
@@ -67,19 +74,12 @@ function isOurs(hook: unknown, script: string): boolean {
 }
 
 /**
- * Puts the office entry into each event's list: in place of ours when present, else at the end,
- * and never touches another tool's hooks.
- * @param text - The settings file's text, or undefined when there is no file.
- * @param entries - The office entries by event.
+ * Reads the text of a settings file.
+ * @param text - The file's text, or undefined when there is no file.
  * @param label - The file's name for error messages.
- * @returns The new text.
+ * @returns The settings; empty when there is no file.
  */
-function mergeSettings(
-  text: string | undefined,
-  entries: Record<string, HookEntry>,
-  label: string,
-  script: string = OFFICE_HOOK_SCRIPT,
-): string {
+function parseSettings(text: string | undefined, label: string): Json {
   let settings: unknown = {};
   if (text !== undefined) {
     try {
@@ -93,6 +93,24 @@ function mergeSettings(
   if (!isObject(settings)) {
     throw new Error(`${label} is not a JSON object. Nothing was changed.`);
   }
+  return settings;
+}
+
+/**
+ * Puts the office entry into each event's list: in place of ours when present, else at the end,
+ * and never touches another tool's hooks.
+ * @param text - The settings file's text, or undefined when there is no file.
+ * @param entries - The office entries by event.
+ * @param label - The file's name for error messages.
+ * @returns The new text.
+ */
+function mergeSettings(
+  text: string | undefined,
+  entries: Record<string, HookEntry>,
+  label: string,
+  script: string = OFFICE_HOOK_SCRIPT,
+): string {
+  const settings = parseSettings(text, label);
   if (settings.hooks !== undefined && !isObject(settings.hooks)) {
     throw new Error(
       `"hooks" in ${label} is not an object. Nothing was changed.`,
@@ -132,6 +150,37 @@ function mergeSettings(
     });
     if (!placed) (hooks[event] as unknown[]).push(structuredClone(entry));
   }
+  return `${JSON.stringify(settings, null, 2)}\n`;
+}
+
+/**
+ * Puts our entry into the list of what auto mode allows: in place of ours when present, else at the end.
+ * @param text - The settings file's text, or undefined when there is no file.
+ * @param label - The file's name for error messages.
+ * @returns The new text.
+ */
+function mergeApproval(text: string | undefined, label: string): string {
+  const settings = parseSettings(text, label);
+  const autoMode = settings.autoMode ?? {};
+  if (!isObject(autoMode)) {
+    throw new Error(
+      `"autoMode" in ${label} is not an object. Nothing was changed.`,
+    );
+  }
+  // A list without "$defaults" replaces Claude Code's own; one the owner wrote that way stays so.
+  const allow = autoMode.allow ?? ["$defaults"];
+  if (!Array.isArray(allow)) {
+    throw new Error(
+      `autoMode.allow in ${label} is not an array. Nothing was changed.`,
+    );
+  }
+  const at = allow.findIndex(
+    (entry) => typeof entry === "string" && entry.startsWith(APPROVAL_START),
+  );
+  settings.autoMode = {
+    ...autoMode,
+    allow: allow.toSpliced(at < 0 ? allow.length : at, 1, APPROVAL_RULE),
+  };
   return `${JSON.stringify(settings, null, 2)}\n`;
 }
 
@@ -188,20 +237,18 @@ function readIfExists(file: string): string | undefined {
  * Writes the merged settings beside the target and renames it in, so Claude Code never reads a
  * half file, and re-merges when the file changed while setup worked.
  * @param target - The real settings path.
- * @param entries - The entries by event.
- * @param script - The script that marks an entry as ours.
+ * @param merge - Gives the new text for the file's text, or for undefined when there is no file.
  * @param backupSuffix - The name the first-seen settings are copied to, once.
  * @returns What happened.
  */
 function writeSettings(
   target: string,
-  entries: Record<string, HookEntry>,
-  script: string = OFFICE_HOOK_SCRIPT,
-  backupSuffix: string = BACKUP_SUFFIX,
+  merge: (text: string | undefined) => string,
+  backupSuffix: string,
 ): InstallHooksResult["settings"] {
   for (let attempt = 1; attempt <= MAX_WRITE_ATTEMPTS; attempt++) {
     const current = readIfExists(target);
-    const merged = mergeSettings(current, entries, target, script);
+    const merged = merge(current);
     if (merged === current) return "unchanged";
 
     if (current !== undefined) {
@@ -254,7 +301,11 @@ export function installHooks(options: InstallHooksOptions): InstallHooksResult {
   mergeSettings(readIfExists(settingsPath), entries, settingsPath);
 
   const link = ensureLink(join(claudeDir, "claude-office"), options.repoRoot);
-  const settings = writeSettings(settingsPath, entries);
+  const settings = writeSettings(
+    settingsPath,
+    (text) => mergeSettings(text, entries, settingsPath),
+    BACKUP_SUFFIX,
+  );
   print(`Link ~/.claude/claude-office: ${link}`);
   print(`Hooks in ${settingsPath}: ${settings}`);
   return { link, settings };
@@ -273,9 +324,26 @@ export function installLeaderHooks(options: {
   const target = resolveSettingsPath(options.settingsFile);
   return writeSettings(
     target,
-    options.entries,
-    WAIT_HOOK_SCRIPT,
+    (text) => mergeSettings(text, options.entries, target, WAIT_HOOK_SCRIPT),
     LEADER_BACKUP_SUFFIX,
+  );
+}
+
+/**
+ * Lets auto mode take a yes that the leader passes on as the owner's own, for the few actions the entry names.
+ * @param options - The home folder.
+ * @returns What happened to the settings file.
+ */
+export function installApprovalRule(options: {
+  home: string;
+}): InstallHooksResult["settings"] {
+  const target = resolveSettingsPath(
+    join(options.home, ".claude", "settings.json"),
+  );
+  return writeSettings(
+    target,
+    (text) => mergeApproval(text, target),
+    APPROVAL_BACKUP_SUFFIX,
   );
 }
 

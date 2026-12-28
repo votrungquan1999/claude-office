@@ -17,6 +17,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildLeaderHookEntries, OFFICE_HOOK_EVENTS } from "./hook-entries";
 import {
+  installApprovalRule,
   installHooks,
   installLeaderHooks,
   refreshLeaderHooks,
@@ -460,5 +461,79 @@ describe("installing the leader's waiting entries", () => {
     expect(waits[0]).toContain(
       `${folder}/.claude/claude-office/hooks/claude-office-wait.mjs`,
     );
+  });
+});
+
+describe("installing the safety setting for a yes that a leader passes on", () => {
+  let home: string;
+  let settingsFile: string;
+
+  const install = () => installApprovalRule({ home });
+  const readSettings = () => JSON.parse(readFileSync(settingsFile, "utf8"));
+  const ours = expect.stringMatching(/^Claude Office leader: /);
+
+  beforeEach(() => {
+    home = mkdtempSync(join(tmpdir(), "claude-office-approval-"));
+    mkdirSync(join(home, ".claude"));
+    settingsFile = join(home, ".claude", "settings.json");
+  });
+  afterEach(() => {
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  it("adds one entry beside Claude Code's own list, keeps the rest and a backup of its own, and changes nothing when run again", () => {
+    // Given the owner's settings without anything for auto mode
+    const before = JSON.stringify(OWNERS_SETTINGS);
+    writeFileSync(settingsFile, before);
+
+    // When setup adds the entry
+    expect(install()).toBe("updated");
+
+    // Then the built-in list still counts, everything else is as it was, and the backup holds the original
+    expect(readSettings()).toEqual({
+      ...OWNERS_SETTINGS,
+      autoMode: { allow: ["$defaults", ours] },
+    });
+    expect(
+      readFileSync(`${settingsFile}.backup-claude-office-approval`, "utf8"),
+    ).toBe(before);
+
+    // And a second run changes nothing
+    expect(install()).toBe("unchanged");
+  });
+
+  it("keeps the owner's own list as it is, and replaces an older wording of the entry in its place", () => {
+    // Given a list the owner wrote without the built-in one, with an older wording between two entries
+    writeFileSync(
+      settingsFile,
+      JSON.stringify({
+        autoMode: {
+          allow: ["first", "Claude Office leader: older words", "last"],
+          environment: ["$defaults"],
+        },
+      }),
+    );
+
+    // When setup runs
+    install();
+
+    // Then only the wording changed
+    const { autoMode } = readSettings();
+    expect(autoMode).toEqual({
+      allow: ["first", ours, "last"],
+      environment: ["$defaults"],
+    });
+    expect(autoMode.allow[1]).not.toContain("older words");
+  });
+
+  it("stops without touching anything when the list is not a list", () => {
+    // Given a list that setup cannot read
+    const content = JSON.stringify({ autoMode: { allow: "everything" } });
+    writeFileSync(settingsFile, content);
+
+    // When setup runs, then it refuses and leaves the file as it was with no backup
+    expect(install).toThrow(/autoMode\.allow.*array/);
+    expect(readFileSync(settingsFile, "utf8")).toBe(content);
+    expect(readdirSync(join(home, ".claude"))).toEqual(["settings.json"]);
   });
 });
