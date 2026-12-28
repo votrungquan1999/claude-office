@@ -109,7 +109,7 @@ The leader runs the others in its chat, as `node <repo>/leader-cli/lead.mjs <com
 
 ## Accepted limits
 
-- **The leader's judgement is not checked.** No code reads a command to see what it does; the instructions say what is always the owner's (merging, deploying, pushing, pull requests, money, posting outside).
+- **The leader's judgement is not checked.** No code reads a command to see what it does; the instructions say what is always the owner's (merging, deploying, pushing, pull requests, money, where private data goes, posting outside) and that the owner types the yes at the employee who does it, or in the leader's chat for what the leader sends itself.
 - **An employee can change `rules.md`,** because the file lies in the company folder.
 - **Prompts without the `PermissionRequest` event never reach the leader,** such as the network access of sandboxed commands or the question whether to trust a folder. A form that asks for a web page (not fields) is not told either.
 - **Questions written as plain text** at the end of a turn come to the leader as finished turns.
