@@ -24,11 +24,14 @@ const OUTCOME = {
   no: "You said no. The file stays as it is.",
 };
 
-/** The same for a proposal that no file on the Mac holds. */
-const OUTCOME_ELSEWHERE = {
-  yes: "You said yes. No file on this Mac holds it, so the Mac changes nothing. The next run gets your answer.",
-  no: "You said no. Nothing changes.",
-};
+/** The same for a proposal that no file on the Mac holds, with the place it names. */
+function outcomeElsewhere(where?: string) {
+  const place = where ? ` at ${where.replace(/\.$/, "")}` : "";
+  return {
+    yes: `You said yes. No file changes by itself: tell a Claude session to make this change${place}.`,
+    no: "You said no. Nothing changes.",
+  };
+}
 
 const TOKEN_FORMAT = new Intl.NumberFormat("en-US", { notation: "compact" });
 
@@ -113,13 +116,23 @@ export default async function ImprovementsPage() {
   const proposals = items.filter(
     (item) => item.kind === ImprovementKind.Proposal,
   );
-  const waits = (item: ImprovementDocument) =>
-    item.state === ImprovementState.Open &&
-    (!item.decision ||
-      // A yes without a file is finished: the Mac has nothing to carry out.
-      (item.decision === ImprovementDecision.Yes && item.file !== undefined));
-  const waiting = proposals.filter(waits);
-  const finished = proposals.filter((item) => !waits(item));
+  const notChanged = proposals.filter(
+    (item) =>
+      item.state === ImprovementState.NotMade ||
+      // The Mac makes no change that has no file, so the yes still needs somebody.
+      (item.state === ImprovementState.Open &&
+        item.decision === ImprovementDecision.Yes &&
+        !item.file),
+  );
+  const finished = proposals.filter(
+    (item) =>
+      !notChanged.includes(item) &&
+      (item.state === ImprovementState.Made ||
+        item.decision === ImprovementDecision.No),
+  );
+  const waiting = proposals.filter(
+    (item) => !notChanged.includes(item) && !finished.includes(item),
+  );
   const notes = Map.groupBy(
     items.filter((item) => item.kind === ImprovementKind.Notes),
     (item) => `${item.machineId} ${item.company}`,
@@ -146,6 +159,38 @@ export default async function ImprovementsPage() {
   };
 
   const card = "flex flex-col gap-8 border-2 border-border bg-bg p-12";
+
+  /** A proposal in full, with the answer while it can still be changed, else why it was not made. */
+  const proposalCard = (item: ImprovementDocument) => (
+    <li key={item.itemId} className={card}>
+      <h3 className="font-bold">{item.title}</h3>
+      <p className="text-xs text-text-muted">
+        {whereOf(item)} · <LocalTime at={item.createdAt} />
+      </p>
+      {item.state === ImprovementState.NotMade && (
+        <p>You said yes, but it was not made: {item.note}</p>
+      )}
+      <p>What caused it: {item.cause}</p>
+      <TextChange
+        file={item.file}
+        where={item.where}
+        oldText={item.oldText}
+        newText={item.newText}
+      />
+      {item.state === ImprovementState.Open ? (
+        <OwnerAnswer
+          machineId={item.machineId}
+          itemId={item.itemId}
+          decision={item.decision}
+          comment={item.comment}
+          outcome={item.file ? OUTCOME : outcomeElsewhere(item.where)}
+        />
+      ) : (
+        item.comment && <p>Your comment: {item.comment}</p>
+      )}
+    </li>
+  );
+
   return (
     <main className="pixel-scrollbar h-dvh overflow-y-auto text-sm leading-snug">
       <div className="mx-auto flex max-w-[760px] flex-col gap-32 px-12 pt-[calc(16px+var(--safe-top))] pb-32">
@@ -192,37 +237,23 @@ export default async function ImprovementsPage() {
               <p className="text-text-muted">
                 After a Yes the Mac puts the new words in the place of the old
                 ones, in the file named here. It does not commit or push. When
-                no file is named, the Mac changes nothing itself. After a No
-                nothing changes. The next run reads your answer and your
-                comment.
+                no file is named, no file changes by itself. After a No nothing
+                changes. The next run reads your answer and your comment.
               </p>
               <ul className="flex flex-col gap-16">
-                {waiting.map((item) => (
-                  <li key={item.itemId} className={card}>
-                    <h3 className="font-bold">{item.title}</h3>
-                    <p className="text-xs text-text-muted">
-                      {whereOf(item)} · <LocalTime at={item.createdAt} />
-                    </p>
-                    <p>What caused it: {item.cause}</p>
-                    <TextChange
-                      file={item.file}
-                      where={item.where}
-                      oldText={item.oldText}
-                      newText={item.newText}
-                    />
-                    <OwnerAnswer
-                      machineId={item.machineId}
-                      itemId={item.itemId}
-                      decision={item.decision}
-                      comment={item.comment}
-                      outcome={item.file ? OUTCOME : OUTCOME_ELSEWHERE}
-                    />
-                  </li>
-                ))}
+                {waiting.map(proposalCard)}
               </ul>
             </>
           )}
         </Section>
+
+        {notChanged.length > 0 && (
+          <Section title="Not changed after your yes">
+            <ul className="flex flex-col gap-16">
+              {notChanged.map(proposalCard)}
+            </ul>
+          </Section>
+        )}
 
         <Section title="Changed in the leaders' notes">
           {notes.size === 0 && (
@@ -283,9 +314,6 @@ export default async function ImprovementsPage() {
                   {item.state === ImprovementState.Made && (
                     <p>You said yes, and the file is changed.</p>
                   )}
-                  {item.state === ImprovementState.NotMade && (
-                    <p>You said yes, but it was not made: {item.note}</p>
-                  )}
                   <details>
                     <summary className="cursor-pointer py-8">
                       The cause and the words
@@ -306,7 +334,9 @@ export default async function ImprovementsPage() {
                       itemId={item.itemId}
                       decision={item.decision}
                       comment={item.comment}
-                      outcome={item.file ? OUTCOME : OUTCOME_ELSEWHERE}
+                      outcome={
+                        item.file ? OUTCOME : outcomeElsewhere(item.where)
+                      }
                     />
                   ) : (
                     item.comment && <p>Your comment: {item.comment}</p>

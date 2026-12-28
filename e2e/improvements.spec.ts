@@ -156,6 +156,67 @@ test.describe("on a computer", () => {
     await expect(page.getByTestId("office")).toBeVisible();
   });
 
+  test("a yes that changed no file stays in sight with the reason, also after a reload", async ({
+    context,
+    page,
+  }) => {
+    // Given a proposal for a place that is no file here, and one the Mac could not make
+    const item = {
+      machineId: "air",
+      kind: "proposal",
+      cause: "The rule is too narrow.",
+      newText: "- a wider rule",
+      createdAt: new Date("2026-11-16T09:30:00Z"),
+    };
+    await withE2eDb((db) =>
+      db.collection("improvements").insertMany([
+        {
+          ...item,
+          itemId: "elsewhere",
+          title: "Wider shared rule",
+          state: "open",
+          note: null,
+          where: "the shared wiki, page Rules",
+        },
+        {
+          ...item,
+          itemId: "not-made",
+          title: "Rule that moved",
+          state: "notMade",
+          note: "The old text is not in the file.",
+          decision: "yes",
+          file: `${COMPANY}/rules.md`,
+          oldText: "- a rule",
+        },
+      ]),
+    );
+    await signInAsOwner(context);
+    await page.goto("/improvements");
+    const notChanged = page.getByRole("region", {
+      name: "Not changed after your yes",
+    });
+    await expect(notChanged).toContainText("Rule that moved");
+    await expect(
+      notChanged.getByText("The old text is not in the file."),
+    ).toBeVisible();
+
+    // When the owner says yes to the one without a file
+    const proposal = page
+      .getByRole("region", { name: "Needs your yes" })
+      .getByRole("listitem")
+      .filter({ hasText: "Wider shared rule" });
+    await proposal.getByRole("button", { name: "Yes" }).click();
+    const whatToDo =
+      "No file changes by itself: tell a Claude session to make this change at the shared wiki, page Rules.";
+    await expect(proposal).toContainText(whatToDo);
+
+    // Then it stands with the other one after a reload, and neither counts as finished
+    await page.reload();
+    await expect(notChanged.getByRole("listitem")).toHaveCount(2);
+    await expect(notChanged.getByText(whatToDo)).toBeVisible();
+    await expect(page.getByText("Finished", { exact: true })).toHaveCount(0);
+  });
+
   test("a comment on one rule of the clean-up list is still at that rule after a reload", async ({
     context,
     page,
