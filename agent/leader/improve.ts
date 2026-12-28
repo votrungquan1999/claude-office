@@ -31,6 +31,11 @@ const INSTRUCTIONS = fileURLToPath(
   new URL("../../leader-cli/improve.md", import.meta.url),
 );
 
+/** What each leader's CLAUDE.md is written from. */
+const LEADER_INSTRUCTIONS = fileURLToPath(
+  new URL("../../leader-cli/instructions.md", import.meta.url),
+);
+
 /** A run starts by itself this long after the start of the last one, and one that still runs then is ended. */
 const EVERY_MS = 24 * 3_600_000;
 
@@ -247,6 +252,7 @@ function firstMessage(options: {
     readFileSync(INSTRUCTIONS, "utf8"),
     "## Facts of this run",
     `The company folders:\n${companies.map((folder) => `- ${folder}`).join("\n")}`,
+    `The CLAUDE.md in each leader's folder is written new at every start from ${LEADER_INSTRUCTIONS}, so a change to the leaders' instructions belongs in that file.`,
     `Read the entries of ${listFile(listFolder(home))} with ${entries}.`,
     `What the owner answered since the last run, with what came of it:\n${list(items.answered)}`,
     `What still waits for the owner's answer:\n${list(items.open)}`,

@@ -178,6 +178,12 @@ describe("the run that learns from the owner's corrections", () => {
     const dayBefore = world.now() - 24 * HOUR;
     expect(message).toContain(`at above ${dayBefore} and saved_at up to 1000`);
 
+    // And which file the leaders' instructions are written from
+    const instructions = join(process.cwd(), "leader-cli", "instructions.md");
+    expect(message).toContain(
+      `written new at every start from ${instructions}`,
+    );
+
     // And the notes are changed word for word, the leader hears of it, and the proposal waits
     expect(readFileSync(world.notes, "utf8")).toBe(
       NOTES.replace("- be quick", () => "- be $& careful"),
