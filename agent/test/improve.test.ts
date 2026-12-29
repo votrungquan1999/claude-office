@@ -438,6 +438,7 @@ describe("the run that learns from the owner's corrections", () => {
             title: "Second rule",
             action: "merged",
             into: "r1",
+            look: "It was a rule of its own.",
             newText: null,
           },
         ],
@@ -469,6 +470,7 @@ describe("the run that learns from the owner's corrections", () => {
         id: "r2",
         action: "merged",
         into: "r1",
+        look: "It was a rule of its own.",
       },
     });
 

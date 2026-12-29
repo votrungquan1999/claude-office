@@ -13,3 +13,7 @@ The character sprites are based on [JIK-A-4, Metro City](https://jik-a-4.itch.io
 ## Furniture, floors, walls and font
 
 They come bundled in Pixel Agents' public MIT-licensed repository, which does not state their original source.
+
+## Reading font
+
+Atkinson Hyperlegible Next (`public/fonts/AtkinsonHyperlegibleNext-*.woff2`, from Google Fonts), Copyright 2020-2024 The Atkinson Hyperlegible Next Project Authors (https://github.com/googlefonts/atkinson-hyperlegible-next), under the SIL Open Font License 1.1, in `public/fonts/AtkinsonHyperlegibleNext-OFL.txt`.

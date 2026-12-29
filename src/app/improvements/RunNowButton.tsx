@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { PLAIN_BUTTON } from "./button-styles";
 
 type Phase = "idle" | "sending" | "asked" | "failed";
 
@@ -30,27 +31,27 @@ export function RunNowButton({
 
   if (phase === "asked") {
     return (
-      <p role="status" className="text-xs">
-        A new run starts within 5 minutes while the Mac is on. Reload this page
-        later to see what came of it.
+      <p role="status" className="max-w-[34ch] text-text-soft">
+        A new run starts within 5 minutes, while the Mac is on. Reload this page
+        later.
       </p>
     );
   }
   return (
-    <>
+    <div className="flex flex-col items-start gap-4">
       <button
         type="button"
         disabled={phase === "sending"}
         onClick={ask}
-        className="min-h-[44px] self-start border-2 border-border bg-btn-bg px-16 hover:bg-btn-hover disabled:opacity-50"
+        className={PLAIN_BUTTON}
       >
         Run now
       </button>
       {phase === "failed" && (
-        <p role="alert" className="text-xs font-bold">
+        <p role="alert" className="font-bold">
           That did not work. Reload the page and try again.
         </p>
       )}
-    </>
+    </div>
   );
 }

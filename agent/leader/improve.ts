@@ -41,10 +41,16 @@ const EVERY_MS = 24 * 3_600_000;
 
 const changeFields = {
   title: z.string(),
-  cause: z.string().describe("What caused the owner's correction"),
+  cause: z
+    .string()
+    .describe(
+      "What happened and what caused it, in one or two short sentences",
+    ),
   oldText: z
     .string()
-    .describe("Word for word as in the file, where it stands exactly once"),
+    .describe(
+      "The words as they stand now, copied exactly; in a file they stand there only once",
+    ),
   newText: z.string().describe("What stands there instead"),
 };
 
@@ -72,7 +78,7 @@ const resultSchema = z.object({
           .string()
           .optional()
           .describe(
-            "The full path of the file to change; left out, like the old text, when no file here holds it",
+            "The full path of the file to change; left out when no file here holds it",
           ),
         where: z
           .string()
@@ -84,7 +90,9 @@ const resultSchema = z.object({
     .describe("Changes anywhere else, made after the owner's yes"),
   leftAlone: z
     .string()
-    .describe("What you looked at and left as it is, and why"),
+    .describe(
+      "What you looked at and left as it is, and why: one short line for each, starting with '- '",
+    ),
 });
 
 type Result = z.infer<typeof resultSchema>;

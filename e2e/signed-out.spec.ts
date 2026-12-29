@@ -28,6 +28,8 @@ test("a signed-out visit to the improvements page keeps the return path", async 
 }) => {
   await page.goto("/improvements");
   await expect(page).toHaveURL(/\/sign-in\?next=%2Fimprovements$/);
+  await page.goto("/improvements/rules");
+  await expect(page).toHaveURL(/\/sign-in\?next=%2Fimprovements%2Frules$/);
 });
 
 test("a forged cookie does not get past the gate", async ({

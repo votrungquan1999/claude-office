@@ -1,6 +1,5 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import type { ReactNode } from "react";
 import { getDb } from "@/db/mongo";
 import { requireOwner } from "@/lib/require-owner";
 import type { FolderDto } from "@/shared/folders";
@@ -12,28 +11,16 @@ import {
   type ImproveRun,
   ImproveRunState,
 } from "@/shared/improvements";
-import { CleanupList } from "./CleanupList";
+import { ChangeRow } from "./ChangeRow";
+import { CleanupCard } from "./CleanupCard";
+import { Fact, Words } from "./Fact";
 import { LocalTime } from "./LocalTime";
-import { OwnerAnswer } from "./OwnerAnswer";
+import { PageFrame } from "./PageFrame";
+import { ProposalCard } from "./ProposalCard";
 import { RunNowButton } from "./RunNowButton";
+import { readCleanup, readImprovements } from "./read-improvements";
 import { TextChange } from "./TextChange";
-
-/** What the page says after the owner's answer to a proposal. */
-const OUTCOME = {
-  yes: "You said yes. The Mac changes the file within 5 minutes while it is on.",
-  no: "You said no. The file stays as it is.",
-};
-
-/** The same for a proposal that no file on the Mac holds, with the place it names. */
-function outcomeElsewhere(where?: string) {
-  const place = where ? ` at ${where.replace(/\.$/, "")}` : "";
-  return {
-    yes: `You said yes. No file changes by itself: tell a Claude session to make this change${place}.`,
-    no: "You said no. Nothing changes.",
-  };
-}
-
-const TOKEN_FORMAT = new Intl.NumberFormat("en-US", { notation: "compact" });
+import { WaitingList } from "./WaitingList";
 
 /** A Mac that has run at least once. */
 interface MacRow {
@@ -43,14 +30,18 @@ interface MacRow {
   improveRequested?: boolean;
 }
 
-/** Reads what the page shows, newest first. */
+/** Reads what the page shows. */
 async function readPage() {
   const db = await getDb();
-  const [items, macs, folders] = await Promise.all([
+  const [items, cleanup, looks, macs, folders] = await Promise.all([
+    readImprovements([ImprovementKind.Proposal, ImprovementKind.Notes]),
+    readCleanup(),
     db
       .collection<ImprovementDocument>("improvements")
-      .find({}, { projection: { _id: 0 } })
-      .sort({ createdAt: -1, itemId: 1 })
+      .find(
+        { "line.look": { $exists: true } },
+        { projection: { "line.listId": 1 } },
+      )
       .toArray(),
     db
       .collection<MacRow>("machines")
@@ -59,47 +50,59 @@ async function readPage() {
       .toArray(),
     db.collection<FolderDto>("folders").find({}).toArray(),
   ]);
-  return { items, macs, folders };
+  return {
+    items,
+    cleanup,
+    looks: looks.filter((rule) => rule.line?.listId === cleanup?.itemId).length,
+    macs,
+    folders,
+  };
 }
 
-/** A titled part of the page. */
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section aria-label={title} className="flex flex-col gap-12">
-      <h2 className="text-lg font-bold">{title}</h2>
-      {children}
-    </section>
-  );
-}
-
-/** A Mac's last run in one line, with what it left as it is folded below. */
+/** How a Mac's last run went, in one line. */
 function LastRun({ run }: { run: ImproveRun }) {
   if (run.state === ImproveRunState.Running) {
     return (
-      <p>
+      <p className="text-text-soft">
         A run started on <LocalTime at={run.startedAt} /> and still works.
       </p>
     );
   }
-  return (
-    <>
-      <p>
-        Last run: <LocalTime at={run.startedAt} />.{" "}
-        {run.state === ImproveRunState.Good
-          ? "It ended well."
-          : `It failed: ${run.problem}`}{" "}
-        {run.tokens !== null &&
-          `It used ${TOKEN_FORMAT.format(run.tokens)} tokens.`}
+  if (run.state === ImproveRunState.Failed) {
+    return (
+      <p className="font-bold text-warning wrap-anywhere">
+        Last run: <LocalTime at={run.startedAt} />, failed. {run.problem}
       </p>
-      {run.leftAlone && (
-        <details>
-          <summary className="cursor-pointer py-8">
-            What it looked at and left as it is
-          </summary>
-          <p className="whitespace-pre-wrap wrap-anywhere">{run.leftAlone}</p>
-        </details>
-      )}
-    </>
+    );
+  }
+  return (
+    <p className="text-text-soft">
+      Last run: <LocalTime at={run.startedAt} />, went well. The next one starts
+      by itself a day later, while the Mac is on.
+    </p>
+  );
+}
+
+/** What a run looked at and left as it is, folded: its lines as a list, and any other text as it stands. */
+function LeftAlone({ text, macName }: { text: string; macName?: string }) {
+  const lines = text.split("\n").filter((line) => line.trim());
+  return (
+    <details>
+      <summary className="min-h-[44px] cursor-pointer text-link underline underline-offset-4">
+        What the last run looked at and left as it is
+        {macName && ` on ${macName}`}
+      </summary>
+      <ul className="flex max-w-[72ch] flex-col gap-8 pt-8 wrap-anywhere">
+        {lines.map((line) => {
+          const point = /^\s*[-*]\s+/.exec(line);
+          return (
+            <li key={line} className={point ? "ml-20 list-disc" : ""}>
+              {line.slice(point?.[0].length ?? 0)}
+            </li>
+          );
+        })}
+      </ul>
+    </details>
   );
 }
 
@@ -111,39 +114,10 @@ export default async function ImprovementsPage() {
   if (!(await requireOwner(await headers()))) {
     redirect("/sign-in?next=%2Fimprovements");
   }
-  const { items, macs, folders } = await readPage();
-
-  const proposals = items.filter(
-    (item) => item.kind === ImprovementKind.Proposal,
-  );
-  const notChanged = proposals.filter(
-    (item) =>
-      item.state === ImprovementState.NotMade ||
-      // The Mac makes no change that has no file, so the yes still needs somebody.
-      (item.state === ImprovementState.Open &&
-        item.decision === ImprovementDecision.Yes &&
-        !item.file),
-  );
-  const finished = proposals.filter(
-    (item) =>
-      !notChanged.includes(item) &&
-      (item.state === ImprovementState.Made ||
-        item.decision === ImprovementDecision.No),
-  );
-  const waiting = proposals.filter(
-    (item) => !notChanged.includes(item) && !finished.includes(item),
-  );
-  const notes = Map.groupBy(
-    items.filter((item) => item.kind === ImprovementKind.Notes),
-    (item) => `${item.machineId} ${item.company}`,
-  );
-  const cleanup = items.find((item) => item.kind === ImprovementKind.Cleanup);
-  const rules = items
-    .filter((item) => cleanup && item.line?.listId === cleanup.itemId)
-    .sort((a, b) => (a.line?.place ?? 0) - (b.line?.place ?? 0));
+  const { items, cleanup, looks, macs, folders } = await readPage();
 
   /** The company as the office calls it, with its Mac when there are several. */
-  const whereOf = ({ machineId, company }: ImprovementDocument) => {
+  const placeOf = ({ machineId, company }: ImprovementDocument) => {
     const folder = folders.find(
       (known) => known.machineId === machineId && known.path === company,
     );
@@ -151,74 +125,55 @@ export default async function ImprovementsPage() {
     return [
       company
         ? (folder?.displayName ?? company.split("/").at(-1))
-        : "More than one company",
+        : "For more than one company",
       macs.length > 1 && mac?.machineName,
     ]
       .filter(Boolean)
       .join(" · ");
   };
 
-  const card = "flex flex-col gap-8 border-2 border-border bg-bg p-12";
-
-  /** A proposal in full, with the answer while it can still be changed, else why it was not made. */
-  const proposalCard = (item: ImprovementDocument) => (
-    <li key={item.itemId} className={card}>
-      <h3 className="font-bold">{item.title}</h3>
-      <p className="text-xs text-text-muted">
-        {whereOf(item)} · <LocalTime at={item.createdAt} />
-      </p>
-      {item.state === ImprovementState.NotMade && (
-        <p>You said yes, but it was not made: {item.note}</p>
-      )}
-      <p>What caused it: {item.cause}</p>
-      <TextChange
-        file={item.file}
-        where={item.where}
-        oldText={item.oldText}
-        newText={item.newText}
-      />
-      {item.state === ImprovementState.Open ? (
-        <OwnerAnswer
-          machineId={item.machineId}
-          itemId={item.itemId}
-          decision={item.decision}
-          comment={item.comment}
-          outcome={item.file ? OUTCOME : outcomeElsewhere(item.where)}
-        />
-      ) : (
-        item.comment && <p>Your comment: {item.comment}</p>
-      )}
-    </li>
+  const proposals = items.filter(
+    (item) => item.kind === ImprovementKind.Proposal,
+  );
+  const withState = (state: ImprovementState) =>
+    proposals.filter((item) => item.state === state);
+  const open = withState(ImprovementState.Open);
+  const refused = open.filter(
+    (item) => item.decision === ImprovementDecision.No,
+  );
+  const made = withState(ImprovementState.Made);
+  const finished = made.length + refused.length;
+  const notes = Map.groupBy(
+    items.filter((item) => item.kind === ImprovementKind.Notes),
+    (item) => `${item.machineId} ${item.company}`,
   );
 
   return (
-    <main className="pixel-scrollbar h-dvh overflow-y-auto text-sm leading-snug">
-      <div className="mx-auto flex max-w-[760px] flex-col gap-32 px-12 pt-[calc(16px+var(--safe-top))] pb-32">
+    <PageFrame back={{ href: "/", label: "Back to the office" }}>
+      <div className="flex flex-col gap-40">
         <header className="flex flex-col gap-12">
-          <a
-            href="/"
-            className="flex min-h-[44px] items-center self-start border-2 border-border bg-btn-bg px-12 hover:bg-btn-hover"
-          >
-            Back to the office
-          </a>
-          <h1 className="text-xl font-bold">Improvements</h1>
-          <p>
-            Once a day Claude looks for where you had to correct a leader or an
-            employee, and for what caused it. It changes the leaders' own notes
-            by itself. Everything else waits here for your yes.
+          <h1 className="font-pixel text-2xl">Improvements</h1>
+          <p className="max-w-[62ch]">
+            Once a day Claude looks at where you had to correct a leader or an
+            employee, and fixes the cause.
           </p>
           {macs.length === 0 && (
-            <p className="text-text-muted">
+            <p className="text-text-soft">
               No run yet. The first one starts by itself on a Mac that has a
               leader.
             </p>
           )}
           {macs.map((mac) => (
-            <div key={mac.machineId} className={card}>
-              {macs.length > 1 && (
-                <h2 className="font-bold">{mac.machineName}</h2>
-              )}
-              <LastRun run={mac.improveRun} />
+            <div
+              key={mac.machineId}
+              className="flex flex-wrap items-center justify-between gap-x-24 gap-y-8"
+            >
+              <div className="min-w-0 flex-[999_1_400px]">
+                {macs.length > 1 && (
+                  <h2 className="font-bold">{mac.machineName}</h2>
+                )}
+                <LastRun run={mac.improveRun} />
+              </div>
               {mac.improveRun.state !== ImproveRunState.Running && (
                 <RunNowButton
                   machineId={mac.machineId}
@@ -229,124 +184,112 @@ export default async function ImprovementsPage() {
           ))}
         </header>
 
-        <Section title="Needs your yes">
-          {waiting.length === 0 ? (
-            <p className="text-text-muted">Nothing waits for you.</p>
-          ) : (
-            <>
-              <p className="text-text-muted">
-                After a Yes the Mac puts the new words in the place of the old
-                ones, in the file named here. It does not commit or push. When
-                no file is named, no file changes by itself. After a No nothing
-                changes. The next run reads your answer and your comment.
-              </p>
-              <ul className="flex flex-col gap-16">
-                {waiting.map(proposalCard)}
-              </ul>
-            </>
-          )}
-        </Section>
+        <WaitingList
+          proposals={open
+            .filter((item) => !refused.includes(item))
+            .map((item) => ({ item, place: placeOf(item) }))}
+          cleanupWaits={cleanup !== undefined && !cleanup.decision}
+        >
+          {withState(ImprovementState.NotMade).map((item) => (
+            <li
+              key={item.itemId}
+              className="flex flex-col gap-16 border-2 border-warning bg-bg p-20"
+            >
+              <div>
+                <p className="text-2xs font-bold text-warning">
+                  You said yes, but it was not made
+                </p>
+                <p className="text-2xs text-text-soft">{placeOf(item)}</p>
+                <h3 className="text-base leading-[1.35] font-bold text-pretty">
+                  {item.title}
+                </h3>
+              </div>
+              <Fact name="Why not">{item.note}</Fact>
+              <Fact name="What now">
+                <p>Tell a Claude session to make this change by hand.</p>
+                <p className="text-2xs text-text-soft">{item.file}</p>
+              </Fact>
+              <Fact name="Change">
+                <Words>
+                  <TextChange oldText={item.oldText} newText={item.newText} />
+                </Words>
+              </Fact>
+              {item.comment && <Fact name="You wrote">{item.comment}</Fact>}
+            </li>
+          ))}
+          {cleanup && <CleanupCard item={cleanup} looks={looks} />}
+        </WaitingList>
 
-        {notChanged.length > 0 && (
-          <Section title="Not changed after your yes">
-            <ul className="flex flex-col gap-16">
-              {notChanged.map(proposalCard)}
-            </ul>
-          </Section>
-        )}
-
-        <Section title="Changed in the leaders' notes">
-          {notes.size === 0 && (
-            <p className="text-text-muted">No notes were changed yet.</p>
-          )}
+        <section
+          aria-label="Already changed for you"
+          className="flex flex-col gap-16"
+        >
+          <div>
+            <h2 className="text-lg font-bold">Already changed for you</h2>
+            <p className="text-text-soft">
+              {notes.size === 0
+                ? "No leader's notes were changed yet."
+                : "Only the leaders' own notes. Nothing to do here."}
+            </p>
+          </div>
           {[...notes].map(([key, changes]) => (
-            <div key={key} className={card}>
-              <h3 className="font-bold">{whereOf(changes[0])}</h3>
+            <div key={key} className="border-2 border-border bg-bg">
+              <h3 className="border-b-2 border-border/60 px-20 py-12 text-sm font-bold">
+                {placeOf(changes[0])}
+              </h3>
               <ul>
                 {changes.map((item) => (
-                  <li key={item.itemId} className="border-t-2 border-border">
-                    <details>
-                      <summary className="cursor-pointer py-8 hover:bg-btn-hover">
-                        <span className="font-bold">{item.title}</span>
-                        <span className="block pl-24 text-xs text-text-muted">
-                          <LocalTime at={item.createdAt} />
-                          {item.note && ` · Not made: ${item.note}`}
-                        </span>
-                      </summary>
-                      <div className="flex flex-col gap-8 pb-12">
-                        <p>What caused it: {item.cause}</p>
-                        <TextChange
-                          oldText={item.oldText}
-                          newText={item.newText}
-                        />
-                      </div>
-                    </details>
-                  </li>
+                  <ChangeRow
+                    key={item.itemId}
+                    item={item}
+                    note={item.note ? `Not made: ${item.note}` : undefined}
+                  />
                 ))}
               </ul>
             </div>
           ))}
-        </Section>
+        </section>
 
-        {cleanup && (
-          <Section title="Rules clean-up">
-            <p className="text-text-muted">
-              A proposal to shorten the rules that every Claude session loads.
-              Open a group and then a rule to see its words and to comment on
-              it.
-            </p>
-            <CleanupList item={cleanup} rules={rules} />
-          </Section>
-        )}
-
-        {finished.length > 0 && (
-          <details>
-            <summary className="cursor-pointer py-8 text-lg font-bold">
-              Finished
-            </summary>
-            <ul className="flex flex-col gap-16 pt-8">
-              {finished.map((item) => (
-                <li key={item.itemId} className={card}>
-                  <h3 className="font-bold">{item.title}</h3>
-                  <p className="text-xs text-text-muted">
-                    {whereOf(item)} · <LocalTime at={item.createdAt} />
-                  </p>
-                  {item.state === ImprovementState.Made && (
-                    <p>You said yes, and the file is changed.</p>
-                  )}
-                  <details>
-                    <summary className="cursor-pointer py-8">
-                      The cause and the words
-                    </summary>
-                    <div className="flex flex-col gap-8">
-                      <p>What caused it: {item.cause}</p>
-                      <TextChange
-                        file={item.file}
-                        where={item.where}
-                        oldText={item.oldText}
-                        newText={item.newText}
-                      />
-                    </div>
-                  </details>
-                  {item.state === ImprovementState.Open ? (
-                    <OwnerAnswer
-                      machineId={item.machineId}
-                      itemId={item.itemId}
-                      decision={item.decision}
-                      comment={item.comment}
-                      outcome={
-                        item.file ? OUTCOME : outcomeElsewhere(item.where)
-                      }
+        <div className="flex flex-col gap-12">
+          {macs.map(
+            (mac) =>
+              mac.improveRun.leftAlone && (
+                <LeftAlone
+                  key={mac.machineId}
+                  text={mac.improveRun.leftAlone}
+                  macName={macs.length > 1 ? mac.machineName : undefined}
+                />
+              ),
+          )}
+          {finished > 0 && (
+            <details>
+              <summary className="min-h-[44px] cursor-pointer text-link underline underline-offset-4">
+                Finished proposals ({finished})
+              </summary>
+              <ul className="flex flex-col gap-12 pt-8">
+                {refused.map((item) => (
+                  <ProposalCard
+                    key={item.itemId}
+                    item={item}
+                    place={placeOf(item)}
+                  />
+                ))}
+              </ul>
+              {made.length > 0 && (
+                <ul className="mt-12 border-2 border-border bg-bg">
+                  {made.map((item) => (
+                    <ChangeRow
+                      key={item.itemId}
+                      item={item}
+                      note={`${placeOf(item)}. You said yes, and the file is changed.${item.comment ? ` Your comment: ${item.comment}` : ""}`}
                     />
-                  ) : (
-                    item.comment && <p>Your comment: {item.comment}</p>
-                  )}
-                </li>
-              ))}
-            </ul>
-          </details>
-        )}
+                  ))}
+                </ul>
+              )}
+            </details>
+          )}
+        </div>
       </div>
-    </main>
+    </PageFrame>
   );
 }

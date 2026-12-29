@@ -60,6 +60,8 @@ const cleanupLinePartSchema = z.object({
   action: z.enum(CleanupAction),
   /** The line a merged rule goes into. */
   into: z.string().nullable(),
+  /** What the owner should know before the answer, on the few lines they may see differently. */
+  look: z.string().optional(),
 });
 
 /** The file of a prepared clean-up list. */
